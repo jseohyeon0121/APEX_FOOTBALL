@@ -1920,6 +1920,7 @@ function resetUserSetup() {
   userSetup.rosterV = 0;
   userSetup.lineup = null;
   userSetup.club = null;
+  userSetup.tut = null; // 메뉴 안내: 새 계정(창단)만 켜짐
 }
 function applySetup(d) {
   if (!d) return;
@@ -1934,6 +1935,7 @@ function applySetup(d) {
   userSetup.season = d.season && Array.isArray(d.season.teams) && d.season.teams.length === 8 && Array.isArray(d.season.sched) ? d.season : null;
   // 예전 계정(leaguePicked 없음): 시즌을 1라운드라도 진행했으면 이미 고른 것으로 봄
   userSetup.storeMax = Math.max(100, Math.min(200, Math.floor(Number(d.storeMax) || 100)));
+  userSetup.tut = d.tut && typeof d.tut === 'object' ? { on: !!d.tut.on, seen: d.tut.seen && typeof d.tut.seen === 'object' ? d.tut.seen : {} } : null;
   const S0 = userSetup.season;
   userSetup.leaguePicked = typeof d.leaguePicked === 'boolean' ? d.leaguePicked : !!(S0 && S0.leagueId === userSetup.leagueId && (S0.round > 0 || S0.done));
   if (d.inv && typeof d.inv === 'object') userSetup.inv = d.inv;
@@ -1976,6 +1978,7 @@ function saveSetup() {
     tactics: userSetup.tactics || null,
     club: userSetup.club || null,
     fkKicker: userSetup.fkKicker ?? null,
+    tut: userSetup.tut || null,
   };
   writeAccounts(a);
 }
@@ -8706,13 +8709,14 @@ function syncMeshes() {
     const spr = p.mesh.userData.sprite;
     const cine = phase === 'replay' || phase === 'pen_celebrate' || phase === 'ended' || phase === 'prematch' || phase === 'sp_intro';
     const fkAiming = (phase === 'setpiece' && setpiece?.type === 'freekick') || !!fkRun;
-    spr.visible = !cine && !(fkAiming && p === setpiece?.taker) && !(phase === 'menu' && lobby.tp) && (p === active || showAllTags); // 로비 3인칭에선 이름표 숨김
+    const lobCh = !!(phase === 'menu' && p === lobby.star && lobby.ch); // 로비 슛 게이지 (true/false로 — visible에 null이 들어가면 three.js가 그려 버림)
+    spr.visible = !cine && !(fkAiming && p === setpiece?.taker) && (!(phase === 'menu' && lobby.tp) || lobCh) && (p === active || showAllTags); // 로비 3인칭에선 이름표 숨김 (슛 게이지 모을 땐 보임)
     if (spr.visible) {
       const sc = p === active ? 1 : 0.72;
       spr.scale.set(1.45 * sc, 0.9 * sc, 1);
       spr.material.opacity = p === active ? 1 : 0.6;
     }
-    updatePlayerGauge(p, p === active ? gauge : 0, p === active && !!charge.action);
+    updatePlayerGauge(p, lobCh ? lobby.ch.power : p === active ? gauge : 0, lobCh ? true : p === active && !!charge.action);
     animatePlayer(p);
   }
   referee.mesh.position.set(referee.x, 0, referee.z);
@@ -9054,15 +9058,14 @@ function setupLobbyScene() {
 const LOBBY = {
   home: { x: FIELD_W / 4, z: 0 },                              // 시작 자리: 위쪽 골라인과 센터 서클의 딱 중간, 골대를 바라봄
   area: { x0: 0.5, x1: FIELD_W / 2 - 0.5, z: FIELD_H / 2 - 0.5 }, // 움직일 수 있는 곳 (중앙선 ~ 골라인, 터치라인 안)
-  shotMin: 0.75, shotMax: 1.6,  // 슛 세기 (D를 누른 시간만큼)
-  chargeF: 45,                   // 게이지가 가득 차는 프레임
+  cheer: 0.45,                   // 골 넣었을 때 짧은 환호 크기 (0~1)
   ballBack: 150,                 // 슛한 공이 경기장 안에 멈춰 있을 때 발밑으로 돌아오기까지 (프레임, 60 = 1초)
   outBack: 60,                   // 공이 밖으로 나가거나 골이 들어가면 이만큼 뒤 발밑으로 (프레임)
   idleSec: 5,                    // 이 시간(초) 동안 조작이 없으면 원래 로비 카메라로
   // 3인칭 카메라: 선수 뒤 back(m) · 높이 h(m)에서 선수 앞 ahead(m) · 높이 lookH(m)를 봄. follow = 따라가는 부드러움
   tp: { back: 6.5, h: 3.0, ahead: 12, lookH: 0.5, follow: 0.07, turn: 0.06 },
 };
-const lobby = { star: null, shot: null, charge: 0, ballT: 0, keyD: false, tp: false, idle: 0, outT: 0 }; // idle = 마지막 조작 시각(ms)
+const lobby = { star: null, shot: null, ch: null, ballT: 0, keyD: false, tp: false, idle: 0, outT: 0 }; // idle = 마지막 조작 시각(ms)
 /** 지금 로비 조작을 받아도 되나 */
 function lobbyCtlOn() {
   if (phase !== 'menu' || !lobby.star || !menuRoot?.classList.contains('show') || menuRoot.classList.contains('dim')) return false;
@@ -9070,7 +9073,7 @@ function lobbyCtlOn() {
   const ae = document.activeElement;
   if (ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.tagName === 'SELECT' || ae.isContentEditable)) return false;
   // 홈 위에 떠 있는 창(설정 · 가이드 · 구매 · 상자 개봉 등)이 있으면 조작 안 함
-  for (const el of document.querySelectorAll('#game-wrap > .show, body > .show, #game-wrap > div.show')) if (el.id !== 'toast' && el.id !== 'menu-root' && !el.contains(menuRoot)) return false;
+  for (const el of document.querySelectorAll('#game-wrap > .show, body > .show, #game-wrap > div.show')) if (el.id !== 'toast' && el.id !== 'menu-root' && el.id !== 'pshot' && !el.contains(menuRoot)) return false; // 파워슛 게이지 막대는 창이 아님
   return true;
 }
 /** 선수 · 공을 시작 자리로 (골대를 바라봄) */
@@ -9078,7 +9081,7 @@ function lobbyReset() {
   const p = lobby.star; if (!p) return;
   p.x = LOBBY.home.x; p.z = LOBBY.home.z; p.vx = p.vz = 0; p.drib = null;
   p.faceX = 1; p.faceZ = 0;
-  lobby.shot = null; lobby.ballT = 0; lobby.outT = 0; lobby.charge = 0; lobby.keyD = false;
+  lobby.shot = null; lobby.ballT = 0; lobby.outT = 0; lobby.ch = null; lobby.keyD = false; if (pshot?.lobby) pshot = null;
   resetBall(p.x + 0.6, p.z + 0.12);
 }
 /** 3인칭 카메라 기준 앞(골대 쪽) 방향 */
@@ -9090,7 +9093,7 @@ function updateLobbyPlay() {
   if (p.kickAnim > 0) p.kickAnim--;
   if (p.touchAnim > 0) p.touchAnim--;
   const on = lobbyCtlOn();
-  if (!on) { keys.ArrowUp = keys.ArrowDown = keys.ArrowLeft = keys.ArrowRight = false; lobby.keyD = false; lobby.charge = 0; }
+  if (!on) { keys.ArrowUp = keys.ArrowDown = keys.ArrowLeft = keys.ArrowRight = false; lobby.ch = null; if (pshot?.lobby) pshot = null; }
   const iu = (on && keys.ArrowUp ? 1 : 0) - (on && keys.ArrowDown ? 1 : 0), ir = (on && keys.ArrowRight ? 1 : 0) - (on && keys.ArrowLeft ? 1 : 0);
   const moving = iu || ir;
   // 3인칭 켜기 · 끄기 (끌 때 선수 · 공은 시작 자리로)
@@ -9112,11 +9115,10 @@ function updateLobbyPlay() {
   if (lobby.shot) {
     // 슛한 공: 물리대로 날아감. 골문 안으로 들어가면 그물에서 멈춤 · 밖으로 나가거나 골이면 잠시 뒤 발밑으로
     const wasIn = ball.x <= FIELD_W / 2;
-    stepBallPhysics(ball);
+    stepBallPhysics(ball); // 골대 · 그물 충돌 포함 (그물이 출렁임 — updateNets)
     if (wasIn && ball.x > FIELD_W / 2 && Math.abs(ball.z) < GOAL_W / 2 && ball.y < GOAL_H) {
-      ball.x = Math.min(ball.x, FIELD_W / 2 + 1.2); ball.vx = 0; ball.vz *= 0.2; lobby.outT = 1; sndNet(0.5);
+      lobby.outT = 1; sndNet(Math.min(1, Math.hypot(ball.vx, ball.vz) + 0.3)); sndCheer(LOBBY.cheer); // 골: 그물 소리 + 짧은 환호 (문구 없음)
     }
-    if (ball.x > FIELD_W / 2 + 1.3 && Math.abs(ball.z) < GOAL_W / 2 + 0.2 && ball.y < GOAL_H) { ball.x = FIELD_W / 2 + 1.3; ball.vx = 0; } // 그물 뒤로는 안 나감
     const out = Math.abs(ball.x) > FIELD_W / 2 || Math.abs(ball.z) > FIELD_H / 2;
     if (out && !lobby.outT) lobby.outT = 1;
     if (lobby.outT) lobby.outT++;
@@ -9131,19 +9133,72 @@ function updateLobbyPlay() {
   ball.owner = p; ball.holdByGk = null;
   updateDribble();
   ball.owner = null;
-  // D: 누른 만큼 게이지 → 떼면 바라보는 방향으로 슛
-  if (on && keys.KeyD) { lobby.keyD = true; lobby.charge = Math.min(1, lobby.charge + 1 / LOBBY.chargeF); }
-  else if (lobby.keyD) {
-    lobby.keyD = false;
-    const pw = lobby.charge; lobby.charge = 0;
-    const [sx, sz] = norm2(p.faceX || 1, p.faceZ || 0);
-    const spd = lerp(LOBBY.shotMin, LOBBY.shotMax, pw);
-    Object.assign(ball, makeLaunch(p.x + sx * 0.9, p.z + sz * 0.9, BALL_R, sx, sz, spd, 0.08 + pw * 0.16, { side: 0, top: 0.3 }));
-    ball.owner = null; ball.trap = null; ball.knuckle = false; ball.curl = 0;
-    p.kickAnim = 14; p.kickLeft = p.preferredFoot === 'left'; p.drib = null;
-    lobby.shot = true; lobby.ballT = 0; lobby.outT = 0;
-    sndKick(Math.min(1.4, spd / 1.3));
+  // 슛 — 경기와 같은 키: D 누른 시간 = 높이 · Z+D 감아차기 · F+D 파워슛(게이지 도는 중 D 한 번 더). 구석은 ← → (화면 기준)
+  const dNow = on && keys.KeyD, dEdge = dNow && !lobby.keyD;
+  lobby.keyD = dNow;
+  if (pshot?.lobby) {
+    pshot.t += 1 / TUNE.gauge.pshot;
+    if (!on) pshot = null;
+    else if (dEdge || pshot.t >= 1) { const ps = pshot; pshot = null; lobbyKick('power', Math.min(1, ps.t)); }
+  } else if (dEdge && on && keys.KeyF) {
+    const [fx, fz] = norm2(p.faceX || 1, p.faceZ || 0);
+    pshot = { t: 0, p, fx, fz, lobby: true }; // 경기와 같은 파워슛 게이지 UI (#pshot)
+  } else if (dEdge) lobby.ch = { action: keys.KeyZ ? 'finesse' : 'shoot', power: 0 };
+  if (pshot?.lobby) { p.faceX = pshot.fx; p.faceZ = pshot.fz; } // 파워슛 준비 중엔 몸 방향 고정
+  if (lobby.ch) {
+    if (!on) lobby.ch = null;
+    else if (dNow) lobby.ch.power = Math.min(1, lobby.ch.power + 1 / TUNE.gauge.charge);
+    else { const c = lobby.ch; lobby.ch = null; lobbyKick(c.action, c.power); }
   }
+}
+/** 로비 슛: 위쪽 골대(+x)를 향해 경기와 같은 계산으로 참 (키퍼 없음 · 기록 · 해설 없음) */
+function lobbyKick(kind, power) {
+  const p = lobby.star, goalX = FIELD_W / 2;
+  const [cfx, cfz] = norm2(camLook.x - camera.position.x, camLook.z - camera.position.z);
+  const sideKey = (keys.ArrowRight ? 1 : 0) - (keys.ArrowLeft ? 1 : 0);
+  const sideZ = sideKey * (Math.sign(cfx) || 1); // 화면 오른쪽 = 카메라 오른쪽 벡터(-cfz, cfx)의 z 방향
+  const finish = statMul(p, 'finishing'), shotPow = statMul(p, 'shotPower'), curve = statMul(p, 'curve');
+  let tz, ty, spd, spin, vy0 = 0.12, curl = 0, isPower = false;
+  if (kind === 'shoot') {
+    const G = TUNE.shot;
+    ty = power <= G.inMax ? lerp(G.lowY, G.highY, power / G.inMax) : power <= G.barMax ? lerp(G.highY, G.barY, (power - G.inMax) / (G.barMax - G.inMax)) : G.barY + (power - G.barMax) * G.overK;
+    ty += gauss() * 0.1 * clamp(1.4 - finish, 0.4, 1.2);
+    tz = sideZ * GOAL_W * powerRange(0.12, 0.72, power) * 1.05;
+    tz *= clamp(1.55 - finish * 0.55, 0.55, 1.35);
+    tz += (Math.random() - 0.5) * GOAL_W * 0.08 * clamp(1.4 - finish, 0.35, 1.2);
+    if (power > G.barMax) tz += Math.sign(tz || (Math.random() - 0.5)) * GOAL_W * (power - G.barMax) * 0.8;
+    spd = powerRange(0.85, 1.55, Math.min(power, 0.85)) * (0.88 + shotPow * 0.2);
+    spin = { side: 0, top: 0.3 + Math.min(power, 0.8) * 0.55 };
+  } else if (kind === 'finesse') {
+    const sgn = sideZ || -(Math.sign(p.z) || (Math.random() < 0.5 ? -1 : 1)); // 기본: 먼 쪽 포스트
+    tz = sgn * (GOAL_W / 2 - 0.55);
+    ty = clamp(0.5 + power * 1.55, 0.4, 2.15);
+    spd = lerp(0.98, 1.22, power) * (0.88 + shotPow * 0.15);
+    const [ddx, ddz] = norm2(goalX - p.x, tz - p.z);
+    const sideMag = 0.2 + curve * 0.55;
+    spin = { side: curlToward(ddx, ddz, 0, -sgn) * sideMag, top: 0.15 };
+    vy0 = 0.16 + power * 0.12; curl = Math.min(1, sideMag * curve * 1.4);
+  } else {
+    // 파워슛: 게이지 타이밍(초록 · 노랑 · 빨강)대로 — 경기와 같음
+    isPower = true;
+    const zone = pshotZone(power), side = Math.random() < 0.5 ? -1 : 1;
+    tz = sideZ ? sideZ * GOAL_W * 0.33 : (Math.random() - 0.5) * GOAL_W * 0.4;
+    ty = 0.9 + Math.random() * 0.8;
+    if (zone === 'green') { tz += gauss() * (0.12 + (1 - finish) * 0.6); ty += gauss() * 0.15; }
+    else if (zone === 'yellow') { if (Math.random() < 0.6) tz = side * (GOAL_W / 2 - 0.2 + Math.random() * 1.3); else ty = GOAL_H - 0.1 + Math.random() * 0.9; }
+    else if (Math.random() < 0.5) { ty = GOAL_H + 1.5 + Math.random() * 3; tz += gauss() * 1.5; }
+    else { tz = side * (GOAL_W / 2 + 1.5 + Math.random() * 3.5); ty = 0.6 + Math.random() * 1.6; }
+    spd = 1.62 * 1.128 * (0.88 + shotPow * 0.22);
+    spin = { side: 0, top: 0.35 }; vy0 = 0.14;
+  }
+  const sol = solveShot(p, goalX, tz, Math.max(0.15, ty), spd, vy0, spin);
+  const [dx, dz] = norm2(goalX - p.x, sol.aimZ - p.z);
+  Object.assign(ball, makeLaunch(p.x + dx * 0.9, p.z + dz * 0.9, BALL_R, dx, dz, spd * SHOT_SPEED_SCALE, sol.vy, spin));
+  ball.owner = null; ball.holdByGk = null; ball.trap = null; ball.knuckle = false; ball.curl = curl; ball.powerShot = isPower;
+  ball.lastShot = false; ball.kt = 0; ball.kph = Math.random() * Math.PI * 2;
+  p.faceX = dx; p.faceZ = dz; p.kickAnim = 14; p.kickLeft = p.preferredFoot === 'left'; p.drib = null;
+  lobby.shot = true; lobby.ballT = 0; lobby.outT = 0;
+  sndKick(Math.min(1.4, spd / 1.3));
 }
 // 로비에서는 방향키 · D로 페이지가 움직이거나 버튼이 눌리지 않게
 window.addEventListener('keydown', ev => {
@@ -9996,6 +10051,194 @@ function showMenuPanel(which) {
   if (setpieceUi) setpieceUi.classList.remove('show');
   overlay.classList.remove('show');
   document.querySelectorAll('.navbar button').forEach(b => b.classList.toggle('on', b.dataset.go === 'title'));
+  tutQueue(which);
+}
+
+// ===================== 메뉴 안내(튜토리얼) =====================
+// 새 계정(구단 창단)만 켜짐 · 각 화면을 처음 열 때 한 번씩 · 계정별 저장(userSetup.tut = { on, seen{} }) · 경기 중엔 절대 안 나옴
+// 가이드의 「메뉴 안내 다시 보기」로 전부 다시 볼 수 있음
+const TUT = { dim: 0.6, bubbleW: 360, delay: 350, pad: 6, gap: 12, retry: 20 }; // 어둡기 · 말풍선 폭(px) · 화면이 뜬 뒤 기다림(ms) · 강조 여백 · 말풍선 간격 · 다른 창에 가려졌을 때 다시 시도 횟수(0.5초마다)
+const gkCardEl = () => [...document.querySelectorAll('#player-list .sq-card')].find(e => e.querySelector('.fc-pos')?.textContent.trim() === 'GK');
+const TUT_STEPS = {
+  title: [
+    { sel: '#tabbar', h: '메뉴', t: '아래 메뉴로 <b>선수 관리 · 라인업 · 보관함 · 전술 · 아이템 · 상점 · 이적시장 · 구단 관리</b>에 갈 수 있어요. 가운데 <b>홈</b>을 누르면 언제든 이 화면으로 돌아와요.' },
+    { sel: ['#btn-game-start', '#btn-pk'], h: '게임 모드', t: '<b>리그 경기 · APC 에펙컵 · 프리킥 연습 · 승부차기</b>를 할 수 있어요. 처음엔 리그 경기부터 시작해 보세요.' },
+    { sel: '.top-icons [data-go="guide"]', h: '가이드', t: '조작법과 육성 방법은 <b>가이드</b>에서 언제든 볼 수 있어요. 이 메뉴 안내도 가이드에서 다시 볼 수 있어요.' },
+  ],
+  squad: [
+    { sel: '#formation-chips', h: '포메이션', t: '위 버튼으로 <b>포메이션</b>을 바꿀 수 있어요. 자세한 팀 운영(스타일 · 역할)은 <b>전술</b>에서 정해요.' },
+    { sel: '#player-list .sq-pitch', h: '자리 바꾸기', t: '카드를 <b>끌어서</b> 다른 자리에 놓거나, 카드를 누르고 <b>교체</b> → 바꿀 선수를 누르면 자리가 바뀌어요.' },
+    { sel: gkCardEl, h: '골키퍼', t: '골키퍼 자리는 <b>골키퍼끼리만</b> 바꿀 수 있어요.' },
+    { sel: '.sq-rows', h: '선발 · 교체 · 후보', t: '선발 <b>11명</b> · 교체 <b>7명</b> · 후보는 최대 <b>20명</b>까지 둘 수 있어요.' },
+    { sel: '#btn-squad-save', h: '라인업 저장', t: '바꾼 뒤엔 꼭 <b>라인업 저장</b>을 눌러 주세요. 저장하지 않고 나가면 저장할지 물어봐요.' },
+  ],
+  pm: [
+    { sel: '#pm-body', h: '선수 관리', t: '추천 순서: <b>훈련 → 훈련 돌파 → 특훈 → 강화 → 한계 돌파</b>. 각 메뉴의 <b>가능 N명</b>은 지금 그 기능을 쓸 수 있는 선수 수예요.' },
+    { sel: ['#pm-body .pm-tile:nth-child(1)', '#pm-body .pm-tile:nth-child(4)'], h: '훈련 · 특훈', t: '<b>훈련</b>: EXP 카드 + A코인으로 레벨 업(기본 최대 5) · <b>훈련 돌파</b>: 최대 레벨을 10까지 · <b>특훈</b>: 훈련 10레벨부터(첫 특훈 무료) · 재분배: 재분배권으로 오른 능력치를 다시 나눠요.' },
+    { sel: ['#pm-body .pm-tile:nth-child(5)', '#pm-body .pm-tile:nth-child(7)'], h: '강화 · 한계 돌파', t: '<b>강화</b>: 강화 카드로 1~10강, 실패할 수 있어요(기본 상한 5강) · <b>한계 돌파</b>: 같은 선수 카드나 한계 돌파 카드로 강화 상한을 올려요.' },
+  ],
+  train: [
+    { sel: '.tr-tabs', h: '메뉴 탭', t: '위 탭으로 기능을 바꿔요. 추천 순서는 <b>훈련 → 훈련 돌파 → 특훈 → 강화 → 한계 돌파</b>예요.' },
+    { sel: '.tr-list', h: '선수 목록', t: '목록에는 <b>지금 이 기능을 쓸 수 있는 선수만</b> 보여요. 안 보이면 조건(예: 훈련 10레벨)을 먼저 채워 주세요.' },
+  ],
+  store: [
+    { sel: '.st-grid', h: '보관함', t: '<b>선수팩에서 뽑은 선수</b>와 라인업에 없는 선수가 모이는 곳이에요.' },
+    { sel: '.st-side', h: '선수 쓰기', t: '선수를 고르면 여기서 <b>라인업에 넣기 · 후보로 추가</b>를 할 수 있어요.' },
+    { sel: '#st-rel', h: '선수 방출', t: '<b>선수 방출</b>로 여러 장을 골라 정리할 수 있어요. 방출은 되돌릴 수 없어요.' },
+    { sel: '.st-count', h: '보관 인원', t: '같은 선수는 1명으로 세서 기본 <b>100명</b>까지 보관해요. 보관함 확장권 1장마다 <b>+10명</b>(최대 200명). 꽉 차면 선수팩을 열 수 없어요.' },
+  ],
+  tactics: [
+    { sel: '.tc-forms', h: '포메이션', t: '포메이션을 고르면 라인업 자리 배치가 바뀌어요.' },
+    { sel: '#tactics-body .tc-col:first-child .tc-opts', h: '수비 · 공격 스타일', t: '<b>수비 스타일</b>(뒤로 물러서기 · 밸런스 · 강한 압박 · 지역 수비)과 <b>공격 스타일</b>(점유율 · 밸런스 · 빠른 역습 · 측면 공격 · 직선적 공격)을 골라요.' },
+    { sel: ['.tc-pitch', '#tactics-body .tc-col:last-child'], h: '선수별 역할', t: '선수 카드를 누르면 그 자리의 <b>역할</b>(예: 포처 · 침투형 · 윙어)을 정할 수 있어요. 바꾸면 바로 저장되고, 경기에서 AI 동료들이 그대로 움직여요.' },
+  ],
+  shop: [
+    { sel: '.shop-row', h: '상점', t: 'A코인으로 <b>훈련박스 · 훈련돌파박스 · 강화 박스 · 재분배권 · BS 랜덤 선수팩 · 보관함 확장권</b>을 살 수 있어요.' },
+    { sel: '#btn-shop-items', h: '내 아이템', t: '산 상자와 선수팩은 <b>내 아이템</b>에서 열어요.' },
+  ],
+  items: [
+    { sel: '#items-body', h: '내 아이템', t: '상자를 누르면 열려서 <b>EXP 카드 · 강화 카드</b> 등이 나와요. 선수팩에서 뽑은 선수는 <b>보관함</b>으로 가요. 보관함 확장권도 여기서 써요.' },
+  ],
+  league: [
+    { sel: '#league-chips', h: '리그 고르기', t: '리그는 한 번 고르면 <b>리그 초기화</b> 전까지 바꿀 수 없어요. 높은 리그일수록 상대가 강하고 보상이 커요.' },
+  ],
+  season: [
+    { sel: '#btn-play-match', h: '경기 진행', t: '라운드마다 <b>직접 플레이</b>하거나 <b>빠른 진행</b>을 고를 수 있어요. 빠른 진행은 보상이 <b>60%</b>예요.' },
+    { sel: '#season-body', h: '순위표 · 결산', t: '<b>14경기</b>를 모두 치르면 <b>결산하기</b>로 순위 보상을 받아요. 1~3위는 아이템도 받고, 1위면 우승 세리머니가 있어요.' },
+  ],
+  apc: [
+    { sel: '.apc-bracket', h: 'APC 에펙컵', t: '<b>8팀</b>이 겨루는 토너먼트예요. 8강 → 4강 → 결승, <b>지면 바로 탈락</b>이에요.' },
+    { sel: '#btn-apc-go', h: '결산', t: '대회가 끝나면 <b>결산하기</b>로 성적(8강 탈락 · 4강 탈락 · 준우승 · 우승)에 맞는 보상을 받아요.' },
+  ],
+  market: [
+    { sel: ['.dx-top', '#market-body .mk-bar'], h: '검색 · 필터', t: '<b>이름 · 국적 · 포지션</b>으로 검색하고, 구단 · 포지션별로 골라 볼 수 있어요.' },
+    { sel: ['.dx-own', '.dx-prog'], h: '보유한 선수', t: '<b>보유한 선수만</b>을 켜면 내가 가진 선수만 보여요. 가진 선수에는 <b>보유 N</b> 표시가 붙고, 옆에 도감 수집 수가 보여요.' },
+  ],
+  club: [
+    { sel: '.ci-top', h: '구단 레벨', t: '경기를 하면 <b>구단 EXP</b>가 쌓여 구단 레벨이 올라요.' },
+    { sel: '.ci-rw', h: '레벨 보상', t: '레벨마다 <b>훈련박스 10 · 훈련돌파박스 5</b>, 5레벨마다 훈련 재분배권, 10레벨마다 특훈 재분배권을 받아요. 보상은 <b>내 아이템</b>으로 들어와요.' },
+  ],
+};
+const TUT_PANEL = { title: 'menu-title', squad: 'menu-squad', pm: 'menu-pm', train: 'menu-train', store: 'menu-store', tactics: 'menu-tactics', shop: 'menu-shop', items: 'menu-items', league: 'menu-league', season: 'menu-league', apc: 'menu-apc', market: 'menu-market', club: 'menu-club' };
+let tutCur = null, tutTimer = 0;
+const TUT_MATCH = new Set(['play', 'setpiece', 'goal_pause', 'replay', 'kickoff', 'halftime', 'sp_intro', 'prematch', 'pen_order', 'pen_celebrate', 'fk_wait', 'ended', 'et_offer']); // 경기 중 단계 — 안내 절대 안 나옴
+const tutOn = () => !!userSetup?.tut?.on;
+/** 메뉴 화면이 열릴 때: 그 화면 안내를 아직 안 봤으면 잠시 뒤 띄움 */
+function tutQueue(which) {
+  clearTimeout(tutTimer);
+  if (!tutOn() || tutCur) return;
+  let key = which === 'league' ? (userSetup.leaguePicked ? 'season' : 'league') : which;
+  if (!TUT_STEPS[key] || userSetup.tut.seen?.[key]) return;
+  let tries = 0;
+  const go = () => {
+    if (tutCur || !tutOn() || userSetup.tut.seen?.[key]) return;
+    if (which === 'league') key = userSetup.leaguePicked ? 'season' : 'league';
+    const panel = $(TUT_PANEL[key]);
+    if (!panel || panel.style.display === 'none' || !menuRoot?.classList.contains('show') || TUT_MATCH.has(phase) || fkMode || inPens) return; // 다른 화면으로 갔거나 경기 중
+    // 다른 창(설정 · 가이드 · 컵 오프닝 · 확인 창 · 선수팩 연출 등)이 떠 있으면 잠시 뒤 다시
+    const busy = pack3d || [...document.querySelectorAll('#game-wrap > .show, body > .show, #cup-intro.show')].some(el => el.id !== 'toast' && el.id !== 'menu-root' && el.id !== 'tut');
+    if (busy) { if (++tries < TUT.retry) tutTimer = setTimeout(go, 500); return; }
+    tutStart(key);
+  };
+  tutTimer = setTimeout(go, TUT.delay);
+}
+function tutEl() {
+  let el = $('tut');
+  if (el) return el;
+  el = document.createElement('div');
+  el.id = 'tut';
+  el.innerHTML = '<div class="tut-hole"></div><div class="tut-bub"><div class="tut-h"></div><div class="tut-t"></div><div class="tut-btns"><span class="tut-n"></span><button type="button" class="tut-skip">건너뛰기</button><button type="button" class="tut-next">다음</button></div></div>';
+  el.style.setProperty('--tut-dim', TUT.dim);
+  el.style.setProperty('--tut-w', TUT.bubbleW + 'px');
+  el.querySelector('.tut-skip').addEventListener('click', () => tutEnd());
+  el.querySelector('.tut-next').addEventListener('click', () => tutNext());
+  document.body.appendChild(el);
+  return el;
+}
+function tutStart(key) {
+  tutCur = { key, i: 0, steps: TUT_STEPS[key] };
+  const el = tutEl();
+  el.classList.add('show');
+  tutShow();
+}
+function tutNext() {
+  if (!tutCur) return;
+  if (++tutCur.i >= tutCur.steps.length) tutEnd(); else tutShow();
+}
+/** 그 화면 안내 끝 (건너뛰기 · 확인): 본 것으로 저장 */
+function tutEnd() {
+  if (!tutCur) return;
+  userSetup.tut.seen = userSetup.tut.seen || {};
+  userSetup.tut.seen[tutCur.key] = true;
+  tutCur = null;
+  $('tut')?.classList.remove('show');
+  saveSetup();
+}
+/** 강조할 영역 (여러 요소면 합친 사각형) — 안 보이면 null */
+function tutRect(sel) {
+  const list = (Array.isArray(sel) ? sel : [sel]).map(q => typeof q === 'function' ? q() : document.querySelector(q)).filter(Boolean);
+  let r = null;
+  for (const e of list) {
+    const b = e.getBoundingClientRect();
+    if (b.width < 2 || b.height < 2) continue;
+    r = r ? { l: Math.min(r.l, b.left), t: Math.min(r.t, b.top), r: Math.max(r.r, b.right), b: Math.max(r.b, b.bottom) } : { l: b.left, t: b.top, r: b.right, b: b.bottom };
+  }
+  if (!r) return null;
+  // 화면 안으로 자름
+  r.l = Math.max(r.l, 0); r.t = Math.max(r.t, 0); r.r = Math.min(r.r, innerWidth); r.b = Math.min(r.b, innerHeight);
+  return r.r - r.l > 2 && r.b - r.t > 2 ? r : null;
+}
+function tutShow() {
+  if (!tutCur) return;
+  const el = $('tut'), st = tutCur.steps[tutCur.i];
+  el.querySelector('.tut-h').textContent = st.h;
+  el.querySelector('.tut-t').innerHTML = st.t;
+  el.querySelector('.tut-n').textContent = tutCur.steps.length > 1 ? `${tutCur.i + 1} / ${tutCur.steps.length}` : '';
+  el.querySelector('.tut-next').textContent = tutCur.i === tutCur.steps.length - 1 ? '확인' : '다음';
+  tutPlace();
+}
+/** 강조 위치 · 말풍선 자리 계산 (창 크기가 바뀌거나 화면이 움직여도 다시 맞춤) */
+function tutPlace() {
+  if (!tutCur) return;
+  const el = $('tut'), st = tutCur.steps[tutCur.i];
+  const gw = $('game-wrap')?.getBoundingClientRect();
+  el.style.setProperty('--tk', clamp((gw?.width || 1600) / 1600, 0.6, 1.3).toFixed(3)); // 게임 화면 크기에 맞춰 글자 크기
+  const r = tutRect(st.sel), hole = el.querySelector('.tut-hole'), bub = el.querySelector('.tut-bub');
+  el.classList.toggle('nohole', !r);
+  const P = TUT.pad, G = TUT.gap, M = 12, W = innerWidth, H = innerHeight;
+  const bw = bub.offsetWidth, bh = bub.offsetHeight;
+  let x, y;
+  if (r) {
+    Object.assign(hole.style, { left: `${r.l - P}px`, top: `${r.t - P}px`, width: `${r.r - r.l + P * 2}px`, height: `${r.b - r.t + P * 2}px` });
+    const cx = (r.l + r.r) / 2, cy = (r.t + r.b) / 2;
+    const cand = [
+      [r.r + P + G, cy - bh / 2, W - (r.r + P + G) >= bw + M],          // 오른쪽
+      [r.l - P - G - bw, cy - bh / 2, r.l - P - G - bw >= M],           // 왼쪽
+      [cx - bw / 2, r.b + P + G, H - (r.b + P + G) >= bh + M],          // 아래
+      [cx - bw / 2, r.t - P - G - bh, r.t - P - G - bh >= M],           // 위
+    ];
+    const ok = cand.find(c => c[2]) || [cx - bw / 2, H - bh - M]; // 자리가 없으면 아래쪽에 겹쳐서
+    [x, y] = ok;
+  } else { x = (W - bw) / 2; y = (H - bh) / 2; }
+  bub.style.left = `${clamp(x, M, Math.max(M, W - bw - M))}px`;
+  bub.style.top = `${clamp(y, M, Math.max(M, H - bh - M))}px`;
+}
+window.addEventListener('resize', () => { if (tutCur) requestAnimationFrame(tutPlace); });
+setInterval(() => { if (tutCur) tutPlace(); }, 300); // 화면 등장 애니메이션 · 목록 변화에도 위치를 맞춤
+// 안내가 떠 있는 동안 키보드: Enter/Space = 다음 · Esc = 건너뛰기 · 나머지 키는 게임으로 안 감
+window.addEventListener('keydown', ev => {
+  if (!tutCur) return;
+  ev.preventDefault(); ev.stopImmediatePropagation();
+  if (ev.repeat) return;
+  if (ev.code === 'Enter' || ev.code === 'Space') tutNext();
+  else if (ev.code === 'Escape') tutEnd();
+}, true);
+/** 가이드의 「메뉴 안내 다시 보기」: 본 기록을 지우고 켬 → 홈부터 다시 */
+function tutReplay() {
+  userSetup.tut = { on: true, seen: {} };
+  saveSetup();
+  $('guide')?.classList.remove('show');
+  if (!TUT_MATCH.has(phase) && !fkMode && !inPens) showTitleMenu(); // 경기 중이면 다음에 메뉴를 열 때부터
 }
 
 // ===== 이적시장 (선수 정보 · 능력치 보기) =====
@@ -10350,7 +10593,7 @@ function saveClub() {
   const name = (($('club-name-input')?.value || '').trim()).slice(0, 14);
   userSetup.clubName = name || `${colorById(userSetup.colorId).name} FC`;
   userSetup.oppColorId = pickOppColor(userSetup.colorId);
-  if (clubFirst) { userSetup.rosterV = 0; ensureRoster(); } // 창단: 고른 팀 컬러 구단 선수 20명으로 시작
+  if (clubFirst) { userSetup.rosterV = 0; ensureRoster(); userSetup.tut = { on: true, seen: {} }; } // 창단: 고른 팀 컬러 구단 선수 20명으로 시작 · 새 계정만 메뉴 안내 켬
   saveSetup();
   rebuildTeamsFromSetup();
   if (clubFirst) showTitleMenu(); else openClubInfo();
@@ -10503,6 +10746,7 @@ function confirmLeague(lg) {
     saveSetup();
     lgView = 'season';
     renderLeagueChips();
+    tutQueue('league'); // 리그를 고른 직후: 경기 진행 · 결산 안내
     renderSeason();
     panelEnter($('menu-league'));
   });
@@ -11998,7 +12242,7 @@ function renderShop() {
   const el = $('shop-body');
   if (!el) return;
   const v = ensureInv();
-  const own = { trainBox: v.trainBox, breakBox: v.breakBox, redist: v.redist, spTk: v.spTk, enhBox: v.enhBox, bsPack: v.bsPack };
+  const own = { trainBox: v.trainBox, breakBox: v.breakBox, redist: v.redist, spTk: v.spTk, enhBox: v.enhBox, bsPack: v.bsPack, storeTk: v.storeTk }; // 보관함 확장권도 (예전엔 빠져서 '보유 undefined개')
   const feat = SHOP[1];
   el.innerHTML = `
     <div class="shop-hero">
@@ -12017,7 +12261,7 @@ function renderShop() {
     </div>
     <div class="shop-row">${SHOP.map(it => `
       <button type="button" class="shop-item" data-id="${it.id}">
-        <div class="si-art">${ITEM_ART[it.id]}</div>
+        <div class="si-art si-${it.id}">${ITEM_ART[it.id]}</div>
         <div class="si-bar">보유 ${own[it.id]}개</div>
         <div class="si-name">${it.name}</div>
         <div class="si-price"><span class="coin">A</span> ${it.price.toLocaleString()}</div>
@@ -12360,6 +12604,7 @@ $('btn-shop-items')?.addEventListener('click', openItems);
 $('btn-items-shop')?.addEventListener('click', openShop);
 document.querySelectorAll('#menu-train .tr-tab').forEach(b => b.addEventListener('click', () => { if (trainUi.anim) return; trainUi.tab = b.dataset.tab; trainUi.stick = null; trainUi.retab = true; spUi = { k: null, res: null }; renderTraining(); panelEnter($('menu-train')); }));
 $('btn-guide-close')?.addEventListener('click', () => $('guide')?.classList.remove('show'));
+$('btn-tut-replay')?.addEventListener('click', tutReplay);
 document.querySelectorAll('#guide .g-tabs button').forEach(b => b.addEventListener('click', () => {
   document.querySelectorAll('#guide .g-tabs button').forEach(x => x.classList.toggle('on', x === b));
   const grow = b.dataset.gt === 'grow';
