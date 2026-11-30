@@ -66,6 +66,9 @@ const MAGNUS_K = 0.012;     // ω×v 비례상수 (자기장 세기 B 같은 역
 const SPIN_DECAY = 0.988;
 
 const SHOT_SPEED_SCALE = 0.88; // 슛 기본 파워 상향
+// 공 속도 (모든 킥 · 헤딩 · 세트피스 · 굴러가는 공): 공의 시간만 이 배율로 흐름 → 날아가는 길 · 거리 · 낙하지점은 그대로, 속도만 느려짐
+//  1 = 예전, 0.9 = 10% 느리게. 공 궤적 예측(키퍼 · 받는 선수 · 낙하지점 표시)도 같은 물리를 써서 그대로 맞음
+const BALL_SPEED = 0.9;
 const PSHOT_FRAMES = 63; // 파워슛 게이지가 끝까지 도는 프레임 (이전 76보다 20% 빠르게)
 const CHARGE_FRAMES = 21;   // 패스/로빙/스루/슛 게이지가 가득 차는 프레임
 const LOFT_KINDS = new Set(['lob', 'long', 'lobThrough']); // 띄운 패스 (받는 쪽은 가슴 · 발로 트래핑)
@@ -3288,10 +3291,10 @@ function callOffside(passer, receiver) {
 //   · 백스핀(ω가 오른쪽 축)   → 위로 뜨는 힘 = 오래 뜨는 로빙
 //  힘이 속도에 항상 수직이라 일을 하지 않음 → 속력은 그대로, 방향만 변함
 // =====================================================================
-function applyMagnus(b) {
-  const ax = MAGNUS_K * (b.wy * b.vz - b.wz * b.vy);
-  const ay = MAGNUS_K * (b.wz * b.vx - b.wx * b.vz);
-  const az = MAGNUS_K * (b.wx * b.vy - b.wy * b.vx);
+function applyMagnus(b, s = 1) {
+  const ax = MAGNUS_K * s * (b.wy * b.vz - b.wz * b.vy);
+  const ay = MAGNUS_K * s * (b.wz * b.vx - b.wx * b.vz);
+  const az = MAGNUS_K * s * (b.wx * b.vy - b.wy * b.vx);
   b.vx += ax;
   b.vy += ay;
   b.vz += az;
@@ -3377,31 +3380,35 @@ function collideGoalFrame(b) {
 }
 
 /** 공 1프레임 물리 (실제 진행과 궤적 미리보기에서 같은 함수 사용) */
+// 공 시간 배율(BALL_SPEED)을 적용한 한 프레임당 감쇠값
+const BS_AIR = Math.pow(AIR_DRAG, BALL_SPEED), BS_ROLL = Math.pow(ROLL_FRICTION, BALL_SPEED), BS_SPIN = Math.pow(SPIN_DECAY, BALL_SPEED);
+const BS_GSPIN = [Math.pow(0.8, BALL_SPEED), Math.pow(0.85, BALL_SPEED)];
 function stepBallPhysics(b) {
+  const s = BALL_SPEED; // 공의 시간이 s배로 흐름 (속도 값은 그대로, 한 프레임에 s만큼만 진행)
   const airborne = b.y > BALL_R + 0.02;
-  if (airborne) applyMagnus(b);
+  if (airborne) applyMagnus(b, s);
   if (airborne && b.knuckle) {
-    b.kt = (b.kt || 0) + 1;
+    b.kt = (b.kt || 0) + s;
     const sp = Math.hypot(b.vx, b.vz);
-    b.vz += Math.sin(b.kt * 0.31 + b.kph) * 0.0065 * sp;
-    b.vy += Math.cos(b.kt * 0.27 + b.kph * 1.7) * 0.004 * sp;
+    b.vz += Math.sin(b.kt * 0.31 + b.kph) * 0.0065 * sp * s;
+    b.vy += Math.cos(b.kt * 0.27 + b.kph * 1.7) * 0.004 * sp * s;
   } else if (!airborne) b.knuckle = false;
-  b.x += b.vx;
-  b.z += b.vz;
-  b.y += b.vy;
-  b.vx *= AIR_DRAG;
-  b.vz *= AIR_DRAG;
-  b.vy -= GRAVITY;
+  b.x += b.vx * s;
+  b.z += b.vz * s;
+  b.y += b.vy * s;
+  b.vx *= BS_AIR;
+  b.vz *= BS_AIR;
+  b.vy -= GRAVITY * s;
   if (b.y < BALL_R) {
     b.y = BALL_R;
     b.vy *= -0.35;
     if (Math.abs(b.vy) < 0.04) b.vy = 0;
-    b.vx *= ROLL_FRICTION;
-    b.vz *= ROLL_FRICTION;
+    b.vx *= BS_ROLL;
+    b.vz *= BS_ROLL;
     // 땅에 닿으면 스핀이 마찰로 빠르게 줄어듦
-    b.wx *= 0.8; b.wy *= 0.85; b.wz *= 0.8;
+    b.wx *= BS_GSPIN[0]; b.wy *= BS_GSPIN[1]; b.wz *= BS_GSPIN[0];
   }
-  b.wx *= SPIN_DECAY; b.wy *= SPIN_DECAY; b.wz *= SPIN_DECAY;
+  b.wx *= BS_SPIN; b.wy *= BS_SPIN; b.wz *= BS_SPIN;
   return collideGoalFrame(b);
 }
 
@@ -3438,7 +3445,7 @@ function lobToFeet(p, t, power) {
     const d = Math.hypot(tx - p.x, tz - p.z) - 0.9;
     L = lobSlow(loftedLaunch(d, power * 0.6), d);
     // 뛰고 있으면 공이 떨어질 때쯤의 위치 + 발 앞 0.6m
-    const run = moving ? Math.min(L.T, 60) : 0;
+    const run = moving ? Math.min(L.T / BALL_SPEED, 60) : 0; // 공이 느려진 만큼 받는 선수가 더 뜀
     const [fx, fz] = norm2(t.vx || t.faceX || 0.01, t.vz || t.faceZ || 0);
     tx = t.x + t.vx * run + fx * 0.6;
     tz = t.z + t.vz * run + fz * 0.6;
@@ -3558,7 +3565,8 @@ function kickFrom(owner, power, tx, tz, opts = {}) {
   if (owner.role === 'GK') owner.holdTicks = 0;
   if (fromSet) {
     // 프리킥: 찬 뒤에도 차기 전 카메라 화면을 그대로 유지
-    fkCam = setpiece?.type === 'freekick' ? { pos: camera.position.clone(), look: camLook.clone(), t: 0, kicker: owner } : null;
+    // 패스(S · Z+S · A · W …)로 차면 바로 일반 경기 카메라로 · 슛(D)만 고정 카메라 연출
+    fkCam = setpiece?.type === 'freekick' && opts.isShot ? { pos: camera.position.clone(), look: camLook.clone(), t: 0, kicker: owner } : null;
     thirdPersonCam = false;
     phase = 'play';
     setpiece = null;
@@ -4110,7 +4118,7 @@ function doPass(p, kind, power = 0.5, opts = {}) {
     const arrive = c.arrive;
     let a = { x: t.x, z: t.z }, v0 = 0.3, n = 20;
     for (let i = 0; i < 3; i++) {
-      a = predictAt(t, n);
+      a = predictAt(t, n / BALL_SPEED); // 공이 느려진 만큼 받는 선수의 미래 위치
       if (kind === 'long') { // 긴 패스: 받는 선수 앞 빈 공간까지 활용
         const mv = Math.hypot(t.vx, t.vz) > 0.05;
         let [lx, lz] = mv ? norm2(t.vx, t.vz) : norm2(atk + (t.z - nearestOppZ(t)) * 0.02, 0);
@@ -4141,7 +4149,7 @@ function doPass(p, kind, power = 0.5, opts = {}) {
     // 박스 안 공격수가 공 떨어질 때 있을 곳 (골 쪽으로 살짝 앞)
     let a = { x: t.x, z: t.z }, T = 40;
     for (let i = 0; i < 3; i++) {
-      a = predictAt(t, T, 0.8, 7);
+      a = predictAt(t, T / BALL_SPEED, 0.8, 7);
       a.x += atk * 1.2;
       const fl = Lf(a.x, a.z, TUNE.cross.apex, 24 + Math.hypot(a.x - sx, a.z - sz) * 0.45);
       T = fl.T;
@@ -4870,11 +4878,12 @@ function gkShotLogic(p) {
   p.z = clamp(p.z, -GOAL_W / 2 - 1.6, GOAL_W / 2 + 1.6);
   // 손이 닿았나: 이번 프레임 공이 지나갈 선분이 키퍼 앞뒤 0.7m 안을 지날 때 손 위치와 비교
   if (!S.done && !ball.owner) {
-    const nx = ball.x + ball.vx, nz = ball.z + ball.vz;
+    const bs = BALL_SPEED; // 이번 프레임에 공이 실제로 가는 거리
+    const nx = ball.x + ball.vx * bs, nz = ball.z + ball.vz * bs;
     const near = Math.min(Math.abs(ball.x - p.x), Math.abs(nx - p.x)) < 0.7 || Math.sign(ball.x - p.x) !== Math.sign(nx - p.x);
     if (near) {
-      const k = Math.abs(ball.vx) > 1e-4 ? clamp((p.x - ball.x) / ball.vx, 0, 1) : 0;
-      const bz = ball.z + ball.vz * k, by = ball.y + ball.vy * k;
+      const k = Math.abs(ball.vx) > 1e-4 ? clamp((p.x - ball.x) / (ball.vx * bs), 0, 1) : 0;
+      const bz = ball.z + ball.vz * bs * k, by = ball.y + ball.vy * bs * k;
       const dz = bz - p.z;
       let reachZ, reachLo, reachHi;
       if (S.mode === 'dive') {
@@ -6193,7 +6202,7 @@ function tryPossess(p) {
   if (!ball.owner && !wantHead && (rcvMe || loft) && ball.y < 2.5 && ball.vy <= 0.16) {
     const ctl = clamp(statMul(p, 'dribbling'), 0.6, 1.3);
     const reach = PLAYER_R + (rcvMe ? 1.05 : 0.8) + (ctl - 0.85) * 0.5;
-    const nx = ball.x + ball.vx, nz = ball.z + ball.vz;
+    const nx = ball.x + ball.vx * BALL_SPEED, nz = ball.z + ball.vz * BALL_SPEED;
     if (Math.min(dist2(p, ball), segPointDist(p.x, p.z, ball.x, ball.z, nx, nz)) <= reach) {
       ball.owner = p;
       ball.lockT = 4;
@@ -6235,7 +6244,7 @@ function tryPossess(p) {
   if (ball.y > 1.35) return;
   const contest = ball.owner && ball.owner !== p && ball.owner.isBlue !== p.isBlue;
   // 빠른 공은 이번 프레임에 지나갈 '선분' 전체로 검사 (선수를 뚫고 지나가지 않게)
-  const reachD = ball.owner ? dist2(p, ball) : Math.min(dist2(p, ball), segPointDist(p.x, p.z, ball.x, ball.z, ball.x + ball.vx, ball.z + ball.vz));
+  const reachD = ball.owner ? dist2(p, ball) : Math.min(dist2(p, ball), segPointDist(p.x, p.z, ball.x, ball.z, ball.x + ball.vx * BALL_SPEED, ball.z + ball.vz * BALL_SPEED));
   if (reachD > PLAYER_R + (contest ? 1.2 : 0.85)) return;
 
   if (ball.owner && ball.owner !== p) {
@@ -9088,8 +9097,9 @@ function updateLobbyPlay() {
   const now = performance.now();
   if (on && (moving || keys.KeyD)) { lobby.tp = true; lobby.idle = now; }
   else if (lobby.tp && (!on || now - lobby.idle > LOBBY.idleSec * 1000)) { lobby.tp = false; lobbyReset(); return; } // 실제 시간 기준
-  // 방향키 → 3인칭 화면 기준 (↑ = 골대 쪽, ← → = 화면 왼쪽 · 오른쪽, ↓ = 뒤쪽). 선수는 달리는 쪽을 봄
-  const [fx, fz] = lobbyFwd(p);
+  // 방향키 → 지금 보이는 화면 기준 (카메라가 실제로 보는 방향: ↑ 화면 안쪽 · ↓ 바깥쪽 · ← → 화면 왼쪽 · 오른쪽).
+  //  카메라가 돌아가는 중이거나 3인칭으로 바뀌는 순간에도 항상 화면과 맞음. 선수는 달리는 쪽을 봄
+  const [fx, fz] = norm2(camLook.x - camera.position.x, camLook.z - camera.position.z);
   const rx = -fz, rz = fx;
   const [dx, dz] = norm2(fx * iu + rx * ir, fz * iu + rz * ir);
   const top = (keys.KeyE || keys.ShiftLeft || keys.ShiftRight) && on ? SPRINT : WALK;
