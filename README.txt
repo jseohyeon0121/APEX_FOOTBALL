@@ -15,6 +15,7 @@ style.css     디자인(CSS)
 main.js       게임 코드(JavaScript)
 players.json  선수 데이터 190명 (8구단 × 20명 + 이적시장 30명)
 photos/       선수 사진 폴더 (photos/README.txt 참고)
+fonts/        글꼴 Pretendard (무료 OFL 라이선스 — fonts/pretendard/LICENSE.txt)
 tools/format_players.py   players.json 정리 스크립트
 
 players.json 고치는 법

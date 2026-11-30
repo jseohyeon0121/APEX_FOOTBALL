@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+// 글꼴(Pretendard)을 먼저 불러온 뒤 경기장 광고판 · 이름표 · 등번호 같은 캔버스 글자를 그림 (최대 1.5초만 기다림)
+try { await Promise.race([Promise.all(['400', '700', '800', '900'].map(w => document.fonts.load(`${w} 20px Pretendard`, '가나다ABC123'))), new Promise(r => setTimeout(r, 1500))]); } catch (e) { /* 글꼴을 못 불러와도 기본 글꼴로 계속 */ }
 
 // =====================================================================
 //  3D 축구 — 리팩터링 버전
@@ -74,6 +76,7 @@ const actionHeld = a => !!keys[ACTION_KEY[a] || Object.keys(CHARGE_KEYS).find(c 
 
 // menu | team_select | squad_setup | play | kickoff | goal_pause | halftime | setpiece | ended | et_offer
 let phase = 'menu';
+let pendingGoalKick = null; // 공이 골라인을 나간 뒤 골킥까지 기다리는 중 { at(골킥할 프레임), defendingBlue, z } (GOALKICK_DELAY)
 let half = 1; // 1,2,3(ET1),4(ET2)
 let clockPaused = false;
 
@@ -400,7 +403,7 @@ function makeAdTexture() {
     g.fillStyle = bg;
     g.fillRect(i * 256, 0, 256, 64);
     g.fillStyle = fg;
-    g.font = 'bold 34px "Segoe UI", "Malgun Gothic", sans-serif';
+    g.font = 'bold 34px Pretendard, "Segoe UI", "Malgun Gothic", sans-serif';
     g.textAlign = 'center';
     g.textBaseline = 'middle';
     g.fillText(text, i * 256 + 128, 34);
@@ -408,6 +411,8 @@ function makeAdTexture() {
   return c;
 }
 
+const benches = []; // 벤치(더그아웃) — 스로인 · 카메라가 뒤로 가면 투명하게
+const BENCH_FADE = { op: 0.15, camRange: 12, throwRange: 20 }; // 투명할 때 불투명도 · 카메라가 벤치 옆 몇 m 안이면 · 스로인 지점이 벤치에서 몇 m 안이면
 function makeStadium() {
   // 바깥 지면
   const ground = new THREE.Mesh(
@@ -874,7 +879,7 @@ function makeStadium() {
     if (g) {
       g.fillStyle = '#0b1120'; g.fillRect(0, 0, 512, 96);
       g.fillStyle = '#4cc9ff'; g.fillRect(0, 88, 512, 8);
-      g.fillStyle = '#fff'; g.font = '900 52px "Segoe UI", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.fillStyle = '#fff'; g.font = '900 52px Pretendard, "Segoe UI", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
       g.fillText('APEX FOOTBALL', 256, 46);
     }
     const sign = new THREE.Mesh(new THREE.PlaneGeometry(TW * 2.2, 0.9), new THREE.MeshBasicMaterial({ map: srgb(new THREE.CanvasTexture(c)) }));
@@ -891,6 +896,9 @@ function makeStadium() {
     seat.position.set(0, 0.5, -0.5);
     g.add(shell, seat);
     g.position.set(sx * 9, 0, -FIELD_H / 2 - 2.6);
+    shell.userData.baseOp = 0.55; seat.userData.baseOp = 1;
+    g.userData.op = 1;
+    benches.push(g);
     scene.add(g);
   }
 
@@ -919,7 +927,7 @@ function paintStadium(homeHex, awayHex) {
       for (let i = 0; i < 16; i++) { g.fillStyle = i % 2 ? css : '#0b1120'; g.fillRect(i * 64, 0, 64, 160); }
       g.fillStyle = 'rgba(0,0,0,0.35)'; g.fillRect(0, 30, 1024, 100);
       g.fillStyle = '#fff';
-      g.font = '900 72px "Segoe UI", "Malgun Gothic", sans-serif';
+      g.font = '900 72px Pretendard, "Segoe UI", "Malgun Gothic", sans-serif';
       g.textAlign = 'center'; g.textBaseline = 'middle';
       g.fillText(`${teamName(true)} ULTRAS`, 512, 82);
       T.t.needsUpdate = true;
@@ -956,24 +964,24 @@ function updateStadium(now) {
     bg.addColorStop(0, '#0b1730'); bg.addColorStop(1, '#030712');
     g.fillStyle = bg; g.fillRect(0, 0, W, H);
     g.fillStyle = '#facc15'; g.fillRect(0, 0, W, 54);
-    g.fillStyle = '#0b1120'; g.font = '900 34px "Segoe UI", "Malgun Gothic", sans-serif';
+    g.fillStyle = '#0b1120'; g.font = '900 34px Pretendard, "Segoe UI", "Malgun Gothic", sans-serif';
     g.textAlign = 'center'; g.textBaseline = 'middle';
     g.fillText(menus ? 'APEX FOOTBALL' : `APEX FOOTBALL · ${compName()}`, W / 2, 28);
     if (goalFlash) {
-      g.fillStyle = '#facc15'; g.font = '900 170px "Segoe UI", sans-serif';
+      g.fillStyle = '#facc15'; g.font = '900 170px Pretendard, "Segoe UI", sans-serif';
       g.fillText('GOAL!', W / 2, 200);
-      g.fillStyle = '#fff'; g.font = '800 52px "Segoe UI", "Malgun Gothic", sans-serif';
+      g.fillStyle = '#fff'; g.font = '800 52px Pretendard, "Segoe UI", "Malgun Gothic", sans-serif';
       g.fillText(`${score[0]} - ${score[1]}`, W / 2, 330);
     } else {
       const nameFit = (t) => (t.length > 11 ? t.slice(0, 10) + '…' : t);
       g.fillStyle = hc; g.fillRect(40, 92, 16, 150);
       g.fillStyle = ac; g.fillRect(W - 56, 92, 16, 150);
-      g.fillStyle = '#fff'; g.font = '800 46px "Segoe UI", "Malgun Gothic", sans-serif';
+      g.fillStyle = '#fff'; g.font = '800 46px Pretendard, "Segoe UI", "Malgun Gothic", sans-serif';
       g.textAlign = 'left'; g.fillText(nameFit(home), 74, 130);
       g.textAlign = 'right'; g.fillText(nameFit(away), W - 74, 130);
       g.textAlign = 'center';
-      if (!menus) { g.font = '900 120px "Segoe UI", sans-serif'; g.fillText(`${score[0]}  :  ${score[1]}`, W / 2, 230); }
-      g.fillStyle = '#22d3ee'; g.font = '800 58px "Segoe UI", "Malgun Gothic", sans-serif';
+      if (!menus) { g.font = '900 120px Pretendard, "Segoe UI", sans-serif'; g.fillText(`${score[0]}  :  ${score[1]}`, W / 2, 230); }
+      g.fillStyle = '#22d3ee'; g.font = '800 58px Pretendard, "Segoe UI", "Malgun Gothic", sans-serif';
       g.fillText(line1, W / 2, 335);
     }
     b.t.needsUpdate = true;
@@ -1168,10 +1176,10 @@ function makeLabelCanvas(num, pos, gauge = 0, showGauge = false, canvas = null) 
   if (g.roundRect) g.roundRect(24, 26, 80, 46, 10); else g.rect(24, 26, 80, 46);
   g.fill();
   g.fillStyle = '#fff';
-  g.font = 'bold 24px "Segoe UI", sans-serif';
+  g.font = 'bold 24px Pretendard, "Segoe UI", sans-serif';
   g.textAlign = 'center';
   g.fillText(String(num), 64, 50);
-  g.font = 'bold 13px "Segoe UI", sans-serif';
+  g.font = 'bold 13px Pretendard, "Segoe UI", sans-serif';
   g.fillStyle = '#fde68a';
   g.fillText(pos, 64, 66);
   if (showGauge) {
@@ -1193,7 +1201,7 @@ function makeNumberTexture(num, color) {
   c.height = 64;
   const g = c.getContext('2d');
   g.fillStyle = color;
-  g.font = 'bold 44px "Segoe UI", sans-serif';
+  g.font = 'bold 44px Pretendard, "Segoe UI", sans-serif';
   g.textAlign = 'center';
   g.textBaseline = 'middle';
   g.fillText(String(num), 32, 36);
@@ -1779,8 +1787,8 @@ function leagueEmblem(lg) {
   const label = lg.tier === 'amateur' ? 'A' : lg.tier === 'challenger' ? 'C' : String(lg.n || '');
   const ty = T.shape === 'tri' ? 54 : 52;
   const inner = apl
-    ? `<path d="M27 62 L23 34 L38 47 L50 26 L62 47 L77 34 L73 62 Z" fill="url(#${id}-g)" stroke="#5c4300" stroke-width="2" stroke-linejoin="round"/><rect x="27" y="65" width="46" height="8" rx="2" fill="url(#${id}-g)" stroke="#5c4300" stroke-width="2"/><circle cx="50" cy="26" r="3.6" fill="#fff7d6"/><circle cx="23" cy="34" r="3" fill="#fff7d6"/><circle cx="77" cy="34" r="3" fill="#fff7d6"/><text x="50" y="88" text-anchor="middle" font-family="'Black Han Sans', sans-serif" font-size="13" fill="url(#${id}-g)" letter-spacing="2">APL</text>`
-    : `<text x="52.5" y="${ty + 3.5}" text-anchor="middle" dominant-baseline="middle" font-family="'Black Han Sans', sans-serif" font-size="46" fill="${c3}" opacity="0.85">${label}</text><text x="50" y="${ty}" text-anchor="middle" dominant-baseline="middle" font-family="'Black Han Sans', sans-serif" font-size="46" fill="url(#${id}-t)" stroke="${c3}" stroke-width="1.2">${label}</text>`;
+    ? `<path d="M27 62 L23 34 L38 47 L50 26 L62 47 L77 34 L73 62 Z" fill="url(#${id}-g)" stroke="#5c4300" stroke-width="2" stroke-linejoin="round"/><rect x="27" y="65" width="46" height="8" rx="2" fill="url(#${id}-g)" stroke="#5c4300" stroke-width="2"/><circle cx="50" cy="26" r="3.6" fill="#fff7d6"/><circle cx="23" cy="34" r="3" fill="#fff7d6"/><circle cx="77" cy="34" r="3" fill="#fff7d6"/><text x="50" y="88" text-anchor="middle" font-family="Pretendard, sans-serif" font-weight="900" font-size="13" fill="url(#${id}-g)" letter-spacing="2">APL</text>`
+    : `<text x="52.5" y="${ty + 3.5}" text-anchor="middle" dominant-baseline="middle" font-family="Pretendard, sans-serif" font-weight="900" font-size="46" fill="${c3}" opacity="0.85">${label}</text><text x="50" y="${ty}" text-anchor="middle" dominant-baseline="middle" font-family="Pretendard, sans-serif" font-weight="900" font-size="46" fill="url(#${id}-t)" stroke="${c3}" stroke-width="1.2">${label}</text>`;
   const svg = `<svg class="lg-emb ${lg.tier}" viewBox="0 0 100 100"><defs>
       <linearGradient id="${id}-o" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${apl ? '#52525b' : c1}"/><stop offset="0.45" stop-color="${apl ? '#18181b' : c2}"/><stop offset="1" stop-color="${apl ? '#000' : c3}"/></linearGradient>
       <linearGradient id="${id}-i" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${apl ? '#3f3f46' : c2}"/><stop offset="1" stop-color="${apl ? '#09090b' : c3}"/></linearGradient>
@@ -1899,6 +1907,7 @@ function resetUserSetup() {
   activeFormation = '4-3-3';
   userSetup.leagueId = 'semi1';
   userSetup.leaguePicked = false;
+  userSetup.storeMax = 100;
   userSetup.selectedIdx = 0;
   userSetup.boosts = Array.from({ length: 11 }, () => emptyBoosts());
   userSetup.inv = null;
@@ -1921,6 +1930,7 @@ function applySetup(d) {
   userSetup.apc = d.apc && Array.isArray(d.apc.teams) && d.apc.teams.length === 8 ? d.apc : null;
   userSetup.season = d.season && Array.isArray(d.season.teams) && d.season.teams.length === 8 && Array.isArray(d.season.sched) ? d.season : null;
   // 예전 계정(leaguePicked 없음): 시즌을 1라운드라도 진행했으면 이미 고른 것으로 봄
+  userSetup.storeMax = Math.max(100, Math.min(200, Math.floor(Number(d.storeMax) || 100)));
   const S0 = userSetup.season;
   userSetup.leaguePicked = typeof d.leaguePicked === 'boolean' ? d.leaguePicked : !!(S0 && S0.leagueId === userSetup.leagueId && (S0.round > 0 || S0.done));
   if (d.inv && typeof d.inv === 'object') userSetup.inv = d.inv;
@@ -1948,6 +1958,7 @@ function saveSetup() {
     formation: squadEdit ? squadEdit.formation : userSetup.formation, // 라인업 편집 중엔 저장된(확정) 라인업을 씀
     leagueId: userSetup.leagueId,
     leaguePicked: !!userSetup.leaguePicked,
+    storeMax: userSetup.storeMax || STORE.base,
     boosts: userSetup.boosts,
     pkOrder: userSetup.pkOrder,
     coins: userSetup.coins || 0,
@@ -2784,6 +2795,7 @@ function rebuildTeamsFromSetup() {
 }
 
 function resetMatch() {
+  pendingGoalKick = null;
   fkMode = false;
   pkOnly = false;
   score = [0, 0];
@@ -3029,6 +3041,7 @@ window.addEventListener('keydown', ev => {
       if (charge.action === 'ground' && keys.KeyZ && phase === 'play') charge.action = 'long';    // Z+S 긴 패스
       if (charge.action === 'through' && keys.KeyQ && phase === 'play') charge.action = 'lobThrough'; // Q+W 로빙 스루
       charge.power = 0;
+      if ((charge.action === 'through' || charge.action === 'lobThrough') && phase === 'play' && ball.owner === p) startPreRun(p, charge.action);
     }
   }
 });
@@ -3116,31 +3129,69 @@ function nearestTeammate(from, team = teamA) {
  *  · 수비 라인이 앞에 있으면 그 뒤 공간으로 찌른다
  *  · 앞/대각선 여러 방향 중 상대가 가장 늦게 닿는 곳을 고른다
  *  · 공은 선수가 그 공간에 뛰어 들어가는 시간에 맞춰 도착한다 */
-function throughLeadPoint(from, t, power, inputDir = [0, 0]) {
-  // 받는 선수 '바로 앞'(상대 골문 방향) 공간. 방향키·패서 위치와 상관없이 받는 선수 기준
+// ===================== 스루패스 설정값 (숫자는 여기서 바꾸면 됨) =====================
+const THROUGH = {
+  gapMin: 3,        // 이보다 좁은 수비수 사이 틈은 피함(m)
+  beyondMin: 4,     // 수비 라인 뒤로 보내는 거리: 게이지 약하게(m)
+  beyondMax: 8,     // 〃 게이지 세게(m)
+  laneClear: 1.5,   // 패스 길에서 수비수가 이보다 가까우면 막히기 쉬운 길로 봄(m)
+  scan: 14,         // 받을 선수 옆으로 몇 m까지 틈을 찾아볼지
+  preRunT: 120,     // W를 누른 뒤 받을 선수가 미리 침투하는 최대 시간(프레임)
+};
+/** 스루패스 목표: 상대 수비 라인의 빈 틈을 지나 받을 선수가 도착할 앞 공간
+ *  틈 넓이 · 패스 길이 막혔는지 · 받을 선수가 수비보다 먼저 닿는지 · 방향키를 함께 따져 가장 좋은 곳 */
+function throughGap(from, t, power = 0.5, inputDir = null, lofted = false) {
   const atk = from.isBlue ? 1 : -1;
   const goalX = atk * FIELD_W / 2;
   const line = offsideLineX(from.isBlue);
-  const behind = (line - t.x) * atk; // 수비 라인이 받는 선수보다 얼마나 앞에 있나
+  const opps = fieldPlayers(from.isBlue ? teamB : teamA);
+  const defs = opps.filter(o => o.role !== 'GK');
+  const lineDefs = defs.filter(o => Math.abs(o.x - line) < 7 || ((o.x - t.x) * atk > -1 && (o.x - t.x) * atk < 16));
+  const beyond = lerp(THROUGH.beyondMin, THROUGH.beyondMax, clamp(power, 0, 1));
+  let bx = atk > 0 ? Math.max(line + beyond, t.x + 5) : Math.min(line - beyond, t.x - 5);
+  bx = atk > 0 ? Math.min(bx, goalX - 7) : Math.max(bx, goalX + 7); // 키퍼 품으로 바로 가지 않게
   const runSpd = SPRINT * 0.9 * statMul(t, 'speed') * sprintMult(t);
-  // 기본은 정면(x축). 터치라인에 붙어 있으면 골문 쪽으로 조금만 안쪽
-  let dz = 0;
-  if (Math.abs(t.z) > FIELD_H / 2 - 12) dz = -Math.sign(t.z) * 0.22;
-  const dx = atk;
-  const n = Math.hypot(dx, dz);
-  const ux = dx / n, uz = dz / n;
-  let L = 7 + power * 11;
-  if (behind > -1 && behind < 20) L = Math.max(L, behind + 4 + power * 6); // 수비 라인 뒤까지
-  L = Math.min(L, 26, Math.max(4, (goalX - t.x) * atk - 5));                 // 키퍼에게 바로 가지 않게
-  const x = clamp(t.x + ux * L, -FIELD_W / 2 + 3, FIELD_W / 2 - 3);
-  const z = clamp(t.z + uz * L, -FIELD_H / 2 + 3, FIELD_H / 2 - 3);
-  const runFrames = Math.hypot(x - t.x, z - t.z) / runSpd;
-  let oppT = Infinity;
-  for (const o of fieldPlayers(from.isBlue ? teamB : teamA)) {
-    const os = (o.role === 'GK' ? SPRINT * 0.45 : SPRINT * 0.85) * statMul(o, 'speed');
-    oppT = Math.min(oppT, Math.max(0, Math.hypot(o.x - x, o.z - z) - 1) / os);
+  const sx = phase === 'setpiece' ? ball.x : from.x, sz = phase === 'setpiece' ? ball.z : from.z;
+  let best = null;
+  for (let dz = -THROUGH.scan; dz <= THROUGH.scan; dz += 1) {
+    const z = clamp(t.z + dz, -FIELD_H / 2 + 3, FIELD_H / 2 - 3);
+    const x = clamp(bx, -FIELD_W / 2 + 3, FIELD_W / 2 - 3);
+    // 수비 라인에서 양옆으로 가장 가까운 수비수까지 = 틈
+    let left = 15, right = 15;
+    for (const d of lineDefs) { const g = d.z - z; if (g >= 0) right = Math.min(right, g); else left = Math.min(left, -g); }
+    const gap = left + right, half = Math.min(left, right);
+    // 땅볼 패스 길: 패스하는 선수 → 목표 사이에 수비수가 얼마나 가까운가
+    let lane = 99;
+    if (!lofted) for (const d of defs) lane = Math.min(lane, segPointDist(d.x, d.z, sx, sz, x, z));
+    const runFrames = Math.hypot(x - t.x, z - t.z) / runSpd;
+    let oppT = Infinity;
+    for (const o of opps) {
+      const os = (o.role === 'GK' ? SPRINT * 0.6 : SPRINT * 0.85) * statMul(o, 'speed');
+      oppT = Math.min(oppT, Math.max(0, Math.hypot(o.x - x, o.z - z) - 1) / os);
+    }
+    let sc = Math.min(gap, 12) * 1.2 + (half >= THROUGH.gapMin / 2 ? 8 : -12);
+    if (left >= 15 || right >= 15) sc -= 7;             // 수비수 사이가 아니라 라인 바깥쪽이면 감점 (사이 틈 우선)
+    if (!lofted) sc += lane >= THROUGH.laneClear ? 6 : (lane - THROUGH.laneClear) * 12; // 막히기 쉬운 길은 크게 감점
+    sc += clamp(oppT - runFrames, -30, 30) * 0.6;      // 받을 선수가 먼저 닿는 곳
+    sc -= Math.abs(dz) * 0.7;                          // 너무 옆으로 꺾이는 침투는 감점
+    if (inputDir && (inputDir[0] || inputDir[1])) { const [ux, uz] = norm2(x - t.x, z - t.z); sc += (ux * inputDir[0] + uz * inputDir[1]) * 10; }
+    if (!best || sc > best.score) best = { x, z, runFrames, oppT, score: sc, gap, lane };
   }
-  return { x, z, runFrames, oppT };
+  return best;
+}
+/** W를 누르는 순간: 받을 동료를 미리 골라 수비 틈 쪽으로 뛰게 함 (오프사이드가 안 되게 라인 바로 앞까지) */
+function startPreRun(p, kind) {
+  const { dir, input } = passDir(p, true);
+  const t = selectPassTarget(p, kind, dir, input);
+  if (!t || t.role === 'GK') return;
+  const atk = p.isBlue ? 1 : -1, line = offsideLineX(p.isBlue);
+  const g = throughGap(p, t, 0.5, input ? dir : null, kind === 'lobThrough');
+  const x = atk > 0 ? Math.min(line - 0.6, Math.max(t.x, line - 6)) : Math.max(line + 0.6, Math.min(t.x, line + 6));
+  t.preRun = { x, z: lerp(t.z, g.z, 0.8), ttl: THROUGH.preRunT };
+}
+/** 스루패스(W) 목표점 — throughGap 결과 */
+function throughLeadPoint(from, t, power, inputDir = [0, 0]) {
+  return throughGap(from, t, power, inputDir, false);
 }
 
 /** 스로인 받을 동료: 던질 수 있는 거리 안에서 고름 */
@@ -3359,12 +3410,17 @@ function groundPassSpeed(d, frames = null) {
 }
 
 /** 로빙 패스: 받는 선수가 공이 떨어질 때 서 있을 곳(발 바로 앞)으로 */
+/** 로빙 패스 체공 시간을 TUNE.lob.slow 배로 늘림 (공이 덜 빠르게 · 더 높이) */
+function lobSlow(L, d) {
+  const T = L.T * TUNE.lob.slow, vy = GRAVITY * (T - 1) / 2;
+  return { T, vy, spd: Math.max(0.2, d) * (1 - AIR_DRAG) / (1 - Math.pow(AIR_DRAG, T)) };
+}
 function lobToFeet(p, t, power) {
   const moving = Math.hypot(t.vx, t.vz) > 0.04;
   let tx = t.x, tz = t.z, L = null;
   for (let i = 0; i < 3; i++) {
     const d = Math.hypot(tx - p.x, tz - p.z) - 0.9;
-    L = loftedLaunch(d, power * 0.6);
+    L = lobSlow(loftedLaunch(d, power * 0.6), d);
     // 뛰고 있으면 공이 떨어질 때쯤의 위치 + 발 앞 0.6m
     const run = moving ? Math.min(L.T, 60) : 0;
     const [fx, fz] = norm2(t.vx || t.faceX || 0.01, t.vz || t.faceZ || 0);
@@ -3380,7 +3436,7 @@ function lobToFeet(p, t, power) {
   const sx = phase === 'setpiece' ? ball.x : p.x, sz = phase === 'setpiece' ? ball.z : p.z;
   const off = phase === 'setpiece' ? 0 : 0.9;
   const d = Math.hypot(tx - sx, tz - sz) - off;
-  L = loftedLaunch(d, power * 0.6);
+  L = lobSlow(loftedLaunch(d, power * 0.6), d);
   // 실제 물리로 한 번 굴려 보고 낙하 거리가 정확히 맞도록 속도 보정
   let spd = L.spd;
   for (let i = 0; i < 2; i++) {
@@ -3575,15 +3631,19 @@ function gauss() { return (Math.random() + Math.random() + Math.random() - 1.5) 
 
 /** 페널티킥: 조준한 곳(좌우) + 게이지(높이)로 정확히 날아가되, 골 결정력이 낮을수록 / 구석·높게 찰수록 오차가 커짐 */
 let penRun = null;
+const PEN_SIDE_GAP = 0.3; // 페널티 도움닫기 끝 디딤발 자리: 공에서 옆으로 떨어진 거리(m)
+/** 페널티 키커가 서는 쪽: 차는 방향 기준 +1 = 공 오른쪽(왼발잡이) · -1 = 공 왼쪽(오른발잡이) */
+const penSide = p => (p?.preferredFoot === 'left' ? 1 : -1);
 let penCam = null; // 승부차기 카메라 기준점 (공을 찬 뒤에도 화면이 안 바뀌게)
 /** 슛 키를 떼면 키커가 공까지 몇 걸음 달려와서 찬다 */
 function startPenRun(p, power, aimZ) {
   if (penRun) return;
   const gs = p.isBlue ? 1 : -1;
+  p.kickLeft = p.preferredFoot === 'left'; // 페널티는 항상 주발
   penRun = {
     p, power, aimZ, t: 0, T: 30, // 도움닫기 (빠르게)
     fx: p.x, fz: p.z,
-    tx: ball.x - gs * 0.75, tz: ball.z + gs * 0.3,
+    tx: ball.x - gs * 0.75, tz: ball.z + gs * PEN_SIDE_GAP * penSide(p), // 디딤발 자리: 주발 반대쪽 옆
   };
   runRec = recTotal;
 }
@@ -3784,10 +3844,10 @@ function changeKicker() {
 const TUNE = {
   short: { gMin: 5, gMax: 34, arrive: 0, minSpd: 0.5, err: 0.12, errPerM: 0.01 },
   long: { gMin: 14, gMax: 58, minD: 14, maxD: 62, arrive: 0, minSpd: 0.75, err: 0.28, errPerM: 0.022, lead: 2.6, maxSpd: 1.2, cone: 0.35 },
-  lob: { gMin: 8, gMax: 55, minD: 8, maxD: 55, apex: 2.6, err: 0.3, errPerM: 0.02, cone: 0.3 },
+  lob: { gMin: 8, gMax: 55, minD: 8, maxD: 55, apex: 4.2, err: 0.2, errPerM: 0.014, cone: 0.3, slow: 1.25 }, // 예전 apex 2.6 · err 0.3 · errPerM 0.02 (더 높이 · 천천히 · 정확하게)
   cross: { gMin: 12, gMax: 50, apex: 2.4, err: 0.4, errPerM: 0.02 },
   through: { gMin: 8, gMax: 42, err: 0.25, errPerM: 0.015, cone: 0.25 },
-  lobThrough: { gMin: 12, gMax: 55, apex: 3.6, err: 0.4, errPerM: 0.025, beyond: 4, cone: 0.25 },
+  lobThrough: { gMin: 12, gMax: 55, apex: 5.0, err: 0.28, errPerM: 0.018, beyond: 4, cone: 0.25 }, // 예전 apex 3.6 · err 0.4 · errPerM 0.025
   moveErr: 0.6,   // 패스하는 선수가 빠를수록 오차 (전력질주 = +60%)
   dirErr: 0.5,    // 입력 방향과 실제 패스 방향이 어긋날수록 오차
   aiErr: 1.0,     // AI 오차 배율
@@ -3865,6 +3925,7 @@ function selectPassTarget(p, kind, dir, hasInput) {
       const run = Math.max(0, fwdSpeed(t, atk));          // 앞으로 침투하는 속도
       const ahead = nearestOppDistAhead(t, atk);            // 앞쪽 빈 공간
       s = dot * 40 + run * 140 + Math.min(ahead, 14) * 1.6 + (t.role === 'ST' || t.role === 'WG' ? 10 : 0) - d * 0.25;
+      s += throughGap(p, t, 0.5, hasInput ? dir : null, kind === 'lobThrough').score * 1.2; // 수비 사이 틈으로 보낼 수 있는 선수 우선
       if (kind === 'lobThrough') {
         const toLine = (line - t.x) * atk;                  // 수비 라인까지 거리 (+ = 라인이 앞에)
         s += toLine > -2 && toLine < 14 ? 25 - toLine : -10; // 라인 바로 앞에서 뛰어드는 선수
@@ -3973,7 +4034,8 @@ function lobThroughPoint(p, t, inputDir) {
   const goalX = atk * FIELD_W / 2;
   const line = offsideLineX(p.isBlue);
   const runSpd = SPRINT * 0.92 * statMul(t, 'speed');
-  let [rx, rz] = Math.hypot(t.vx, t.vz) > 0.05 && t.vx * atk > 0 ? norm2(t.vx, t.vz) : [atk, 0];
+  const gp = throughGap(p, t, 0.6, inputDir, true); // 수비 라인 틈 뒤 공간 쪽으로 (띄우므로 패스 길은 안 따짐)
+  let [rx, rz] = norm2(gp.x - t.x, gp.z - t.z);
   if (inputDir) { rx = rx * 0.6 + inputDir[0] * 0.4; rz = rz * 0.6 + inputDir[1] * 0.4; [rx, rz] = norm2(rx, rz); }
   if (rx * atk < 0.35) { rx = atk * 0.35; [rx, rz] = norm2(rx, rz); } // 앞으로는 가야 함
   let best = null, bs = -Infinity;
@@ -4882,6 +4944,48 @@ function markTarget(p) {
   return best || opp[0] || null;
 }
 
+// ===================== 루즈볼 · 수비 AI 설정값 (숫자는 여기서 바꾸면 됨) =====================
+const DEF_AI = {
+  loose2Dist: 12,   // 두 팀 선수가 이 거리(m) 안에서 루즈볼을 다투면 2번째 선수도 공 쪽으로
+  looseBack: 3,     // 루즈볼 2번째 선수: 공에서 골문 쪽으로 떨어져 받쳐 주는 거리(m)
+  coverMin: 6,      // 커버 선수: 공과 골대 사이, 골대에 가까울 때(m)
+  coverMax: 9,      // 〃 마지막 3분의 1 지역 끝쪽일 때(m)
+  blockDist: 25,    // 상대가 우리 골문 이 거리(m) 안에서 공을 잡으면 압박 선수가 슈팅 길을 막음
+  blockKeep: 1.5,   // 슈팅 길을 막을 때 공과의 거리(m)
+  runnerDist: 30,   // 우리 골문 이 거리(m) 안으로 뛰어드는 상대는 가장 가까운 수비수가 따라붙음
+  lineGap: 2.5,     // 수비 라인(센터백 · 풀백) 높이 차이 최대(m)
+};
+/** 루즈볼에서 2번째 선수도 공으로 가야 하나: 공이 우리 진영이거나 두 팀이 가까이서 다툼 */
+function looseSecondChase(p) {
+  const atk = p.isBlue ? 1 : -1;
+  if (ball.x * atk < 0) return true;
+  const nearMe = Math.min(...fieldPlayers(p.isBlue ? teamA : teamB).map(m => dist2(m, ball)));
+  return nearMe < DEF_AI.loose2Dist && nearestOppDist(ball.x, ball.z, p.isBlue) < DEF_AI.loose2Dist;
+}
+/** 우리 박스 쪽으로 뛰어드는 상대 중, p가 가장 가까운 수비수인 상대 (없으면 null) */
+function boxRunnerFor(p) {
+  if (!(p.role === 'CB' || p.role === 'FB' || p.position === 'CDM')) return null;
+  const atk = p.isBlue ? 1 : -1, own = -atk * FIELD_W / 2;
+  const carrier = ball.owner || ball.holdByGk;
+  const defs = fieldPlayers(p.isBlue ? teamA : teamB).filter(m => m.role === 'CB' || m.role === 'FB' || m.position === 'CDM');
+  let best = null, bd = Infinity;
+  for (const o of fieldPlayers(p.isBlue ? teamB : teamA)) {
+    if (o.role === 'GK' || o === carrier) continue;
+    if (Math.hypot(o.x - own, o.z) > DEF_AI.runnerDist) continue;
+    const [gx, gz] = norm2(own - o.x, -o.z);
+    if (o.vx * gx + o.vz * gz < 0.04) continue;          // 골문 쪽으로 뛰고 있는 선수만
+    let nearest = null, nd = Infinity;
+    for (const m of defs) { const d = dist2(m, o); if (d < nd) { nd = d; nearest = m; } }
+    if (nearest === p && nd < bd) { bd = nd; best = o; }
+  }
+  return best;
+}
+/** 수비 라인 평균 높이 (자기 골라인에서 거리) — 라인 유지용 */
+function backLineDepth(isBlue) {
+  const atk = isBlue ? 1 : -1, own = -atk * FIELD_W / 2;
+  const L = fieldPlayers(isBlue ? teamA : teamB).filter(m => m.role === 'CB' || m.role === 'FB');
+  return L.length ? L.reduce((a, m) => a + (m.x - own) * atk, 0) / L.length : null;
+}
 function dangerousRunner(p) {
   const atk = p.isBlue ? 1 : -1;
   const opp = fieldPlayers(p.isBlue ? teamB : teamA);
@@ -5233,6 +5337,7 @@ function scoreAction(p, situation, presser) {
     if (p === presser) scores.PRESS_BALL += 28;
     else scores.PRESS_BALL -= 18;
     if (dangerousRunner(p)) scores.TRACK_RUNNER += p.position === 'CB' || p.position === 'LB' || p.position === 'RB' ? 10 : 2;
+    if (p !== presser && boxRunnerFor(p)) scores.TRACK_RUNNER += 30; // 우리 박스 쪽으로 침투하는 상대는 가장 가까운 수비수가 따라붙음
   }
   const stam = (p.stamina || 100) / 100;
   if (stam < 0.55) {
@@ -5407,7 +5512,8 @@ function desiredTarget(p, action) {
     if (p.lunge > 0 || (!c && dist2(p, ball) < 1.9)) { tx = ball.x; tz = ball.z; } // 태클 들어감
     else {
       // 골문 쪽에서 일정 거리를 두고 같이 움직이며 길을 막음
-      const keep = !goalSide ? 0.8 : teamAi.danger?.[p.isBlue ? 'blue' : 'red'] ? 1.7 : 2.6;
+      const nearGoal = c && Math.hypot(c.x + atk * FIELD_W / 2, c.z) < DEF_AI.blockDist; // 우리 골문 25m 안 → 슈팅 길(공 → 골대)을 바짝 막음
+      const keep = !goalSide ? 0.8 : nearGoal ? DEF_AI.blockKeep : teamAi.danger?.[p.isBlue ? 'blue' : 'red'] ? 1.7 : 2.6;
       tx = fx + gx * keep; tz = fz + gz * keep;
     }
   } else if (action === 'OVERLAP') {
@@ -5434,7 +5540,9 @@ function desiredTarget(p, action) {
     const [gx, gz] = norm2(own - ball.x, -ball.z);
     const danger = dangerousRunner(p) || markTarget(p);
     const near = teamAi.danger?.[p.isBlue ? 'blue' : 'red'];
-    const gap = near ? 3 : 6;
+    const ballDepth = Math.hypot(ball.x - own, ball.z);
+    let gap = near || situation === 'loose' ? DEF_AI.looseBack : 6;
+    if (ballDepth < FIELD_W / 3) gap = lerp(DEF_AI.coverMin, DEF_AI.coverMax, clamp((ballDepth - 12) / (FIELD_W / 3 - 12), 0, 1)); // 마지막 3분의 1: 공과 골대 사이 6~9m
     tx = ball.x + gx * gap;
     tz = ball.z + gz * gap;
     if (danger && !near) { tx = lerp(tx, (ball.x + danger.x) / 2, 0.5); tz = lerp(tz, (ball.z + danger.z) / 2, 0.5); }
@@ -5446,8 +5554,11 @@ function desiredTarget(p, action) {
     const mark = markTarget(p);
     if (mark) { tx = mark.x - atk * 1.8; tz = mark.z; }
   } else if (action === 'TRACK_RUNNER') {
-    const runner = dangerousRunner(p);
-    if (runner) { tx = runner.x - atk * 2.2; tz = runner.z; }
+    const br = boxRunnerFor(p), runner = br || dangerousRunner(p);
+    if (runner) {
+      if (br) { const own = -atk * FIELD_W / 2; const [gx, gz] = norm2(own - br.x, -br.z); tx = br.x + gx * 1.2 + br.vx * 8; tz = br.z + gz * 1.2 + br.vz * 8; } // 골문 쪽에 붙어서 같이 뜀
+      else { tx = runner.x - atk * 2.2; tz = runner.z; }
+    }
   } else if (action === 'RECEIVE_BALL') {
     // 띄운 패스는 낙하지점으로, 땅볼은 공과 만날 지점으로
     if (p.lobLand && p.lobLand.ttl > 0) p.lobLand.ttl--;
@@ -5458,6 +5569,11 @@ function desiredTarget(p, action) {
   } else if (action === 'RECOVER_DEFENSIVE_SHAPE' || action === 'HOLD_POSITION') {
     tx = shape.x;
     tz = shape.z;
+  }
+  // 수비 라인 유지: 수비할 때 센터백 · 풀백은 라인 평균 높이에서 2.5m 넘게 벗어나지 않음 (마크 · 추적 · 압박 중은 제외)
+  if (situation === 'defend' && (p.role === 'CB' || p.role === 'FB') && (action === 'HOLD_POSITION' || action === 'RECOVER_DEFENSIVE_SHAPE' || action === 'COVER_SPACE')) {
+    const L = backLineDepth(p.isBlue);
+    if (L !== null) { const own = -atk * FIELD_W / 2; const dpt = clamp((tx - own) * atk, L - DEF_AI.lineGap, L + DEF_AI.lineGap); tx = own + atk * dpt; }
   }
   if (action === 'PRESS_BALL' || action === 'RECEIVE_BALL' || action === 'SCREEN' || action === 'RUN_IN_BEHIND') {
     return {
@@ -5524,6 +5640,7 @@ function steerOutfield(p) {
     } else p.currentAction = 'RUN_IN_BEHIND';
   } else if (pendingReceiver === p || (p.expectPass > 0 && !ball.owner)) p.currentAction = 'RECEIVE_BALL';
   else if (p === presser && situation === 'loose') p.currentAction = 'RECEIVE_BALL';
+  else if (p === cover && situation === 'loose' && looseSecondChase(p)) p.currentAction = 'SCREEN'; // 2번째 선수: 공 바로 뒤(골문 쪽 3m)에서 받쳐 줌 — 첫 선수와 부딪히지 않고 흘러나온 공을 잡음
   else if (p === presser && situation === 'defend') {
     p.currentAction = 'PRESS_BALL';
     decideLunge(p);
@@ -5536,7 +5653,13 @@ function steerOutfield(p) {
   else if (teamAi[ovKey] === p) teamAi[ovKey] = null;
   // 세트피스 중엔 공에 달려들지 않음
   if (phase === 'setpiece' && (p.currentAction === 'PRESS_BALL' || p.currentAction === 'RECEIVE_BALL')) p.currentAction = 'MARK_OPPONENT';
-  const goal = desiredTarget(p, p.currentAction || 'HOLD_POSITION');
+  // 스루패스 사전 침투: 우리 편이 W(스루)를 준비하는 동안 받을 선수가 수비 틈 쪽 · 라인 바로 앞까지 먼저 뜀
+  if (p.preRun) {
+    const own = ball.owner;
+    if (--p.preRun.ttl <= 0 || !own || own === p || own.isBlue !== p.isBlue) p.preRun = null;
+    else p.currentAction = 'MAKE_RUN';
+  }
+  const goal = p.preRun ? { x: p.preRun.x, z: p.preRun.z } : desiredTarget(p, p.currentAction || 'HOLD_POSITION');
   const snap = ['RECEIVE_BALL', 'PRESS_BALL', 'RUN_IN_BEHIND'].includes(p.currentAction) ? 0.5 : p.currentAction === 'SCREEN' ? 0.25 : 0.1;
   p.targetPosition.x = lerp(p.targetPosition.x, goal.x, snap);
   p.targetPosition.z = lerp(p.targetPosition.z, goal.z, snap);
@@ -5550,11 +5673,11 @@ function steerOutfield(p) {
   const act = p.currentAction;
   let urgency = 0;
   if (act === 'PRESS_BALL') urgency = dist2(p, ball) < 11 ? 1 : 0.7;
-  else if (act === 'RECEIVE_BALL') urgency = p.lobLand || p.runTarget ? 1 : dist2(p, ball) > 6 ? 0.85 : 0.4;
+  else if (act === 'RECEIVE_BALL') urgency = p.lobLand || p.runTarget || situation === 'loose' ? 1 : dist2(p, ball) > 6 ? 0.85 : 0.4; // 루즈볼은 전력으로
   else if (act === 'TRACK_RUNNER') urgency = 0.8;
-  else if (act === 'MAKE_RUN') urgency = 0.75;
+  else if (act === 'MAKE_RUN') urgency = p.preRun ? 1 : 0.75;
   else if (act === 'FIND_SPACE') urgency = d > 5 ? 0.6 : 0.3;
-  else if (act === 'SCREEN') urgency = 0.6;
+  else if (act === 'SCREEN') urgency = situation === 'loose' ? 0.9 : 0.6;
   else if (act === 'OVERLAP') urgency = 0.8;
   else if (act === 'BOX_RUN') urgency = 0.7;
   else if (act === 'RUN_IN_BEHIND') urgency = 1;
@@ -6880,7 +7003,7 @@ function beginSetpiece(type, teamBlue, x, z, opts = {}) {
     setpiece = { type, teamBlue, x: ball.x, z: ball.z, taker, gk, gkX };
     setpiece.wall = buildPenaltyWall(teamBlue, taker, gk);
     taker.x = ball.x - goalSign * 3.6;
-    taker.z = ball.z + goalSign * 3.2;
+    taker.z = ball.z + goalSign * 3.2 * penSide(taker); // 주발 기준: 오른발잡이는 공 왼쪽 · 왼발잡이는 오른쪽에서 도움닫기
     [taker.faceX, taker.faceZ] = norm2(ball.x - taker.x, ball.z - taker.z);
     penAimZ = 0;
     penRun = null;
@@ -7507,8 +7630,17 @@ function ballOutOfBounds() {
   return Math.abs(ball.x) > FIELD_W / 2 + 0.1 || Math.abs(ball.z) > FIELD_H / 2 + 0.1;
 }
 
+// 골킥: 공이 골라인 밖으로 나가고 잠깐 뒤에 진행 (나간 공이 날아가는 걸 보여 줌)
+const GOALKICK_DELAY = 1.0; // 초 (화면 기준 1초)
 function checkOutOfPlay() {
   if (phase !== 'play' || ball.holdByGk) return;
+  if (pendingGoalKick) {
+    ball.lockT = Math.max(ball.lockT || 0, 2); // 나간 공은 아무도 못 잡음
+    if (simFrame < pendingGoalKick.at) return; // (한 프레임에 여러 번 불려도 시간은 프레임 번호로 셈)
+    const g = pendingGoalKick; pendingGoalKick = null;
+    beginSetpiece('goalkick', g.defendingBlue, 0, g.z);
+    return;
+  }
   // 공을 몰고 라인 밖으로 나가도 아웃
   if (ball.owner) {
     if (!ballOutOfBounds()) return;
@@ -7531,7 +7663,7 @@ function checkOutOfPlay() {
     if (inPens) return penMiss();
     const defendingBlue = side < 0; // 이 골라인을 지키는 팀
     const cz = ball.z < 0 ? -FIELD_H / 2 + 0.6 : FIELD_H / 2 - 0.6;
-    if (lastBlue !== defendingBlue) beginSetpiece('goalkick', defendingBlue, 0, ball.z);
+    if (lastBlue !== defendingBlue) { pendingGoalKick = { at: simFrame + Math.round(GOALKICK_DELAY * 60 * TIME_SCALE), defendingBlue, z: ball.z }; ball.lockT = Math.max(ball.lockT || 0, 2); return; } // 1초 뒤 골킥
     else beginSetpiece('corner', !defendingBlue, side * (FIELD_W / 2 - 0.6), cz);
     return;
   }
@@ -7625,6 +7757,7 @@ function recoverStamina(amount) {
 }
 
 function startSecondHalf() {
+  pendingGoalKick = null;
   half = 2;
   matchMinute = 45;
   recoverStamina(35);
@@ -7890,7 +8023,7 @@ function startPenCut() {
   const sx = setpiece.x, sz = setpiece.z;
   setpiece.cut = {
     t: 0, T: 86,
-    from: { x: sx - gs * 7, z: sz - gs * 2.5 },
+    from: { x: sx - gs * 7, z: sz + gs * 2.5 * penSide(p) },
     spot: { x: sx, z: sz },
     place: { x: sx - gs * 0.55, z: sz },
     back: { x: p.x, z: p.z }, // 원래 도움닫기 자리
@@ -8107,6 +8240,7 @@ function finishPenCelebration() {
 }
 
 function triggerHalftime() {
+  pendingGoalKick = null;
   phase = 'halftime';
   sndWhistle('half');
   setTimeout(() => comm.half(), 900);
@@ -8149,6 +8283,23 @@ function camSideNow() { return (half === 2 || half === 4) && !inPens && !fkMode 
 /** 카메라가 긴 쪽 관중석 안쪽/뒤로 가면 그쪽 관중석을 투명하게 → 반대로 멀어지면 다시 보이게 */
 function updateStandFade(frameDt) {
   const cz = camera.position.z, lim = FIELD_H / 2 + 11;
+  // 벤치: 먼 쪽 터치라인 근처 스로인이거나 카메라가 벤치 쪽(터치라인 밖)에 있으면 흐리게 → 시야를 가리지 않음
+  const thr = phase === 'setpiece' && setpiece?.type === 'throw' && setpiece.z < 0 ? setpiece : null;
+  for (const g of benches) {
+    const near = (cz < -FIELD_H / 2 && Math.abs(camera.position.x - g.position.x) < 4.5 + BENCH_FADE.camRange) || (thr && Math.abs(thr.x - g.position.x) < BENCH_FADE.throwRange);
+    const want = near ? BENCH_FADE.op : 1;
+    const k = 1 - Math.pow(1 - 0.18, frameDt * 60);
+    let op = g.userData.op + (want - g.userData.op) * k;
+    if (Math.abs(op - want) < 0.01) op = want;
+    if (op === g.userData.op) continue;
+    g.userData.op = op;
+    for (const o of g.children) {
+      const m = o.material, base = o.userData.baseOp ?? 1, tr = base * op < 0.999;
+      if (m.transparent !== tr) { m.transparent = tr; m.needsUpdate = true; }
+      m.opacity = base * op;
+      m.depthWrite = !tr;
+    }
+  }
   for (const [g, zs] of [['far', -1], ['near', 1]]) {
     const G = standGroups[g];
     const want = zs * cz > lim ? 0 : 1;
@@ -8182,6 +8333,7 @@ function keepCamInBowl(v) {
 let renderFrameNo = 0;
 function updateCamera(frameDt) {
   renderFrameNo++;
+  if (pack3d) { updatePack3d(); return; } // BS 선수팩 개봉: 터널 입장 장면
   const k = a => 1 - Math.pow(1 - a, frameDt * 60); // 프레임레이트 무관 보간
   camZoom = lerp(camZoom, pshot ? 1 : 0, k(pshot ? 0.06 : 0.1));
   const fov = 50 - camZoom * 5; // 아주 살짝 줌인
@@ -8405,10 +8557,13 @@ function updateCamera(frameDt) {
   }
   if (inMenus()) {
     const a = performance.now() / 14000;
-    _camTarget.set(-16 + Math.sin(a) * 4, 10.5, 15 + Math.cos(a) * 3);
-    _look.set(-4.5, 0.4, 0.5);
-    camera.position.lerp(_camTarget, k(0.03));
-    camLook.lerp(_look, k(0.05));
+    // 로비에서는 배경 선수를 따라감 (시작 자리에 있으면 예전과 같은 화면)
+    const st = phase === 'menu' && lobby.star ? lobby.star : null;
+    const ox = st ? st.x - LOBBY.home.x : 0, oz = st ? st.z - LOBBY.home.z : 0;
+    _camTarget.set(-16 + Math.sin(a) * 4 + ox, 10.5, 15 + Math.cos(a) * 3 + oz);
+    _look.set(-4.5 + ox, 0.4, 0.5 + oz);
+    camera.position.lerp(_camTarget, k(st ? 0.06 : 0.03)); // 로비 선수를 따라갈 땐 조금 더 빨리
+    camLook.lerp(_look, k(st ? 0.09 : 0.05));
     camera.lookAt(camLook);
     return;
   }
@@ -8683,6 +8838,7 @@ function syncAiDebug() {
 function update() {
   simTime += FIXED_DT * 1000;
   simFrame++;
+  if (phase === 'menu') { updateLobbyPlay(); return; } // 로비: 배경 선수 조작만
   if (devFlags.on && devTick) devTick();
   if (ball.lockT > 0) ball.lockT--;
   updateTimer();
@@ -8798,7 +8954,7 @@ function loop(now) {
   if (steps >= 6) accum = 0; // 탭 전환 후 몰아서 돌리지 않음
   rAlpha = clamp(accum / FIXED_DT, 0, 1);
   // 불투명 메뉴가 화면을 덮고 있으면 3D 관련 갱신 · 렌더를 모두 생략 (메뉴 렉 방지)
-  const covered = menuRoot?.classList.contains('dim') && menuRoot.classList.contains('show');
+  const covered = menuRoot?.classList.contains('dim') && menuRoot.classList.contains('show') && !pack3d; // 선수팩 3D 연출 중에는 그림
   if (covered) { updateBgm(); requestAnimationFrame(loop); return; }
   updateCrowd(simTime);
   updateStadium(now);
@@ -8842,7 +8998,93 @@ function setupLobbyScene() {
   }
   resetBall(-3.2, 1.55);
   activeIdx = teamA.indexOf(star);
+  lobby.star = star; lobby.shot = null; lobby.charge = 0; lobby.ballT = 0;
+  if (star) { star.kickAnim = 0; star.touchAnim = 0; star.drib = null; }
 }
+
+// ===================== 로비: 배경 선수 조작 (방향키 이동 · D 슛) =====================
+// 홈 화면이 열려 있고 다른 창 · 글자 입력이 없을 때만. 왼쪽 절반 경기장 안에서만 움직이고, 벗어나면 제자리로.
+const LOBBY = {
+  home: { x: -3.5, z: 0.8 },                                  // 시작 자리
+  area: { x0: -FIELD_W / 2 + 1, x1: 0, z: FIELD_H / 2 - 1 }, // 움직일 수 있는 곳 (왼쪽 절반)
+  shotMin: 0.75, shotMax: 1.6,  // 슛 세기 (D를 누른 시간만큼)
+  chargeF: 45,                   // 게이지가 가득 차는 프레임
+  ballBack: 150,                 // 슛한 공이 발밑으로 돌아오기까지 (프레임, 60 = 1초)
+};
+const lobby = { star: null, shot: null, charge: 0, ballT: 0, keyD: false };
+/** 지금 로비 조작을 받아도 되나 */
+function lobbyCtlOn() {
+  if (phase !== 'menu' || !lobby.star || !menuRoot?.classList.contains('show') || menuRoot.classList.contains('dim')) return false;
+  if (!menuTitle || menuTitle.style.display === 'none') return false;
+  const ae = document.activeElement;
+  if (ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.isContentEditable)) return false;
+  // 홈 위에 떠 있는 창(설정 · 가이드 · 구매 · 상자 개봉 등)이 있으면 조작 안 함
+  for (const el of document.querySelectorAll('#game-wrap > .show, body > .show, #game-wrap > div.show')) if (el.id !== 'toast' && el.id !== 'menu-root' && !el.contains(menuRoot)) return false;
+  return true;
+}
+function lobbyReset() {
+  const p = lobby.star; if (!p) return;
+  p.x = LOBBY.home.x; p.z = LOBBY.home.z; p.vx = p.vz = 0; p.drib = null;
+  lobby.shot = null; lobby.ballT = 0;
+  resetBall(p.x + (p.faceX || 0.35) * 0.6, p.z + (p.faceZ || 0.94) * 0.6);
+}
+/** 매 프레임(1/60초): 로비 선수 이동 · 드리블 · 슛 */
+function updateLobbyPlay() {
+  const p = lobby.star;
+  if (!p) return;
+  if (p.kickAnim > 0) p.kickAnim--;
+  if (p.touchAnim > 0) p.touchAnim--;
+  const on = lobbyCtlOn();
+  if (!on) { keys.ArrowUp = keys.ArrowDown = keys.ArrowLeft = keys.ArrowRight = false; lobby.keyD = false; lobby.charge = 0; }
+  // 방향키 → 화면 기준 방향 (카메라가 보는 쪽 = ↑)
+  let fx = camLook.x - camera.position.x, fz = camLook.z - camera.position.z;
+  [fx, fz] = norm2(fx, fz);
+  const rx = -fz, rz = fx;
+  const iu = (on && keys.ArrowUp ? 1 : 0) - (on && keys.ArrowDown ? 1 : 0), ir = (on && keys.ArrowRight ? 1 : 0) - (on && keys.ArrowLeft ? 1 : 0);
+  let [dx, dz] = norm2(fx * iu + rx * ir, fz * iu + rz * ir);
+  const moving = iu || ir;
+  const top = (keys.KeyE || keys.ShiftLeft || keys.ShiftRight) && on ? SPRINT : WALK;
+  const want = moving ? top : 0;
+  p.vx = lerp(p.vx, moving ? dx * want : 0, 0.18);
+  p.vz = lerp(p.vz, moving ? dz * want : 0, 0.18);
+  p.x += p.vx; p.z += p.vz;
+  if (moving) [p.faceX, p.faceZ] = turnToward(p.faceX || dx, p.faceZ || dz, dx, dz, 0.25);
+  // 왼쪽 절반을 벗어나면 제자리로
+  const A = LOBBY.area;
+  if (p.x < A.x0 || p.x > A.x1 || Math.abs(p.z) > A.z) { lobbyReset(); return; }
+  if (lobby.shot) {
+    // 슛한 공: 물리대로 날아가다가 일정 시간이 지나거나 경기장을 벗어나면 발밑으로
+    stepBallPhysics(ball);
+    if (++lobby.ballT > LOBBY.ballBack || Math.abs(ball.x) > FIELD_W / 2 + 4 || Math.abs(ball.z) > FIELD_H / 2 + 4) {
+      lobby.shot = null; lobby.ballT = 0;
+      ball.vx = ball.vz = ball.vy = 0; ball.y = BALL_R;
+      ball.x = p.x + (p.faceX || 1) * 0.6; ball.z = p.z + (p.faceZ || 0) * 0.6; ball.trap = null;
+    }
+    return;
+  }
+  // 드리블 (경기와 같은 툭툭 치기)
+  ball.owner = p; ball.holdByGk = null;
+  updateDribble();
+  ball.owner = null;
+  // D: 누른 만큼 게이지 → 떼면 바라보는 방향으로 슛
+  if (on && keys.KeyD) { lobby.keyD = true; lobby.charge = Math.min(1, lobby.charge + 1 / LOBBY.chargeF); }
+  else if (lobby.keyD) {
+    lobby.keyD = false;
+    const pw = lobby.charge; lobby.charge = 0;
+    const [sx, sz] = norm2(p.faceX || 1, p.faceZ || 0);
+    const spd = lerp(LOBBY.shotMin, LOBBY.shotMax, pw);
+    Object.assign(ball, makeLaunch(p.x + sx * 0.9, p.z + sz * 0.9, BALL_R, sx, sz, spd, 0.08 + pw * 0.16, { side: 0, top: 0.3 }));
+    ball.owner = null; ball.trap = null; ball.knuckle = false; ball.curl = 0;
+    p.kickAnim = 14; p.kickLeft = p.preferredFoot === 'left'; p.drib = null;
+    lobby.shot = true; lobby.ballT = 0;
+    sndKick(Math.min(1.4, spd / 1.3));
+  }
+}
+// 로비에서는 방향키 · D로 페이지가 움직이거나 버튼이 눌리지 않게
+window.addEventListener('keydown', ev => {
+  if (!lobbyCtlOn()) return;
+  if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'KeyD'].includes(ev.code)) ev.preventDefault();
+}, true);
 
 function crestSvg(css, letter) {
   return `<defs><linearGradient id="cg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff" stop-opacity="0.35"/><stop offset="1" stop-color="#000" stop-opacity="0.25"/></linearGradient></defs>
@@ -8850,7 +9092,7 @@ function crestSvg(css, letter) {
     <path d="M32 8 L54 14 L52 39 C50 52 41 59 32 63 C23 59 14 52 12 39 L10 14 Z" fill="${css}"/>
     <path d="M32 8 L54 14 L52 39 C50 52 41 59 32 63 C23 59 14 52 12 39 L10 14 Z" fill="url(#cg)"/>
     <circle cx="32" cy="34" r="12" fill="none" stroke="#fff" stroke-width="2"/>
-    <text x="32" y="39.5" text-anchor="middle" font-family="'Black Han Sans', sans-serif" font-size="15" fill="#fff">${letter}</text>
+    <text x="32" y="39.5" text-anchor="middle" font-family="Pretendard, sans-serif" font-weight="900" font-size="15" fill="#fff">${letter}</text>
     <text x="32" y="57" text-anchor="middle" font-family="sans-serif" font-weight="900" font-size="7" fill="#fff" letter-spacing="1">FC</text>`;
 }
 function escapeHtml(t) {
@@ -9407,7 +9649,7 @@ function renderCupIntro() {
   const stars = Array.from({ length: 8 }, (_, k) => { const a = k / 8 * Math.PI * 2 - Math.PI / 2; return `<path transform="translate(${50 + Math.cos(a) * 33} ${50 + Math.sin(a) * 33}) scale(0.9)" d="M0 -9 L2.6 -2.8 L9 -2.8 L3.8 1.2 L5.6 7.6 L0 3.8 L-5.6 7.6 L-3.8 1.2 L-9 -2.8 L-2.6 -2.8z" fill="#f8fafc"/>`; }).join('');
   const sky = Array.from({ length: 60 }, (_, k) => `<i style="left:${(k * 53) % 100}%;top:${(k * 29) % 100}%;--d:${(k * 0.21) % 3}s;--s:${1 + (k % 3)}px"></i>`).join('');
   el.innerHTML = `<div class="ci-sky">${sky}</div><div class="ci-ring"></div>
-    <div class="ci-logo"><svg viewBox="0 0 100 100"><defs><radialGradient id="cib" cx="40%" cy="35%" r="70%"><stop offset="0" stop-color="#1e3a8a"/><stop offset="1" stop-color="#020617"/></radialGradient></defs><circle cx="50" cy="50" r="46" fill="url(#cib)" stroke="#cbd5e1" stroke-width="2.5"/>${stars}<text x="50" y="57" text-anchor="middle" font-size="19" font-weight="900" fill="#e2e8f0" font-family="'Black Han Sans', sans-serif" letter-spacing="1">APC</text></svg></div>
+    <div class="ci-logo"><svg viewBox="0 0 100 100"><defs><radialGradient id="cib" cx="40%" cy="35%" r="70%"><stop offset="0" stop-color="#1e3a8a"/><stop offset="1" stop-color="#020617"/></radialGradient></defs><circle cx="50" cy="50" r="46" fill="url(#cib)" stroke="#cbd5e1" stroke-width="2.5"/>${stars}<text x="50" y="57" text-anchor="middle" font-size="19" font-weight="900" fill="#e2e8f0" font-family="Pretendard, sans-serif" letter-spacing="1">APC</text></svg></div>
     <div class="ci-title">APEX PREMIER CUP</div><div class="ci-round">${APC_ROUND_EN[rd]} · ${['8강', '4강', '결승'][rd]}</div>
     <div class="ci-vs"><div class="ci-t l">${cr(me, teamName(true))}<b>${escapeHtml(teamName(true))}</b></div><span>VS</span><div class="ci-t r">${cr(op, teamName(false))}<b>${escapeHtml(teamName(false))}</b></div></div>`;
 }
@@ -9701,10 +9943,17 @@ function openMarket() {
   showMenuPanel('market');
   renderMarket();
 }
+/** 카드 이름 글자 크기: 기본은 크게(카드 폭의 11.8%), 긴 이름은 카드 안에 다 들어가게 줄임 */
+const NAME_FIT = { max: 0.118, min: 0.07, room: 0.62 }; // 최대 · 최소 글자 크기(카드 폭 비율) · 이름이 쓸 수 있는 폭
+function nameFit(name) {
+  const em = [...String(name)].reduce((a, ch) => a + (ch === ' ' ? 0.3 : /[가-힣]/.test(ch) ? 0.98 : 0.62), 0);
+  const k = clamp(NAME_FIT.room / Math.max(em, 0.1), NAME_FIT.min, NAME_FIT.max);
+  return k < NAME_FIT.max ? ` style="font-size:calc(var(--w) * ${k.toFixed(3)})"` : '';
+}
 function dexCard(T, cls = '') {
   return `<div class="fc ${cls}"><span class="fc-glow"></span><span class="fc-ovr">${T.ovr}</span><span class="fc-pos">${T.pos}</span>
     <img class="fc-face" src="${FACE_CARD}" alt=""><span class="fc-no e1">1</span>
-    <span class="fc-bot"><span class="fc-bs">BS</span><span class="fc-nm">${escapeHtml(T.name)}</span></span></div>`;
+    <span class="fc-bot"><span class="fc-bs">BS</span><span class="fc-nm"${nameFit(T.name)}>${escapeHtml(T.name)}</span></span></div>`;
 }
 function marketList() {
   const g = MKT_GROUPS[mktUi.f][1], q = mktUi.q.trim().toLowerCase();
@@ -9763,7 +10012,14 @@ function openMarketInfo(id) {
 
 // ----- 보관함: 라인업(선발 · 교체 · 후보) 밖의 선수 카드 + 아이템 -----
 let storeUi = { sel: null, sort: 'ovr', f: 'all', ovr: 'all', q: '', rel: false, pick: new Set() };
-const RES_MAX = 10; // 후보 최대 인원
+const RES_MAX = 20; // 후보 최대 인원
+// ----- 보관함 인원 설정값: 같은 선수(동일 인물) 카드는 여러 장이어도 1명으로 셈 -----
+const STORE = { base: 100, step: 10, max: 200 }; // 기본 최대 · 확장권 1장당 · 확장 최대
+const storeMax = () => clamp(userSetup.storeMax || STORE.base, STORE.base, STORE.max);
+/** 보관함 인원 = 라인업 밖 카드의 서로 다른 선수 수 */
+const storeCount = () => new Set(storageList().map(r => userSetup.roster[r].tid)).size;
+/** 이 선수(tid) 카드가 보관함에 들어갈 수 있나 (이미 같은 선수가 있으면 꽉 차도 들어감) */
+const storeHasRoom = tid => storeCount() < storeMax() || storageList().some(r => userSetup.roster[r].tid === tid);
 const ST_OVR = { all: ['전체', 0, 999], lo: ['~59', 0, 59], m6: ['60~69', 60, 69], m7: ['70~79', 70, 79], hi: ['80+', 80, 999] };
 function openStore() {
   ensureInv();
@@ -9792,7 +10048,7 @@ function renderStore(keepFocus = false) {
         <div class="st-btns"><button type="button" class="btn" id="st-info">상세 정보</button><button type="button" class="btn" id="st-pm">선수 관리</button><button type="button" class="btn" id="st-in">라인업에 넣기</button><button type="button" class="btn ghost" id="st-res" ${L.res.length >= RES_MAX ? 'disabled' : ''}>후보로 추가 (${L.res.length}/${RES_MAX})</button></div></div>`; })();
   const chips = (obj, key, attr) => Object.entries(obj).map(([k, v]) => `<button type="button" class="chip ${storeUi[key] === k ? 'active' : ''}" data-${attr}="${k}">${Array.isArray(v) ? v[0] : v}</button>`).join('');
   el.innerHTML = `<div class="st-wrap"><div class="st-left">
-      <div class="mk-bar"><span class="st-count">보관 중 <b>${total}</b>장${list.length !== total ? ` · 표시 ${list.length}` : ''}</span><input class="mk-q" id="st-q" placeholder="이름 검색" value="${escapeHtml(storeUi.q)}"><span class="mk-sp"></span><button type="button" class="btn ${rel ? '' : 'ghost'} st-relbtn" id="st-rel">${rel ? '방출 모드 ON' : '선수 방출'}</button></div>
+      <div class="mk-bar"><span class="st-count ${storeCount() >= storeMax() ? 'full' : ''}">보관 <b>${storeCount()}</b> / ${storeMax()}명 <small>(카드 ${total}장${list.length !== total ? ` · 표시 ${list.length}` : ''})</small></span><input class="mk-q" id="st-q" placeholder="이름 검색" value="${escapeHtml(storeUi.q)}"><span class="mk-sp"></span><button type="button" class="btn ${rel ? '' : 'ghost'} st-relbtn" id="st-rel">${rel ? '방출 모드 ON' : '선수 방출'}</button></div>
       <div class="mk-bar st-fbar"><span class="mk-sl">포지션</span>${chips(MKT_GROUPS, 'f', 'f')}<span class="mk-sl">오버롤</span>${chips(ST_OVR, 'ovr', 'o')}<span class="mk-sp"></span><span class="mk-sl">정렬</span>${[['ovr', '오버롤'], ['pos', '포지션'], ['name', '이름']].map(([k, n]) => `<button type="button" class="chip ${storeUi.sort === k ? 'active' : ''}" data-s="${k}">${n}</button>`).join('')}</div>
       <div class="st-grid ${rel ? 'rel' : ''}">${list.map(({ r, s }) => `<button type="button" class="st-item ${rel ? (storeUi.pick.has(r) ? 'pk' : '') : sel === r ? 'on' : ''}" data-r="${r}">${fcCard(r, s)}${rel ? `<i class="st-chk">${storeUi.pick.has(r) ? '✓' : ''}</i>` : ''}</button>`).join('') || '<div class="dx-empty">조건에 맞는 카드가 없어요</div>'}</div>
     </div><div class="st-side">${side}</div></div>`;
@@ -10302,7 +10558,7 @@ function renderPlayerList() {
     const x = pos[i].x, y = pos[i].y;
     const off = s.nat !== f.position && !(POS_KEYS[s.nat] === POS_KEYS[f.position]);
     cards += `
-      <button type="button" class="sq-card${squadUi.swapFrom != null && squadUi.swapFrom !== s.r && !gkSwapOk(placeKey(squadUi.swapFrom), squadUi.swapFrom, `xi:${i}`, s.r) ? ' no' : ''}${squadUi.selR === s.r ? ' active' : ''}${squadUi.swapFrom === s.r ? ' swap-from' : ''}${off ? ' offpos' : ''}" data-r="${s.r}" data-place="xi:${i}" style="left:${x}%;top:${y}%" title="${off ? `원래 포지션 ${s.nat}` : ''}">
+      <button type="button" class="sq-card${squadUi.swapFrom != null && squadUi.swapFrom !== s.r && !gkSwapOk(placeKey(squadUi.swapFrom), squadUi.swapFrom, `xi:${i}`, s.r) ? ' no' : ''}${squadUi.selR === s.r ? ' active' : ''}${squadUi.swapFrom === s.r ? ' swap-from' : ''}${off ? ' offpos' : ''}" data-r="${s.r}" data-place="xi:${i}" style="left:${x}%;top:${y}%" title="${off ? `주 포지션 ${s.nat}` : ''}">
         ${fcCard(i, s)}
       </button>`;
   });
@@ -10341,7 +10597,7 @@ function renderStatEditor() {
   const grp = (title, kind, arr, labelFn) => `<div class="sq-grp"><span>${title}</span><small>${arr.length}명</small></div>${arr.map((r, k) => row(r, `${kind}:${k}`, labelFn(r, k))).join('')}`;
   el.innerHTML = `
     <div class="sq-head">
-      <div><div class="sq-hn">${badgeHtml()} ${pname(i)}</div><div class="sq-ho"><span>${labelOf(i)}</span> <b>${s.ovr}</b> <small class="sq-pl">${PLACE_NAME[placeOf(i).kind]} · 원래 ${s.nat}</small></div><div class="sq-hm">${escapeHtml(teamName(true))} · ${footText(s.slot)}</div></div>
+      <div><div class="sq-hn">${badgeHtml()} ${pname(i)}</div><div class="sq-ho"><span>${labelOf(i)}</span> <b>${s.ovr}</b> <small class="sq-pl">${PLACE_NAME[placeOf(i).kind]} · 주 포지션 ${s.nat}</small></div><div class="sq-hm">${escapeHtml(teamName(true))} · ${footText(s.slot)}</div></div>
       <div class="sq-hface">${faceImg()}</div>
     </div>
     <div class="sq-groups">${foGroups(s.fo, s.isGk).map(([n, v]) => `<div><small>${n}</small><b style="color:${statColor(v)}">${v}</b></div>`).join('')}</div>
@@ -10352,7 +10608,7 @@ function renderStatEditor() {
       ${placeOf(i).kind === 'res' ? '<button type="button" class="btn ghost" id="sq-tostore">보관함으로</button>' : ''}
     </div>
     <div class="sq-swap-msg">${squadUi.swapFrom != null ? `${pname(squadUi.swapFrom)}와(과) 자리를 바꿀 선수를 고르세요` : '카드 · 목록을 끌어다 다른 선수에 놓으면 자리 교체'}</div>
-    <div class="sq-th"><span>포지션</span><span>선수명</span><span>원래</span><span>능력치</span></div>
+    <div class="sq-th"><span>포지션</span><span>선수명</span><span>주 포지션</span><span>능력치</span></div>
     <div class="sq-rows">
       ${grp('선발 라인업', 'xi', L.xi, (r, k) => slots[k].label)}
       ${grp('교체', 'subs', L.subs, () => 'SUB')}
@@ -10403,6 +10659,7 @@ const SHOP = [
   { id: 'spTk', name: '특훈 재분배권', price: 5000, ico: '✦', desc: '특훈 재분배 1회에 1개 사용 — 기존 결과와 새 결과 중 선택' },
   { id: 'enhBox', name: '강화 박스', price: 4000, ico: '⬆', desc: '열면 강화 카드 1장 — 1강 49% · 2강 25% · 3강 15% · 4강 6.5% · 5강 3% · 6~10강 1%' },
   { id: 'bsPack', name: 'BS 랜덤 선수팩', price: 10000, ico: '🃏', desc: '모든 선수(8구단 + 이적시장 190명) 중 1명 · 모두 같은 확률 · 보관함으로' },
+  { id: 'storeTk', name: '보관함 확장권', price: 10000, ico: '🗄', desc: '쓰면 보관함 최대 인원 +10명 (기본 100명 · 최대 200명) · 아이템 화면에서 사용' },
 ];
 const EXP_CARDS = [1000, 500, 250, 100];
 const statLabel = k => FO_LABEL[k] || STAT_DEFS.find(d => d.key === k)?.label || k;
@@ -10415,7 +10672,7 @@ function ensureInv() {
   v.exp = Object.assign({ 100: 0, 250: 0, 500: 0, 1000: 0 }, v.exp || {});
   v.enhCard = Object.assign({ 1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0, 7: 0, 8: 0, 9: 0, 10: 0 }, v.enhCard || {});
   v.lbCard = Object.assign({ 300: 0, 500: 0, 600: 0, 1000: 0, 1500: 0, 3000: 0, 4500: 0 }, v.lbCard || {});
-  for (const k of ['trainBox', 'breakBox', 'redist', 'breakTk', 'spTk', 'enhBox', 'bsPack']) v[k] = Math.max(0, Math.floor(v[k] || 0));
+  for (const k of ['trainBox', 'breakBox', 'redist', 'breakTk', 'spTk', 'enhBox', 'bsPack', 'storeTk']) v[k] = Math.max(0, Math.floor(v[k] || 0));
   ensureRoster();
   return v;
 }
@@ -10591,7 +10848,7 @@ function fcCard(i, s = slotStats(i), cls = '') {
   i = s.r;
   return `<div class="fc ${cls}"><span class="fc-glow"></span><span class="fc-ovr">${s.ovr}</span><span class="fc-pos">${s.slot.label}</span>
     <img class="fc-face" src="${FACE_CARD}" alt=""><span class="fc-no e${enhLv(s.t)}">${enhLv(s.t)}</span>
-    <span class="fc-bot"><span class="fc-bs">BS</span><span class="fc-nm">${pname(i)}</span></span></div>`;
+    <span class="fc-bot"><span class="fc-bs">BS</span><span class="fc-nm"${nameFit(pname(i))}>${pname(i)}</span></span></div>`;
 }
 
 // ----- 상점 -----
@@ -10622,9 +10879,17 @@ function renderItems() {
   const html = sec('상자', '', `${box('trainBox', '훈련박스')}${box('breakBox', '훈련돌파박스')}${box('enhBox', '강화 박스')}${box('bsPack', 'BS 랜덤 선수팩')}`)
     + sec('훈련 재료', 'g7', EXP_CARDS.map(e => card(expCardArt(e), '', v.exp[e] || 0)).join('') + card(ITEM_ART.breakTk, '', v.breakTk) + card(ITEM_ART.redistTk, '', v.redist) + card(ITEM_ART.spTkCard, '', v.spTk))
     + sec('강화 카드', 'g7', Array.from({ length: ENH_CARD_MAX }, (_, k) => k + 1).map(l => card(enhCardArt(l), '', v.enhCard[l] || 0)).join(''))
-    + sec('한계 돌파 카드', 'g7', LB_CARD_EXPS.map(e => card(lbCardArt(e), '', v.lbCard[e] || 0)).join(''));
+    + sec('한계 돌파 카드', 'g7', LB_CARD_EXPS.map(e => card(lbCardArt(e), '', v.lbCard[e] || 0)).join(''))
+    + sec('보관함', '', v.storeTk > 0 ? `<div class="it-card it-box"><div class="it-art">${ITEM_ART.storeTk}</div><div class="sc-name">보관함 확장권</div><div class="sc-own">${v.storeTk.toLocaleString()}개 · 지금 최대 ${storeMax()}명</div>
+      <div class="it-btns"><button type="button" class="btn" id="it-store-use" ${storeMax() >= STORE.max ? 'disabled' : ''}>사용 (+${STORE.step}명)</button></div></div>` : '');
   el.innerHTML = html || '<div class="it-empty">가진 아이템이 없어요 — 상점에서 상자를 사거나 경기 · 구단 레벨 보상으로 받을 수 있어요</div>';
   el.querySelectorAll('[data-open]').forEach(b => b.addEventListener('click', () => openBox(b.dataset.open, Number(b.dataset.n))));
+  $('it-store-use')?.addEventListener('click', () => {
+    if (!(v.storeTk > 0) || storeMax() >= STORE.max) return;
+    v.storeTk--; userSetup.storeMax = storeMax() + STORE.step;
+    saveSetup(); renderItems();
+    toast(`🗄 보관함 최대 인원 ${userSetup.storeMax}명`);
+  });
 }
 function showResult(title, lines) {
   const el = $('result-pop');
@@ -11031,6 +11296,7 @@ function rollRedist() {
 // ----- 선수 관리 (허브) -----
 // 선수 관리 아이콘 (SVG) — 훈련=회색 꼬깔 · 훈련 돌파=축구공 · …
 const PM_ART = {
+  store: `<svg viewBox="0 0 100 100"><rect x="18" y="14" width="64" height="74" rx="6" fill="#0f766e"/><rect x="24" y="20" width="52" height="28" rx="3" fill="#5eead4"/><rect x="24" y="54" width="52" height="28" rx="3" fill="#5eead4"/><rect x="42" y="31" width="16" height="5" rx="2" fill="#0f766e"/><rect x="42" y="65" width="16" height="5" rx="2" fill="#0f766e"/><circle cx="78" cy="76" r="15" fill="#f59e0b" stroke="#fff" stroke-width="3"/><path d="M78 68v16M70 76h16" stroke="#fff" stroke-width="4" stroke-linecap="round"/></svg>`,
   train: `<svg viewBox="0 0 100 100"><ellipse cx="50" cy="88" rx="40" ry="6" fill="rgba(0,0,0,0.25)"/><rect x="12" y="76" width="76" height="11" rx="3" fill="#6b7280"/><path d="M43 10h14l21 67H22z" fill="#9ca3af"/><path d="M39 24h22l4.4 14H34.6z" fill="#e5e7eb"/><path d="M31.5 48h37l4.4 14h-45.8z" fill="#e5e7eb"/><path d="M43 10h5l-15 67h-11z" fill="#fff" opacity=".22"/></svg>`,
   break: `<svg viewBox="0 0 100 100"><defs><clipPath id="pmball"><circle cx="50" cy="50" r="39"/></clipPath><radialGradient id="pmbg" cx="38%" cy="32%" r="70%"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#cbd5e1"/></radialGradient></defs><circle cx="50" cy="50" r="40" fill="url(#pmbg)" stroke="#0f172a" stroke-width="3"/><g clip-path="url(#pmball)" fill="#0f172a" stroke="#0f172a" stroke-width="2.6" stroke-linejoin="round"><polygon points="50,35 64,45 59,61 41,61 36,45"/><line x1="50" y1="35" x2="50" y2="20"/><line x1="64" y1="45" x2="78" y2="40"/><line x1="59" y1="61" x2="68" y2="74"/><line x1="41" y1="61" x2="32" y2="74"/><line x1="36" y1="45" x2="22" y2="40"/><polygon points="40,4 60,4 58,20 50,20 42,20"/><polygon points="88,30 96,52 84,48 78,40"/><polygon points="76,86 62,96 62,80 68,74"/><polygon points="24,86 38,96 38,80 32,74"/><polygon points="12,30 4,52 16,48 22,40"/></g></svg>`,
   redist: `<svg viewBox="0 0 100 100"><rect x="46" y="18" width="8" height="64" rx="3" fill="#475569"/><rect x="30" y="80" width="40" height="8" rx="4" fill="#334155"/><rect x="14" y="22" width="72" height="6" rx="3" fill="#64748b"/><circle cx="50" cy="20" r="7" fill="#f59e0b"/><path d="M20 28l-12 26h24z M80 28l-12 26h24z" fill="none" stroke="#94a3b8" stroke-width="2"/><path d="M6 54h28a14 9 0 0 1-28 0z M66 54h28a14 9 0 0 1-28 0z" fill="#f59e0b"/></svg>`,
@@ -11659,6 +11925,7 @@ const ITEM_ART = {
   get breakTk() { return cardArt('break', '#1f2937', '훈련 돌파권', '돌파권'); },
   get redistTk() { return cardArt('redist', '#d97706', '훈련 재분배', '재분배권'); },
   get spTkCard() { return cardArt('sprd', '#a855f7', '특훈 재분배', '재분배권'); },
+  get storeTk() { return cardArt('store', '#0f766e', '보관함 확장', '+10명'); },
 };
 let shopBuy = null;
 function renderShop() {
@@ -11701,7 +11968,8 @@ function renderBuy() {
   if (!el || !shopBuy) return;
   const it = SHOP.find(s => s.id === shopBuy.id);
   const coins = userSetup.coins || 0;
-  const maxN = () => Math.max(1, Math.min(999, Math.floor((userSetup.coins || 0) / it.price)));
+  const capN = it.id === 'storeTk' ? Math.max(0, (STORE.max - storeMax()) / STORE.step - (ensureInv().storeTk || 0)) : 999; // 확장권: 최대 200명까지 쓸 수 있는 장수만
+  const maxN = () => Math.max(1, Math.min(999, capN, Math.floor((userSetup.coins || 0) / it.price)));
   shopBuy.n = clamp(shopBuy.n, 1, maxN());
   el.innerHTML = `<div class="bp-box">
     <div class="bp-title">상품 구매</div>
@@ -11754,6 +12022,7 @@ function renderBuy() {
     const v = ensureInv();
     const t2 = it.price * shopBuy.n;
     if ((userSetup.coins || 0) < t2) { toast('A코인이 부족해요'); return; }
+    if (it.id === 'storeTk' && capN <= 0) { toast(`보관함은 최대 ${STORE.max}명까지 늘릴 수 있어요`); return; }
     userSetup.coins -= t2;
     v[it.id] += shopBuy.n;
     saveSetup();
@@ -11776,9 +12045,11 @@ function openBox(id, n = 1) {
   const v = ensureInv();
   n = Math.min(n, v[id]);
   if (n <= 0 || boxAnim || packFx) return;
+  if (id === 'bsPack' && storeCount() >= storeMax()) { toast('🗄 보관함에 선수가 다 찼어요 — 방출하거나 보관함 확장권을 써 주세요', 2600); return; }
   const got = {};
-  let best = 0;
+  let best = 0, stopped = false;
   for (let i = 0; i < n; i++) {
+    if (id === 'bsPack' && storeCount() >= storeMax()) { stopped = true; break; } // 중간에 꽉 차면 멈춤 (남은 팩은 그대로)
     v[id]--;
     let val;
     if (id === 'trainBox') { val = rollTable([[100, 0.5], [250, 0.35], [500, 0.1], [1000, 0.05]]); v.exp[val]++; }
@@ -11790,7 +12061,7 @@ function openBox(id, n = 1) {
   }
   saveSetup();
   renderItems();
-  if (id === 'bsPack') { openPackFx(Object.entries(got).flatMap(([val, c]) => Array(c).fill(Number(val)))); return; }
+  if (id === 'bsPack') { if (stopped) toast(`🗄 보관함에 선수가 다 찼어요 — 남은 선수팩 ${v.bsPack}개는 그대로 있어요`, 3000); openPackFx(Object.entries(got).flatMap(([val, c]) => Array(c).fill(Number(val)))); return; }
   const el = $('box-open');
   if (!el) return;
   const name = id === 'trainBox' ? '훈련박스' : id === 'enhBox' ? '강화 박스' : id === 'bsPack' ? 'BS 랜덤 선수팩' : '훈련돌파박스';
@@ -11831,29 +12102,18 @@ function openBox(id, n = 1) {
 }
 
 // ===================== BS 선수팩 개봉 연출 =====================
-// 경기장 입장 터널: 카드가 빛나며 선수가 되어 터널로 걸어 들어감 → 카메라가 터널을 따라 걸어 나감 → 출구 빛 속에 국적 · 포지션 · 소속 구단 → 흰 섬광 → 경기장 무대에서 공개
+// (예전 CSS 터널 연출 설명) → 흰 섬광 → 경기장 무대에서 공개
 // 여러 장이면: 가장 오버롤 높은 선수를 메인으로, 나머지는 아래 줄(마우스 휠로 좌우 이동)
-const PACK_FX = { back: 1250, rush: 1750, flag: 2500, pos: 3300, club: 4100, flash: 4900, stage: 5300 }; // 단계별 시작 시각(ms)
-const packTier = ovr => (ovr >= 80 ? 't3' : ovr >= 72 ? 't2' : ovr >= 66 ? 't1' : 't0');
-const FLAG_SVG = {
-  '대한민국': '<rect width="60" height="40" fill="#fff"/><path d="M30 12a8 8 0 0 1 0 16a4 4 0 0 1 0-8a4 4 0 0 0 0-8z" fill="#c60c30"/><path d="M30 28a8 8 0 0 1 0-16a4 4 0 0 1 0 8a4 4 0 0 0 0 8z" fill="#003478"/><g fill="#000"><rect x="8" y="6" width="9" height="2" transform="rotate(34 12 7)"/><rect x="8" y="10" width="9" height="2" transform="rotate(34 12 11)"/><rect x="43" y="28" width="9" height="2" transform="rotate(34 47 29)"/><rect x="43" y="32" width="9" height="2" transform="rotate(34 47 33)"/><rect x="43" y="6" width="9" height="2" transform="rotate(-34 47 7)"/><rect x="8" y="30" width="9" height="2" transform="rotate(-34 12 31)"/></g>',
-  '스페인': '<rect width="60" height="40" fill="#c60b1e"/><rect y="10" width="60" height="20" fill="#ffc400"/>',
-  '브라질': '<rect width="60" height="40" fill="#009c3b"/><path d="M30 4 56 20 30 36 4 20z" fill="#ffdf00"/><circle cx="30" cy="20" r="8" fill="#002776"/>',
-  '잉글랜드': '<rect width="60" height="40" fill="#fff"/><rect x="26" width="8" height="40" fill="#ce1124"/><rect y="16" width="60" height="8" fill="#ce1124"/>',
-  '독일': '<rect width="60" height="40" fill="#000"/><rect y="13.3" width="60" height="13.4" fill="#dd0000"/><rect y="26.6" width="60" height="13.4" fill="#ffce00"/>',
-  '프랑스': '<rect width="60" height="40" fill="#fff"/><rect width="20" height="40" fill="#0055a4"/><rect x="40" width="20" height="40" fill="#ef4135"/>',
-  '이탈리아': '<rect width="60" height="40" fill="#fff"/><rect width="20" height="40" fill="#009246"/><rect x="40" width="20" height="40" fill="#ce2b37"/>',
-  '일본': '<rect width="60" height="40" fill="#fff"/><circle cx="30" cy="20" r="11" fill="#bc002d"/>',
-  '네덜란드': '<rect width="60" height="40" fill="#fff"/><rect width="60" height="13.3" fill="#ae1c28"/><rect y="26.6" width="60" height="13.4" fill="#21468b"/>',
-  '아르헨티나': '<rect width="60" height="40" fill="#74acdf"/><rect y="13.3" width="60" height="13.4" fill="#fff"/><circle cx="30" cy="20" r="4" fill="#f6b40e"/>',
-  '포르투갈': '<rect width="60" height="40" fill="#da291c"/><rect width="24" height="40" fill="#046a38"/><circle cx="24" cy="20" r="7" fill="#ffe900" stroke="#da291c" stroke-width="1.5"/>',
-  '스웨덴': '<rect width="60" height="40" fill="#006aa7"/><rect x="17" width="7" height="40" fill="#fecc00"/><rect y="16.5" width="60" height="7" fill="#fecc00"/>',
-  '미국': '<rect width="60" height="40" fill="#fff"/><g fill="#b22234">' + Array.from({ length: 7 }, (_, k) => `<rect y="${k * 6.16}" width="60" height="3.08"/>`).join('') + '</g><rect width="26" height="21.5" fill="#3c3b6e"/>',
-  '가나': '<rect width="60" height="40" fill="#006b3f"/><rect width="60" height="26.6" fill="#fcd116"/><rect width="60" height="13.3" fill="#ce1126"/><path d="M30 14l1.8 5.4h5.6l-4.5 3.3 1.7 5.4-4.6-3.3-4.6 3.3 1.7-5.4-4.5-3.3h5.6z" fill="#000"/>',
-  '크로아티아': '<rect width="60" height="40" fill="#fff"/><rect width="60" height="13.3" fill="#ff0000"/><rect y="26.6" width="60" height="13.4" fill="#171796"/><g transform="translate(24 10)"><rect width="12" height="14" fill="#fff" stroke="#171796"/>' + Array.from({ length: 12 }, (_, k) => `<rect x="${(k % 3) * 4 + ((Math.floor(k / 3) % 2) ? 0 : 0)}" y="${Math.floor(k / 3) * 3.5}" width="4" height="3.5" fill="${(k + Math.floor(k / 3)) % 2 ? '#fff' : '#ff0000'}"/>`).join('') + '</g>',
-  '모로코': '<rect width="60" height="40" fill="#c1272d"/><path d="M30 11l2.6 8h8.4l-6.8 5 2.6 8-6.8-5-6.8 5 2.6-8-6.8-5h8.4z" fill="none" stroke="#006233" stroke-width="1.6"/>',
+// BS 선수팩 개봉: 실제 3D 경기장에서 뽑은 선수(가장 좋은 1명)가 터널에서 걸어 나옴 → 빛 → 카드 공개 (결과 화면)
+const PACK3D = {
+  dark: 700,      // 어두운 터널 입구만 보이는 시간(ms)
+  walk: 3200,     // 터널 안 → 경기장까지 걸어 나오는 시간(ms)
+  hold: 500,      // 멈춰 선 뒤 빛이 터지기 전까지(ms)
+  from: -44.5,    // 걸어 나오기 시작하는 z (터널 안쪽)
+  to: -33.5,      // 멈추는 z (터널 앞 잔디)
 };
-const flagSvg = n => `<svg viewBox="0 0 60 40" preserveAspectRatio="none">${FLAG_SVG[n] || '<rect width="60" height="40" fill="#94a3b8"/>'}</svg>`;
+let pack3d = null; // { mesh, t0, tier, done, hidden }
+const packTier = ovr => (ovr >= 80 ? 't3' : ovr >= 72 ? 't2' : ovr >= 66 ? 't1' : 't0');
 let packFx = null;
 function wheelX(el) { el?.addEventListener('wheel', e => { if (el.scrollWidth <= el.clientWidth) return; e.preventDefault(); el.scrollLeft += (Math.abs(e.deltaY) > Math.abs(e.deltaX) ? e.deltaY : e.deltaX); }, { passive: false }); }
 function openPackFx(tids) {
@@ -11862,18 +12122,7 @@ function openPackFx(tids) {
   const all = tids.map(tplOf).sort((a, b) => b.ovr - a.ovr || a.tid - b.tid);
   const best = all[0];
   const tier = packTier(best.ovr);
-  const club = TEAM_COLORS.find(c => c.id === best.club);
-  const crest = `<svg viewBox="0 0 64 72">${crestSvg(club ? club.css : '#64748b', escapeHtml((club ? clubName(club.id) : '자').slice(0, 1)))}</svg>`;
   el.innerHTML = `
-    <div class="pk-tunnel"><div class="pk-cam"><div class="pk-3d">
-      <i class="pkw floor"></i><i class="pkw ceil"></i><i class="pkw left"></i><i class="pkw right"></i>
-      <i class="pkw exit"><b class="ex-stand"></b><b class="ex-pitch"></b></i>
-    </div></div><div class="pk-vig"></div>
-    <svg class="pk-walker" viewBox="0 0 60 120"><circle cx="30" cy="12" r="9"/><path d="M18 26h24l4 40h-8l-2 50h-9l-1-34-1 34h-9l-2-50h-8z"/></svg></div>
-    <div class="pk-back"><b>BS</b><small>${CARD_SEASON}</small></div>
-    <div class="pk-panel pk-flag">${flagSvg(best.nation)}<span>${escapeHtml(best.nation)}</span></div>
-    <div class="pk-panel pk-pos"><b>${best.pos}</b></div>
-    <div class="pk-panel pk-club">${crest}<span>${escapeHtml(clubName(best.club))}</span></div>
     <div class="pk-flash"></div>
     <div class="pk-stage">
       <div class="pk-lights"></div>
@@ -11881,7 +12130,7 @@ function openPackFx(tids) {
       <div class="pk-strip-wrap">${all.length > 1 ? `<div class="pk-strip-h">획득 선수 <b>${all.length}명</b> <small>마우스 휠로 좌우 이동 · 눌러서 크게 보기</small></div><div class="pk-strip" id="pk-strip">${all.map((T, k) => `<button type="button" class="pk-mini ${packTier(T.ovr)} ${k === 0 ? 'on' : ''}" data-k="${k}">${dexCard(T)}<small>${T.pos}</small></button>`).join('')}</div>` : ''}</div>
       <div class="pk-btns">${ensureInv().bsPack > 0 ? `<button type="button" class="btn ghost" id="pk-again">1개 더 개봉 (남은 ${ensureInv().bsPack}개)</button>` : ''}<button type="button" class="btn" id="pk-ok">확인</button></div>
     </div>
-    <div class="pk-skip">클릭하면 건너뛰기</div>`;
+    <div class="pk-skip">클릭 · Space 건너뛰기</div>`;
   const showMain = k => {
     const T = all[k], g = foGroups(T.fo, T.pos === 'GK');
     const c = TEAM_COLORS.find(x => x.id === T.club);
@@ -11893,22 +12142,62 @@ function openPackFx(tids) {
     el.querySelectorAll('.pk-mini').forEach(b => b.classList.toggle('on', Number(b.dataset.k) === k));
   };
   showMain(0);
-  el.className = `show ${tier} p1`;
+  el.className = `show ${tier} p3d`;
   packFx = { t: [] };
-  const at = (cls, ms) => packFx.t.push(setTimeout(() => { el.className = `show ${tier} ${cls}`; }, ms));
-  at('p2', PACK_FX.back); at('p3', PACK_FX.rush); at('p4', PACK_FX.flag); at('p5', PACK_FX.pos); at('p6', PACK_FX.club); at('p7', PACK_FX.flash); at('p8', PACK_FX.stage);
-  packFx.t.push(setTimeout(() => { packFx = null; }, PACK_FX.stage + 50));
+  startPack3d(best, tier);
+  const finish = () => { if (!packFx) return; packFx.t.forEach(clearTimeout); packFx = null; if (pack3d) pack3d.t0 = Math.min(pack3d.t0, performance.now() - total); /* 결과 화면 뒤로 경기장 · 선수를 계속 보여 줌 (건너뛰면 마지막 자세로) */ el.className = `show ${tier} p7`; packFx = null; setTimeout(() => { if (el.classList.contains('p7')) el.className = `show ${tier} p8`; }, 450); };
+  const total = PACK3D.dark + PACK3D.walk + PACK3D.hold;
+  packFx.t.push(setTimeout(finish, total));
+  packFx.skip = finish;
   wheelX($('pk-strip'));
   el.onclick = e => {
     const id = e.target.closest('button')?.id;
     const mini = e.target.closest('.pk-mini');
-    if (packFx) { packFx.t.forEach(clearTimeout); packFx = null; el.className = `show ${tier} p8`; return; }
+    if (packFx) { finish(); return; }
     if (mini) { showMain(Number(mini.dataset.k)); return; }
-    if (id === 'pk-ok') { el.className = ''; return; }
-    if (id === 'pk-again') { el.className = ''; openBox('bsPack', 1); }
+    if (id === 'pk-ok') { el.className = ''; endPack3d(); return; }
+    if (id === 'pk-again') { el.className = ''; endPack3d(); openBox('bsPack', 1); }
   };
 }
-
+window.addEventListener('keydown', ev => { if (packFx?.skip && (ev.code === 'Space' || ev.code === 'Enter')) { ev.preventDefault(); packFx.skip(); } }, true);
+/** 3D 입장 시작: 메뉴를 잠시 숨기고, 다른 선수 · 공은 감추고, 뽑은 선수 모델을 터널 안에 세움 */
+function startPack3d(T, tier) {
+  endPack3d();
+  const club = TEAM_COLORS.find(c => c.id === T.club);
+  const isGk = T.pos === 'GK';
+  const color = isGk ? 0x84cc16 : club ? club.hex : 0xe2e8f0; // 이적시장 선수(소속 없음)는 흰 유니폼
+  const mesh = createPlayerMesh(color, T.num || 10, T.pos, isGk, { height: T.height, weight: T.weight });
+  mesh.userData.sprite.visible = false;
+  const hidden = [];
+  for (const o of [...allPlayers().map(p => p.mesh), referee.mesh, ballMesh, ballShadow]) if (o.visible) { o.visible = false; hidden.push(o); }
+  const p = { x: 0, z: PACK3D.from, vx: 0, vz: 0, faceX: 0, faceZ: 1, num: T.num || 10, role: isGk ? 'GK' : 'ST', preferredFoot: T.foot === 'left' ? 'left' : 'right', mesh };
+  pack3d = { p, t0: performance.now(), hidden, tier };
+  menuRoot?.classList.add('pack3d');
+  sndCheer(0.5);
+}
+function endPack3d() {
+  if (!pack3d) return;
+  disposePlayerMesh(pack3d.p.mesh);
+  for (const o of pack3d.hidden) o.visible = true;
+  pack3d = null;
+  menuRoot?.classList.remove('pack3d');
+}
+/** 매 화면: 선수 걷기 + 카메라 (updateCamera에서 부름) */
+function updatePack3d() {
+  const P = pack3d, p = P.p, t = performance.now() - P.t0;
+  const k = clamp((t - PACK3D.dark) / PACK3D.walk, 0, 1);
+  const e = k < 0.85 ? k / 0.85 : 1;               // 걸어 나오다가 마지막엔 멈춰 섬
+  const z = lerp(PACK3D.from, PACK3D.to, e * (2 - e) * 0.25 + e * 0.75); // 거의 일정하게 걷다가 끝에서 부드럽게 멈춤
+  p.vz = z - p.z; p.vx = 0; p.z = z;
+  p.mesh.position.set(0, 0, p.z);
+  p.mesh.rotation.y = 0;
+  animatePlayer(p);
+  // 카메라: 터널 정면 잔디에서 살짝 낮게 → 선수가 나오면 조금씩 뒤로 물러나며 올라감
+  const c = clamp(t / (PACK3D.dark + PACK3D.walk + PACK3D.hold), 0, 1);
+  camera.position.set(Math.sin(c * 1.2) * 1.6, lerp(1.2, 2.1, c), lerp(-29.5, -27.5, c));
+  camLook.set(0, lerp(1.6, 1.2, c), lerp(-40, p.z, Math.min(1, c * 1.4)));
+  camera.lookAt(camLook);
+}
 // ===== 숫자가 촤르륵 올라가는 표시 =====
 function animNum(el, to) {
   if (!el) return;
