@@ -2050,8 +2050,24 @@ function staminaPenalty(p) {
   return pen;
 }
 
+// ===== 능력치 차이 체감 (숫자는 여기서 바꾸면 됨) =====
+// 경기 속 능력치 효과(속도 · 슛 · 패스 · 태클 · 키퍼 …)는 그 경기 22명 평균에서 벌어진 만큼의 STAT_GAP배만 반영.
+//  1 = 예전 그대로, 0.5 = 차이가 절반 (예: 65 대 75 → 67.5 대 72.5처럼 움직임). 체력 감소는 그대로.
+const STAT_GAP = 0.5;
+let statCenterCache = null;
+function statCenter(key) {
+  if (!statCenterCache || statCenterCache.a !== teamA || statCenterCache.b !== teamB) statCenterCache = { a: teamA, b: teamB, v: {} };
+  const c = statCenterCache.v;
+  if (c[key] === undefined) {
+    const L = [...teamA, ...teamB].filter(q => q.customStats);
+    c[key] = L.length ? L.reduce((s, q) => s + (q.customStats[key] ?? STAT_BASE), 0) / L.length : null;
+  }
+  return c[key];
+}
 function statMul(p, key) {
-  const v = (p?.customStats?.[key] ?? STAT_BASE) - staminaPenalty(p);
+  const raw = p?.customStats?.[key] ?? STAT_BASE;
+  const ctr = teamA.includes(p) || teamB.includes(p) ? statCenter(key) : null; // 경기 선수만 (로비 · 선수팩 연출은 그대로)
+  const v = (ctr == null ? raw : ctr + (raw - ctr) * STAT_GAP) - staminaPenalty(p);
   return Math.max(40, v) / STAT_REF;
 }
 const teamAi = {
@@ -2292,7 +2308,7 @@ function makeTeam(isHome, side, opts = {}) {
       actionScores: {},
       preferredFoot: opts.bodies?.[i]?.foot || f.foot || 'right', // 선수 실제 주발 (players.json) · 없으면 자리별 발
       weakFoot: clamp(Math.round(opts.bodies?.[i]?.weakFoot ?? 3), 1, 5),
-      playerAttributes: scaleAttrs(attrsFor(f.position), (opts.statBase ?? STAT_BASE) / STAT_BASE),
+      playerAttributes: scaleAttrs(attrsFor(f.position), 1 + ((opts.statBase ?? STAT_BASE) / STAT_BASE - 1) * STAT_GAP), // 리그 기본 능력치 차이도 STAT_GAP배
       customStats: opts.homeStats?.[i] ? { ...opts.homeStats[i] } : buildCustomStats(b, opts.statBase ?? STAT_BASE),
       tacticalInstructions: {
         width: f.position === 'LW' || f.position === 'RW' || f.position === 'LB' || f.position === 'RB' ? 1 : 0.55,
@@ -3853,7 +3869,9 @@ const TUNE = {
   aiErr: 1.0,     // AI 오차 배율
   tackle: { standReach: 1.05, slideReach: 1.75, standBase: 0.5, slideBase: 0.56, front: 0.12, sideMul: 0.72, backMul: 0.25, shieldMul: 0.75, alignW: 0.35, standCd: 40, slideCd: 75, slideStun: 30, standT: 12, slideT: 26 },
   claimLock: 6,
-  gk: { react: 1, reactStat: 7, readErr: 0.55, standReach: 0.95, stepSpd: 0.08, diveSpd: 0.2, diveMax: 2.6, diveArm: 1.15, closeT: 9, jumpH: 0.55, saveBase: 0.84, edgeLoss: 0.55, speedLoss: 0.3, farFrom: 14, farSpan: 14, farSave: 0.3, farReach: 0.22, nearTo: 12, nearLoss: 0.35 },   // 소유권이 바뀐 뒤 다른 선수가 다시 뺏을 수 없는 프레임
+  gk: { react: 1, reactStat: 7, readErr: 0.55, standReach: 0.95, stepSpd: 0.08, diveSpd: 0.27, diveMax: 2.6, diveArm: 1.25, closeT: 9, jumpH: 0.55, saveBase: 0.92, edgeLoss: 0.45, speedLoss: 0.3, farFrom: 14, farSpan: 14, farSave: 0.3, farReach: 0.22, nearTo: 12, nearLoss: 0.15,
+    // 가까운 슛 대응 (반사 신경): 위치선정이 좋으면 미리 자세를 잡아 판단이 빠름 · 몸을 날릴 틈이 없으면 팔다리를 벌려 막음 · 짧게 몸을 던짐
+    posRead: 0.35, posErr: 0.6, closeRead: 0.45, closeReadD: 20, spreadZ: 1.5, spreadStat: 0.4, lungeT: 4, lungeK: 0.6 },   // 소유권이 바뀐 뒤 다른 선수가 다시 뺏을 수 없는 프레임
   shot: { lowY: 0.35, inMax: 0.7, highY: 2.05, barMax: 0.75, barY: 2.6, overK: 18 }, // 일반 슛(D) 높이: 게이지 → 골라인 높이
   gauge: { charge: CHARGE_FRAMES, pshot: PSHOT_FRAMES, y1: 0.12, g1: 0.46, g2: 0.66, y2: 0.72 }, // 게이지: 가득 차는 프레임 · 파워슛 초록/노랑 구간 폭
 };
@@ -4776,11 +4794,16 @@ function gkShotLogic(p) {
   if (!toward) return false;
   let S = p.gs;
   if (!S || S.id !== ball.kph) {
-    const reaction = statMul(p, 'reaction');
-    S = p.gs = { id: ball.kph, read: Math.max(1, Math.round(G.react + (1.1 - reaction) * G.reactStat)), mode: 'read', done: false, diveT: 0, err: gauss() * G.readErr * clamp(1.5 - reaction * 0.5, 0.7, 1.1) }; // 궤적을 읽는 오차(사람이니까)
+    const reaction = statMul(p, 'reaction'), gkPos = statMul(p, 'gkPositioning');
+    const sd0 = Math.hypot((ball.shotX0 ?? ball.x) - goalX, ball.shotZ0 ?? ball.z);
+    // 반응 속도 · 위치선정(미리 자세): 가까이서 슛하려는 상대 앞에선 이미 자세를 잡고 있어 판단이 빠름
+    const readF = (G.react + (1.1 - reaction) * G.reactStat) * (1 + G.posRead * (0.75 - gkPos)) * clamp(G.closeRead + sd0 / G.closeReadD * (1 - G.closeRead), G.closeRead, 1);
+    const errK = clamp(1.5 - reaction * 0.5, 0.7, 1.1) * clamp(1 + G.posErr * (0.75 - gkPos), 0.7, 1.3);
+    S = p.gs = { id: ball.kph, read: Math.max(1, Math.round(readF)), mode: 'read', done: false, diveT: 0, err: gauss() * G.readErr * errK }; // 궤적을 읽는 오차(사람이니까)
   }
   p.vx *= 0.6; p.vz *= 0.6;
-  if (S.read > 0) { S.read--; return true; } // 아직 반응 전
+  const reading = S.read > 0; // 아직 반응 전: 움직이지는 못하지만 몸에 맞으면 막힘 (예전엔 몸을 그대로 통과했음)
+  if (reading) S.read--;
   const pr = predictShotAt(p.x, goalX);
   if (!pr) return true;
   const { plane, line } = pr;
@@ -4793,7 +4816,8 @@ function gkShotLogic(p) {
   const shotD = Math.hypot((ball.shotX0 ?? ball.x) - goalX, ball.shotZ0 ?? ball.z);
   const farK = clamp((shotD - G.farFrom) / G.farSpan, 0, 1), nearK = clamp((G.nearTo - shotD) / G.nearTo, 0, 1);
   const diveMax = G.diveMax * (0.8 + diving * 0.25) * (1 + farK * G.farReach); // 다이빙으로 커버하는 최대 거리
-  if (S.mode !== 'dive' && S.mode !== 'spread' && S.mode !== 'jump') {
+  const spreadZ = G.spreadZ + (statMul(p, 'reaction') - 0.7) * G.spreadStat; // 팔다리를 벌려 막는 범위
+  if (!reading && S.mode !== 'dive' && S.mode !== 'spread' && S.mode !== 'jump') {
     if (!onTarget && !S.locked) {
       // 빗나가는 슛: 몸만 살짝 따라가며 지켜봄
       p.z += clamp(clamp(plane.z, -GOAL_W / 2, GOAL_W / 2) - p.z, -0.04, 0.04);
@@ -4809,14 +4833,18 @@ function gkShotLogic(p) {
       // 몸 가까이: 다이빙 없이 옆걸음으로 맞춰 손으로
       S.mode = 'set';
       p.z += clamp(gap, -G.stepSpd, G.stepSpd);
-    } else if (plane.t <= G.closeT && ag <= standR + 1.2 && plane.y < 2.0) {
+    } else if (plane.t <= G.closeT && ag <= standR + spreadZ - 0.2 && plane.y < 2.0) {
       // 아주 가까운 거리에서 빠르게 온 슛: 몸을 날리지 않고 팔다리를 벌려 막음 (반사 블록)
       S.mode = 'spread'; S.dir = Math.sign(gap) || 1; S.jt = 0;
     } else if (ag <= standR + diveMax + 0.4) {
       // 다이빙: 날아가는 데 걸리는 시간에 맞춰 출발 (너무 일찍 뜨지 않음)
       const need = Math.max(4, (ag - 0.4) / diveSpd);
-      if (plane.t < 4) {
-        // 너무 가까이서 빠르게: 몸을 날릴 틈도 없음 — 움찔하고 끝
+      if (plane.t < G.lungeT && ag <= standR + diveMax * G.lungeK) {
+        // 가까이서 빠르게: 짧게 몸을 던져 손을 뻗음 (닿는 범위가 짧음)
+        S.mode = 'dive'; S.dir = Math.sign(gap) || 1; S.high = plane.y > 1.35; S.left = Math.min(ag - 0.35, diveMax * G.lungeK);
+        p.dive = 30; p.diveDir = Math.sign(S.dir * (p.isBlue ? 1 : -1)) || 1; p.diveHigh = S.high;
+      } else if (plane.t < G.lungeT) {
+        // 몸을 날릴 틈도 없음 — 움찔하고 끝
         S.mode = 'beaten';
       } else if (plane.t <= need + 4) {
         S.mode = 'dive'; S.dir = Math.sign(gap) || 1; S.high = plane.y > 1.35; S.left = Math.min(ag - 0.35, diveMax);
@@ -4853,7 +4881,8 @@ function gkShotLogic(p) {
         const side = Math.sign(dz) === S.dir ? G.diveArm + (S.high ? 0.1 : 0) : 0.45; // 날아간 쪽으로 팔이 뻗어 있음
         reachZ = side; reachLo = S.high ? 0.5 : 0; reachHi = S.high ? 2.6 + (p.jumpY || 0) * 0.35 : 1.6;
       } else if (S.mode === 'jump') { reachZ = 0.85; reachLo = 0.9; reachHi = 2.45 + (p.jumpY || 0); }  // 위로 뻗은 손
-      else if (S.mode === 'spread') { reachZ = 1.4; reachLo = 0; reachHi = 1.9; }                      // 팔다리를 벌린 블록
+      else if (S.mode === 'spread') { reachZ = spreadZ; reachLo = 0; reachHi = 1.9; }                  // 팔다리를 벌린 블록
+      else if (reading) { reachZ = 0.6; reachLo = 0; reachHi = 1.95; }                                // 반응 전: 몸에 맞은 공만
       else { reachZ = 0.95; reachLo = 0; reachHi = 2.35; }
       if (Math.abs(dz) <= reachZ && by >= reachLo && by <= reachHi) {
         S.done = true;
@@ -8559,11 +8588,22 @@ function updateCamera(frameDt) {
     const a = performance.now() / 14000;
     // 로비에서는 배경 선수를 따라감 (시작 자리에 있으면 예전과 같은 화면)
     const st = phase === 'menu' && lobby.star ? lobby.star : null;
-    const ox = st ? st.x - LOBBY.home.x : 0, oz = st ? st.z - LOBBY.home.z : 0;
-    _camTarget.set(-16 + Math.sin(a) * 4 + ox, 10.5, 15 + Math.cos(a) * 3 + oz);
-    _look.set(-4.5 + ox, 0.4, 0.5 + oz);
-    camera.position.lerp(_camTarget, k(st ? 0.06 : 0.03)); // 로비 선수를 따라갈 땐 조금 더 빨리
-    camLook.lerp(_look, k(st ? 0.09 : 0.05));
+    if (st && lobby.tp) {
+      // 3인칭: 선수 뒤 조금 위에서 골대 쪽을 봄 (선수 등 · 어깨가 보임). 골대 방향을 따라 부드럽게 돔
+      const T = LOBBY.tp, [fx, fz] = lobbyFwd(st);
+      _camTarget.set(st.x - fx * T.back, T.h, st.z - fz * T.back);
+      _look.set(st.x + fx * T.ahead, T.lookH, st.z + fz * T.ahead);
+      camera.position.lerp(keepCamInBowl(_camTarget), k(T.follow));
+      camLook.lerp(_look, k(T.turn));
+      camera.lookAt(camLook);
+      return;
+    }
+    // 기본 로비 화면: 시작 자리의 선수를 예전과 같은 각도로 비춤 (선수가 움직이면 따라감)
+    const bx = st ? st.x : -3.5, bz = st ? st.z : 0.8;
+    _camTarget.set(bx - 12.5 + Math.sin(a) * 4, 10.5, bz + 14.2 + Math.cos(a) * 3);
+    _look.set(bx - 1, 0.4, bz - 0.3);
+    camera.position.lerp(_camTarget, k(st ? 0.04 : 0.03));
+    camLook.lerp(_look, k(st ? 0.06 : 0.05));
     camera.lookAt(camLook);
     return;
   }
@@ -8657,7 +8697,7 @@ function syncMeshes() {
     const spr = p.mesh.userData.sprite;
     const cine = phase === 'replay' || phase === 'pen_celebrate' || phase === 'ended' || phase === 'prematch' || phase === 'sp_intro';
     const fkAiming = (phase === 'setpiece' && setpiece?.type === 'freekick') || !!fkRun;
-    spr.visible = !cine && !(fkAiming && p === setpiece?.taker) && (p === active || showAllTags);
+    spr.visible = !cine && !(fkAiming && p === setpiece?.taker) && !(phase === 'menu' && lobby.tp) && (p === active || showAllTags); // 로비 3인칭에선 이름표 숨김
     if (spr.visible) {
       const sc = p === active ? 1 : 0.72;
       spr.scale.set(1.45 * sc, 0.9 * sc, 1);
@@ -8900,7 +8940,9 @@ function update() {
 
   if (phase === 'play' || phase === 'setpiece' || phase === 'goal_pause' || phase === 'kickoff') {
     const active = getActive();
-    for (const p of teamA) updatePlayer(p, p === active, FIXED_DT);
+    // 내가 키퍼를 조작 중이어도 상대 슛이 날아오면 키퍼 AI가 막음 (예전엔 그대로 서 있었음)
+    const gkShotIn = active?.role === 'GK' && !inPens && !ball.owner && !ball.holdByGk && ball.lastShot && ball.shotTeamBlue === false;
+    for (const p of teamA) updatePlayer(p, p === active && !gkShotIn, FIXED_DT);
     for (const p of teamB) updatePlayer(p, false, FIXED_DT);
     if (phase !== 'goal_pause') separatePlayers();
     if (phase === 'play' || phase === 'setpiece' || phase === 'kickoff') updateDribble();
@@ -8991,43 +9033,47 @@ function setupLobbyScene() {
   const star = teamA.find(p => p.role === 'ST') || teamA[9];
   for (const p of allPlayers()) p.mesh.visible = p === star;
   referee.mesh.visible = false;
-  if (star) {
-    star.x = -3.5; star.z = 0.8; star.vx = star.vz = 0;
-    star.faceX = 0.35; star.faceZ = 0.94;
-    star.sentOff = false;
-  }
-  resetBall(-3.2, 1.55);
+  if (star) { star.sentOff = false; star.kickAnim = 0; star.touchAnim = 0; }
   activeIdx = teamA.indexOf(star);
-  lobby.star = star; lobby.shot = null; lobby.charge = 0; lobby.ballT = 0;
-  if (star) { star.kickAnim = 0; star.touchAnim = 0; star.drib = null; }
+  lobby.star = star; lobby.tp = false; lobby.idle = 0;
+  lobbyReset();
 }
 
 // ===================== 로비: 배경 선수 조작 (방향키 이동 · D 슛) =====================
-// 홈 화면이 열려 있고 다른 창 · 글자 입력이 없을 때만. 왼쪽 절반 경기장 안에서만 움직이고, 벗어나면 제자리로.
+// 홈 화면이 열려 있고 다른 창 · 글자 입력이 없을 때만. 위쪽 골대(+x) 반코트 안에서만 움직임 (중앙선 · 경기장 밖으로 못 나감).
+// 방향키를 누르면 카메라가 선수 뒤 3인칭(골대를 바라봄)으로 바뀌고, 5초 동안 조작이 없거나 다른 메뉴를 열면 원래 로비 카메라 + 시작 위치로.
 const LOBBY = {
-  home: { x: -3.5, z: 0.8 },                                  // 시작 자리
-  area: { x0: -FIELD_W / 2 + 1, x1: 0, z: FIELD_H / 2 - 1 }, // 움직일 수 있는 곳 (왼쪽 절반)
+  home: { x: FIELD_W / 4, z: 0 },                              // 시작 자리: 위쪽 골라인과 센터 서클의 딱 중간, 골대를 바라봄
+  area: { x0: 0.5, x1: FIELD_W / 2 - 0.5, z: FIELD_H / 2 - 0.5 }, // 움직일 수 있는 곳 (중앙선 ~ 골라인, 터치라인 안)
   shotMin: 0.75, shotMax: 1.6,  // 슛 세기 (D를 누른 시간만큼)
   chargeF: 45,                   // 게이지가 가득 차는 프레임
-  ballBack: 150,                 // 슛한 공이 발밑으로 돌아오기까지 (프레임, 60 = 1초)
+  ballBack: 150,                 // 슛한 공이 경기장 안에 멈춰 있을 때 발밑으로 돌아오기까지 (프레임, 60 = 1초)
+  outBack: 60,                   // 공이 밖으로 나가거나 골이 들어가면 이만큼 뒤 발밑으로 (프레임)
+  idleSec: 5,                    // 이 시간(초) 동안 조작이 없으면 원래 로비 카메라로
+  // 3인칭 카메라: 선수 뒤 back(m) · 높이 h(m)에서 선수 앞 ahead(m) · 높이 lookH(m)를 봄. follow = 따라가는 부드러움
+  tp: { back: 6.5, h: 3.0, ahead: 12, lookH: 0.5, follow: 0.07, turn: 0.06 },
 };
-const lobby = { star: null, shot: null, charge: 0, ballT: 0, keyD: false };
+const lobby = { star: null, shot: null, charge: 0, ballT: 0, keyD: false, tp: false, idle: 0, outT: 0 }; // idle = 마지막 조작 시각(ms)
 /** 지금 로비 조작을 받아도 되나 */
 function lobbyCtlOn() {
   if (phase !== 'menu' || !lobby.star || !menuRoot?.classList.contains('show') || menuRoot.classList.contains('dim')) return false;
   if (!menuTitle || menuTitle.style.display === 'none') return false;
   const ae = document.activeElement;
-  if (ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.isContentEditable)) return false;
+  if (ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.tagName === 'SELECT' || ae.isContentEditable)) return false;
   // 홈 위에 떠 있는 창(설정 · 가이드 · 구매 · 상자 개봉 등)이 있으면 조작 안 함
   for (const el of document.querySelectorAll('#game-wrap > .show, body > .show, #game-wrap > div.show')) if (el.id !== 'toast' && el.id !== 'menu-root' && !el.contains(menuRoot)) return false;
   return true;
 }
+/** 선수 · 공을 시작 자리로 (골대를 바라봄) */
 function lobbyReset() {
   const p = lobby.star; if (!p) return;
   p.x = LOBBY.home.x; p.z = LOBBY.home.z; p.vx = p.vz = 0; p.drib = null;
-  lobby.shot = null; lobby.ballT = 0;
-  resetBall(p.x + (p.faceX || 0.35) * 0.6, p.z + (p.faceZ || 0.94) * 0.6);
+  p.faceX = 1; p.faceZ = 0;
+  lobby.shot = null; lobby.ballT = 0; lobby.outT = 0; lobby.charge = 0; lobby.keyD = false;
+  resetBall(p.x + 0.6, p.z + 0.12);
 }
+/** 3인칭 카메라 기준 앞(골대 쪽) 방향 */
+function lobbyFwd(p) { return norm2(FIELD_W / 2 - p.x, -p.z); }
 /** 매 프레임(1/60초): 로비 선수 이동 · 드리블 · 슛 */
 function updateLobbyPlay() {
   const p = lobby.star;
@@ -9036,27 +9082,36 @@ function updateLobbyPlay() {
   if (p.touchAnim > 0) p.touchAnim--;
   const on = lobbyCtlOn();
   if (!on) { keys.ArrowUp = keys.ArrowDown = keys.ArrowLeft = keys.ArrowRight = false; lobby.keyD = false; lobby.charge = 0; }
-  // 방향키 → 화면 기준 방향 (카메라가 보는 쪽 = ↑)
-  let fx = camLook.x - camera.position.x, fz = camLook.z - camera.position.z;
-  [fx, fz] = norm2(fx, fz);
-  const rx = -fz, rz = fx;
   const iu = (on && keys.ArrowUp ? 1 : 0) - (on && keys.ArrowDown ? 1 : 0), ir = (on && keys.ArrowRight ? 1 : 0) - (on && keys.ArrowLeft ? 1 : 0);
-  let [dx, dz] = norm2(fx * iu + rx * ir, fz * iu + rz * ir);
   const moving = iu || ir;
+  // 3인칭 켜기 · 끄기 (끌 때 선수 · 공은 시작 자리로)
+  const now = performance.now();
+  if (on && (moving || keys.KeyD)) { lobby.tp = true; lobby.idle = now; }
+  else if (lobby.tp && (!on || now - lobby.idle > LOBBY.idleSec * 1000)) { lobby.tp = false; lobbyReset(); return; } // 실제 시간 기준
+  // 방향키 → 3인칭 화면 기준 (↑ = 골대 쪽, ← → = 화면 왼쪽 · 오른쪽, ↓ = 뒤쪽). 선수는 달리는 쪽을 봄
+  const [fx, fz] = lobbyFwd(p);
+  const rx = -fz, rz = fx;
+  const [dx, dz] = norm2(fx * iu + rx * ir, fz * iu + rz * ir);
   const top = (keys.KeyE || keys.ShiftLeft || keys.ShiftRight) && on ? SPRINT : WALK;
   const want = moving ? top : 0;
   p.vx = lerp(p.vx, moving ? dx * want : 0, 0.18);
   p.vz = lerp(p.vz, moving ? dz * want : 0, 0.18);
-  p.x += p.vx; p.z += p.vz;
-  if (moving) [p.faceX, p.faceZ] = turnToward(p.faceX || dx, p.faceZ || dz, dx, dz, 0.25);
-  // 왼쪽 절반을 벗어나면 제자리로
   const A = LOBBY.area;
-  if (p.x < A.x0 || p.x > A.x1 || Math.abs(p.z) > A.z) { lobbyReset(); return; }
+  p.x = clamp(p.x + p.vx, A.x0, A.x1); p.z = clamp(p.z + p.vz, -A.z, A.z); // 중앙선 · 골라인 · 터치라인에서 막힘
+  if (moving) [p.faceX, p.faceZ] = turnToward(p.faceX || dx, p.faceZ || dz, dx, dz, 0.25);
   if (lobby.shot) {
-    // 슛한 공: 물리대로 날아가다가 일정 시간이 지나거나 경기장을 벗어나면 발밑으로
+    // 슛한 공: 물리대로 날아감. 골문 안으로 들어가면 그물에서 멈춤 · 밖으로 나가거나 골이면 잠시 뒤 발밑으로
+    const wasIn = ball.x <= FIELD_W / 2;
     stepBallPhysics(ball);
-    if (++lobby.ballT > LOBBY.ballBack || Math.abs(ball.x) > FIELD_W / 2 + 4 || Math.abs(ball.z) > FIELD_H / 2 + 4) {
-      lobby.shot = null; lobby.ballT = 0;
+    if (wasIn && ball.x > FIELD_W / 2 && Math.abs(ball.z) < GOAL_W / 2 && ball.y < GOAL_H) {
+      ball.x = Math.min(ball.x, FIELD_W / 2 + 1.2); ball.vx = 0; ball.vz *= 0.2; lobby.outT = 1; sndNet(0.5);
+    }
+    if (ball.x > FIELD_W / 2 + 1.3 && Math.abs(ball.z) < GOAL_W / 2 + 0.2 && ball.y < GOAL_H) { ball.x = FIELD_W / 2 + 1.3; ball.vx = 0; } // 그물 뒤로는 안 나감
+    const out = Math.abs(ball.x) > FIELD_W / 2 || Math.abs(ball.z) > FIELD_H / 2;
+    if (out && !lobby.outT) lobby.outT = 1;
+    if (lobby.outT) lobby.outT++;
+    if (++lobby.ballT > LOBBY.ballBack || lobby.outT > LOBBY.outBack) {
+      lobby.shot = null; lobby.ballT = 0; lobby.outT = 0;
       ball.vx = ball.vz = ball.vy = 0; ball.y = BALL_R;
       ball.x = p.x + (p.faceX || 1) * 0.6; ball.z = p.z + (p.faceZ || 0) * 0.6; ball.trap = null;
     }
@@ -9076,7 +9131,7 @@ function updateLobbyPlay() {
     Object.assign(ball, makeLaunch(p.x + sx * 0.9, p.z + sz * 0.9, BALL_R, sx, sz, spd, 0.08 + pw * 0.16, { side: 0, top: 0.3 }));
     ball.owner = null; ball.trap = null; ball.knuckle = false; ball.curl = 0;
     p.kickAnim = 14; p.kickLeft = p.preferredFoot === 'left'; p.drib = null;
-    lobby.shot = true; lobby.ballT = 0;
+    lobby.shot = true; lobby.ballT = 0; lobby.outT = 0;
     sndKick(Math.min(1.4, spd / 1.3));
   }
 }
@@ -9290,7 +9345,8 @@ function seasonUserMatch() {
 }
 function simScore(ra, rb, homeAdv = 0.1) {
   const pois = l => { let k = 0, p = Math.exp(-l), s2 = p, u = Math.random(); while (u > s2 && k < 8) { k++; p *= l / k; s2 += p; } return k; };
-  return [pois(1.3 * Math.exp((ra - rb) / 18 + homeAdv)), pois(1.3 * Math.exp((rb - ra) / 18 - homeAdv))];
+  const k = STAT_GAP / 18; // 능력치 차이 체감: 경기와 같은 기준 (예전 1/18 → STAT_GAP배)
+  return [pois(1.3 * Math.exp((ra - rb) * k + homeAdv)), pois(1.3 * Math.exp((rb - ra) * k - homeAdv))];
 }
 function seasonRecordUserResult() {
   const S = userSetup.season;
