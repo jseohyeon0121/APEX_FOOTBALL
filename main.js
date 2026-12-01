@@ -69,6 +69,17 @@ const SHOT_SPEED_SCALE = 0.88; // 슛 기본 파워 상향
 // 공 속도 (모든 킥 · 헤딩 · 세트피스 · 굴러가는 공): 공의 시간만 이 배율로 흐름 → 날아가는 길 · 거리 · 낙하지점은 그대로, 속도만 느려짐
 //  1 = 예전, 0.9 = 10% 느리게. 공 궤적 예측(키퍼 · 받는 선수 · 낙하지점 표시)도 같은 물리를 써서 그대로 맞음
 const BALL_SPEED = 0.9;
+// 슛 궤적 (일반 · 다이렉트 · 감아차기 · 파워슛 — 로빙 · 크로스 · 프리킥은 그대로): 앞으로 나가는 힘을 키우고
+//  탑스핀(아래로 꺾임) 대신 약한 역회전(위로 뜨는 힘)을 줘서, 크게 솟았다 떨어지는 포물선이 아니라 낮고 곧게 뻗다가 살짝 떠오르게.
+//  골라인 높이(게이지 기준 TUNE.shot)는 그대로 맞춤
+const SHOT_ARC = {
+  spd: 1,                 // 일반 · 다이렉트 슛 속도 배율 (사용자 지정 1배 = 원래 속도)
+  minSpd: 0.85,            // 게이지를 짧게 눌렀을 때 기본 속도 (원래 값) · 최대 1.55
+  back: 0.4, backK: 0.1, // 역회전 = back + 게이지(최대 0.8) × backK  (예전: 탑스핀 0.3 + 게이지 × 0.55)
+  finSpd: 0.88, finTop: -0.3, // 감아차기 속도 배율(사용자 지정 0.88배) · 위아래 회전 (예전 탑스핀 0.15)
+  pwrSpd: 1.18, pwrTop: -0.1,  // 파워슛 속도 배율(사용자 지정 1.18배) · 위아래 회전 (예전 탑스핀 0.35)
+  pwrLow: 0.6, pwrRange: 0.7,  // 파워슛(초록) 골라인 높이 = pwrLow ~ pwrLow+pwrRange m (예전 0.9 ~ 1.7)
+};
 const PSHOT_FRAMES = 63; // 파워슛 게이지가 끝까지 도는 프레임 (이전 76보다 20% 빠르게)
 const CHARGE_FRAMES = 21;   // 패스/로빙/스루/슛 게이지가 가득 차는 프레임
 const LOFT_KINDS = new Set(['lob', 'long', 'lobThrough']); // 띄운 패스 (받는 쪽은 가슴 · 발로 트래핑)
@@ -4455,12 +4466,12 @@ function releaseAction(action, power) {
       if (keys.ArrowUp) ty += 0.4;
       else if (keys.ArrowDown) ty *= 0.5;
     }
-    let spd = powerRange(0.85, 1.55, Math.min(power, 0.85)) * (0.9 + 0.1 * skill);
+    let spd = powerRange(SHOT_ARC.minSpd, 1.55, Math.min(power, 0.85)) * (0.9 + 0.1 * skill) * SHOT_ARC.spd;
     spd *= (0.88 + shotPow * 0.2) * (p.kickFoot?.powMul ?? 1);
     goalZ *= clamp(1.55 - finish * 0.55, 0.55, 1.35);
     goalZ += (Math.random() - 0.5) * GOAL_W * (0.08 + fatigue * 0.2) * clamp(1.4 - finish, 0.35, 1.2) * dE;
     if (power > G.barMax) goalZ += Math.sign(goalZ || (Math.random() - 0.5)) * GOAL_W * (power - G.barMax) * 0.8; // 너무 세면 옆으로도 조금
-    const top = 0.3 + Math.min(power, 0.8) * 0.55; // 탑스핀 (궤적은 아래 계산에 포함)
+    const top = -(SHOT_ARC.back + Math.min(power, 0.8) * SHOT_ARC.backK); // 약한 역회전 — 낮고 곧게 (궤적은 아래 계산에 포함)
     const spin = { side: 0, top };
     const sol = solveShot(p, goalX, goalZ, Math.max(0.15, ty), spd, 0.12, spin);
     kickFrom(p, spd, goalX, sol.aimZ, { vy: sol.vy, isShot: true, spin, footScaled: true });
@@ -4500,13 +4511,13 @@ function finesseShot(p, power) {
   let sgn = keys.ArrowUp ? -camSideNow() : keys.ArrowDown ? camSideNow() : -(Math.sign(p.z) || (Math.random() < 0.5 ? -1 : 1)); // 기본: 먼 쪽 포스트
   const tz = sgn * (GOAL_W / 2 - 0.55);
   const ty = clamp(0.5 + power * 1.55, 0.4, 2.15);
-  const spd = lerp(0.98, 1.22, power) * (0.88 + statMul(p, 'shotPower') * 0.15);
+  const spd = lerp(0.98, 1.22, power) * (0.88 + statMul(p, 'shotPower') * 0.15) * SHOT_ARC.finSpd;
   // 안쪽(골대 가운데)으로 휘게: 커브 능력만큼 회전
   const [ddx, ddz] = norm2(goalX - p.x, tz - p.z);
   const sideMag = 0.2 + curve * 0.55;
   const side = curlToward(ddx, ddz, 0, -sgn) * sideMag;
   decideKickFoot(p, goalX, tz, side < 0); // 안쪽으로 휘게 하려면 그 방향으로 감기는 발로 참 (약발이면 부정확)
-  const spin = { side, top: 0.15 };
+  const spin = { side, top: SHOT_ARC.finTop };
   const sol = solveShot(p, goalX, tz, ty, spd, 0.16 + power * 0.12, spin);
   // 실수: 결정력·커브·체력 + 너무 세게 누르면 뜸
   const err = (0.15 + Math.max(0, 1 - finish) * 2.2 + Math.max(0, 1 - curve) * 1.6 + fatigue * 1.0) * directErr(p) * footErr(p);
@@ -4574,7 +4585,7 @@ function firePowerShot(queued) {
   const goalX = p.isBlue ? FIELD_W / 2 : -FIELD_W / 2;
   const shotPow = statMul(p, 'shotPower'), finish = statMul(p, 'finishing');
   let tz = (keys.ArrowUp ? -GOAL_W * 0.33 : keys.ArrowDown ? GOAL_W * 0.33 : keys.ArrowLeft ? -GOAL_W * 0.18 : keys.ArrowRight ? GOAL_W * 0.18 : (Math.random() - 0.5) * GOAL_W * 0.4) * camSideNow();
-  let ty = 0.9 + Math.random() * 0.8;
+  let ty = SHOT_ARC.pwrLow + Math.random() * SHOT_ARC.pwrRange; // 파워슛은 낮고 강하게
   const side = Math.random() < 0.5 ? -1 : 1;
   decideKickFoot(p, goalX, tz);
   const dE = directErr(p) * footErr(p);
@@ -4591,8 +4602,8 @@ function firePowerShot(queued) {
     if (Math.random() < 0.5) { ty = GOAL_H + 1.5 + Math.random() * 3; tz += gauss() * 1.5; }
     else { tz = side * (GOAL_W / 2 + 1.5 + Math.random() * 3.5); ty = 0.6 + Math.random() * 1.6; }
   }
-  const spd = 1.62 * 1.128 * (0.88 + shotPow * 0.22); // 파워 슛 공 속도
-  const spin = { side: 0, top: 0.35 };
+  const spd = 1.62 * 1.128 * (0.88 + shotPow * 0.22) * SHOT_ARC.pwrSpd; // 파워 슛 공 속도
+  const spin = { side: 0, top: SHOT_ARC.pwrTop };
   const sol = solveShot(p, goalX, tz, ty, spd, 0.14, spin);
   kickFrom(p, spd, goalX, sol.aimZ, { vy: sol.vy, isShot: true, spin, powerShot: true });
   stats.shots[0]++;
@@ -8743,7 +8754,8 @@ function syncMeshes() {
   ballShadow.scale.setScalar(1 + h * 0.18);
   ballShadow.material.opacity = clamp(0.38 - h * 0.035, 0.1, 0.38);
 
-  const [inX, inZ] = getInputDir();
+  // 로비: 선수는 3인칭 화면 기준으로 움직이므로 화살표도 실제 움직이는 방향 (경기용 getInputDir은 경기장 기준이라 어긋났음)
+  const [inX, inZ] = phase === 'menu' ? (lobby.dir && lobbyCtlOn() ? lobby.dir : [0, 0]) : getInputDir();
   const penUser = phase === 'setpiece' && setpiece?.type === 'penalty' && setpiece.teamBlue && setpiece.taker === active && !setpiece.cut;
   penAim.visible = !!penUser;
   if (penUser) {
@@ -9065,7 +9077,7 @@ const LOBBY = {
   // 3인칭 카메라: 선수 뒤 back(m) · 높이 h(m)에서 선수 앞 ahead(m) · 높이 lookH(m)를 봄. follow = 따라가는 부드러움
   tp: { back: 6.5, h: 3.0, ahead: 12, lookH: 0.5, follow: 0.07, turn: 0.06 },
 };
-const lobby = { star: null, shot: null, ch: null, ballT: 0, keyD: false, tp: false, idle: 0, outT: 0 }; // idle = 마지막 조작 시각(ms)
+const lobby = { star: null, dir: null, shot: null, ch: null, ballT: 0, keyD: false, tp: false, idle: 0, outT: 0 }; // idle = 마지막 조작 시각(ms)
 /** 지금 로비 조작을 받아도 되나 */
 function lobbyCtlOn() {
   if (phase !== 'menu' || !lobby.star || !menuRoot?.classList.contains('show') || menuRoot.classList.contains('dim')) return false;
@@ -9105,6 +9117,7 @@ function updateLobbyPlay() {
   const [fx, fz] = norm2(camLook.x - camera.position.x, camLook.z - camera.position.z);
   const rx = -fz, rz = fx;
   const [dx, dz] = norm2(fx * iu + rx * ir, fz * iu + rz * ir);
+  lobby.dir = (iu || ir) ? [dx, dz] : null; // 발밑 화살표 = 실제로 움직이는 방향
   const top = (keys.KeyE || keys.ShiftLeft || keys.ShiftRight) && on ? SPRINT : WALK;
   const want = moving ? top : 0;
   p.vx = lerp(p.vx, moving ? dx * want : 0, 0.18);
@@ -9167,29 +9180,29 @@ function lobbyKick(kind, power) {
     tz *= clamp(1.55 - finish * 0.55, 0.55, 1.35);
     tz += (Math.random() - 0.5) * GOAL_W * 0.08 * clamp(1.4 - finish, 0.35, 1.2);
     if (power > G.barMax) tz += Math.sign(tz || (Math.random() - 0.5)) * GOAL_W * (power - G.barMax) * 0.8;
-    spd = powerRange(0.85, 1.55, Math.min(power, 0.85)) * (0.88 + shotPow * 0.2);
-    spin = { side: 0, top: 0.3 + Math.min(power, 0.8) * 0.55 };
+    spd = powerRange(SHOT_ARC.minSpd, 1.55, Math.min(power, 0.85)) * (0.88 + shotPow * 0.2) * SHOT_ARC.spd;
+    spin = { side: 0, top: -(SHOT_ARC.back + Math.min(power, 0.8) * SHOT_ARC.backK) };
   } else if (kind === 'finesse') {
     const sgn = sideZ || -(Math.sign(p.z) || (Math.random() < 0.5 ? -1 : 1)); // 기본: 먼 쪽 포스트
     tz = sgn * (GOAL_W / 2 - 0.55);
     ty = clamp(0.5 + power * 1.55, 0.4, 2.15);
-    spd = lerp(0.98, 1.22, power) * (0.88 + shotPow * 0.15);
+    spd = lerp(0.98, 1.22, power) * (0.88 + shotPow * 0.15) * SHOT_ARC.finSpd;
     const [ddx, ddz] = norm2(goalX - p.x, tz - p.z);
     const sideMag = 0.2 + curve * 0.55;
-    spin = { side: curlToward(ddx, ddz, 0, -sgn) * sideMag, top: 0.15 };
+    spin = { side: curlToward(ddx, ddz, 0, -sgn) * sideMag, top: SHOT_ARC.finTop };
     vy0 = 0.16 + power * 0.12; curl = Math.min(1, sideMag * curve * 1.4);
   } else {
     // 파워슛: 게이지 타이밍(초록 · 노랑 · 빨강)대로 — 경기와 같음
     isPower = true;
     const zone = pshotZone(power), side = Math.random() < 0.5 ? -1 : 1;
     tz = sideZ ? sideZ * GOAL_W * 0.33 : (Math.random() - 0.5) * GOAL_W * 0.4;
-    ty = 0.9 + Math.random() * 0.8;
+    ty = SHOT_ARC.pwrLow + Math.random() * SHOT_ARC.pwrRange;
     if (zone === 'green') { tz += gauss() * (0.12 + (1 - finish) * 0.6); ty += gauss() * 0.15; }
     else if (zone === 'yellow') { if (Math.random() < 0.6) tz = side * (GOAL_W / 2 - 0.2 + Math.random() * 1.3); else ty = GOAL_H - 0.1 + Math.random() * 0.9; }
     else if (Math.random() < 0.5) { ty = GOAL_H + 1.5 + Math.random() * 3; tz += gauss() * 1.5; }
     else { tz = side * (GOAL_W / 2 + 1.5 + Math.random() * 3.5); ty = 0.6 + Math.random() * 1.6; }
-    spd = 1.62 * 1.128 * (0.88 + shotPow * 0.22);
-    spin = { side: 0, top: 0.35 }; vy0 = 0.14;
+    spd = 1.62 * 1.128 * (0.88 + shotPow * 0.22) * SHOT_ARC.pwrSpd;
+    spin = { side: 0, top: SHOT_ARC.pwrTop }; vy0 = 0.14;
   }
   const sol = solveShot(p, goalX, tz, Math.max(0.15, ty), spd, vy0, spin);
   const [dx, dz] = norm2(goalX - p.x, sol.aimZ - p.z);
