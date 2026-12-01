@@ -1932,6 +1932,7 @@ function resetUserSetup() {
   userSetup.lineup = null;
   userSetup.club = null;
   userSetup.tut = null; // 메뉴 안내: 새 계정(창단)만 켜짐
+  userSetup.scoins = 0;
 }
 function applySetup(d) {
   if (!d) return;
@@ -1942,6 +1943,7 @@ function applySetup(d) {
   userSetup.boosts = Array.from({ length: 11 }, () => emptyBoosts()); // 강화 포인트 시스템 삭제
   userSetup.pids = Array.isArray(d.pids) ? d.pids.slice(0, 11) : null;
   userSetup.coins = Math.max(0, Math.floor(Number(d.coins) || 0));
+  userSetup.scoins = Math.max(0, Math.floor(Number(d.scoins) || 0)); // S코인 (예전 계정은 0)
   userSetup.apc = d.apc && Array.isArray(d.apc.teams) && d.apc.teams.length === 8 ? d.apc : null;
   userSetup.season = d.season && Array.isArray(d.season.teams) && d.season.teams.length === 8 && Array.isArray(d.season.sched) ? d.season : null;
   // 예전 계정(leaguePicked 없음): 시즌을 1라운드라도 진행했으면 이미 고른 것으로 봄
@@ -1950,9 +1952,9 @@ function applySetup(d) {
   const S0 = userSetup.season;
   userSetup.leaguePicked = typeof d.leaguePicked === 'boolean' ? d.leaguePicked : !!(S0 && S0.leagueId === userSetup.leagueId && (S0.round > 0 || S0.done));
   if (d.inv && typeof d.inv === 'object') userSetup.inv = d.inv;
-  if (Array.isArray(d.train) && d.train.length >= 11) userSetup.train = d.train.map(t => ({ lv: clamp(Math.floor(t?.lv || 0), 0, 10), brk: clamp(Math.floor(t?.brk || 0), 0, 5), exp: Math.max(0, Math.floor(t?.exp || 0)), brkFail: clamp(Math.floor(t?.brkFail || 0), 0, 100), bonus: migrateFo(t?.bonus), sp: migrateFo(t?.sp), enh: clamp(Math.floor(t?.enh || 1), 1, 10), lb: clamp(Math.floor(t?.lb || 0), 0, 5), lbExp: Math.max(0, Math.floor(t?.lbExp || 0)) }));
+  if (Array.isArray(d.train) && d.train.length >= 11) userSetup.train = d.train.map(t => ({ lv: clamp(Math.floor(t?.lv || 0), 0, TRAIN_LV_CAP), brk: clamp(Math.floor(t?.brk || 0), 0, TRAIN_LV_CAP - TRAIN_BASE_MAX), exp: Math.max(0, Math.floor(t?.exp || 0)), brkFail: clamp(Math.floor(t?.brkFail || 0), 0, 100), bonus: migrateFo(t?.bonus), sp: migrateFo(t?.sp), enh: clamp(Math.floor(t?.enh || 1), 1, 10), lb: clamp(Math.floor(t?.lb || 0), 0, 5), lbExp: Math.max(0, Math.floor(t?.lbExp || 0)) }));
   userSetup.rosterV = d.rosterV || 0;
-  userSetup.roster = Array.isArray(d.roster) && d.roster.length >= 11 ? d.roster.map(x => (Number.isInteger(x?.tid) ? { uid: String(x.uid || Math.random()), tid: x.tid, season: x.season || CARD_SEASON, type: x.type || CARD_TYPE } : null)) : null;
+  userSetup.roster = Array.isArray(d.roster) && d.roster.length >= 11 ? d.roster.map(x => (Number.isInteger(x?.tid) ? { uid: String(x.uid || Math.random()), tid: x.tid, season: x.type === 'SD' ? '' : (x.season || CARD_SEASON), type: x.type || CARD_TYPE } : null)) : null;
   if (userSetup.roster && userSetup.roster.some(x => !x)) userSetup.roster = null;
   userSetup.lineup = d.lineup && typeof d.lineup === 'object' ? d.lineup : null;
   userSetup.tactics = d.tactics && typeof d.tactics === 'object' ? d.tactics : null;
@@ -1978,6 +1980,7 @@ function saveSetup() {
     boosts: userSetup.boosts,
     pkOrder: userSetup.pkOrder,
     coins: userSetup.coins || 0,
+    scoins: userSetup.scoins || 0,
     apc: userSetup.apc || null,
     season: userSetup.season || null,
     inv: userSetup.inv || null,
@@ -9246,6 +9249,7 @@ function updateLobby() {
   set('bottom-user', currentUser || '-');
   set('nm-form', userSetup.formation);
   animNum($('coin-amt'), userSetup.coins || 0);
+  animNum($('scoin-amt'), userSetup.scoins || 0);
   set('nm-home', teamName(true));
   set('nm-away', `${away.name} CPU`);
   set('nm-info', `최근 리그: ${lg.name} · 상대 능력치 ${lg.base}`);
@@ -9523,7 +9527,13 @@ const SEASON_ITEMS = [{ enhBox: 3, bsPack: 2 }, { enhBox: 2, bsPack: 1 }, { enhB
 const APC_STAGE = ['8강 탈락', '4강 탈락', '준우승', '우승'];
 const APC_PRIZE = [3000, 7000, 14000, 30000];
 const APC_ITEMS = [null, { enhBox: 1 }, { enhBox: 2, bsPack: 1 }, { enhBox: 4, bsPack: 3 }];
-const ITEM_NAME = { enhBox: '강화 박스', bsPack: 'BS 선수팩', trainBox: '훈련박스', breakBox: '훈련돌파박스' };
+const ITEM_NAME = { enhBox: '강화 박스', bsPack: 'BS 선수팩', sdPack: 'SD 선수팩', trainBox: '훈련박스', breakBox: '훈련돌파박스' };
+// ===================== S코인 (스카웃 전용 코인 · SD 선수팩) 설정값 =====================
+// 우승했을 때만 지급 (못 하면 0) — 리그 1위: 리그가 높을수록 +1 · APL 20 · APC 에펙컵 우승 20
+const SCOIN_LEAGUE_WIN = { amateur: 0, semi3: 1, semi2: 2, semi1: 3, pro3: 4, pro2: 5, pro1: 6, master3: 7, master2: 8, master1: 9, challenger: 10, apl: 20 };
+const SCOIN_APC_WIN = 20;
+const SD_PACK_PRICE = 100;   // SD 랜덤 선수팩 가격 (S코인)
+const scoinIco = (cls = '') => `<span class="coin s ${cls}">S</span>`;
 function giveItems(it) { const v = ensureInv(); for (const [k, n] of Object.entries(it || {})) v[k] = (v[k] || 0) + n; }
 const itemsText = it => Object.entries(it || {}).map(([k, n]) => `${ITEM_NAME[k] || k} ${n}개`).join(' · ');
 function seasonSettle() {
@@ -9532,16 +9542,18 @@ function seasonSettle() {
   const tbl = seasonTable(), rank = tbl.findIndex(x => x.t.user) + 1;
   const coins = Math.round(SEASON_PRIZE[rank - 1] * leagueMult() / 10) * 10;
   const items = SEASON_ITEMS[rank - 1] || null;
+  const scoins = rank === 1 ? (SCOIN_LEAGUE_WIN[S.leagueId || userSetup.leagueId] ?? 0) : 0; // S코인: 우승만
   userSetup.coins = (userSetup.coins || 0) + coins;
+  userSetup.scoins = (userSetup.scoins || 0) + scoins;
   giveItems(items);
-  S.settled = true; S.prize = { rank, coins, items };
+  S.settled = true; S.prize = { rank, coins, items, scoins };
   saveSetup();
   renderSeason();
   const lg = currentLeague();
   const pl = Object.values(S.pl || {}), top = k => pl.filter(e => e[k] > 0).sort((a, b) => b[k] - a[k])[0];
   const g = top('g'), a = top('a');
   const honor = [g && `⚽ 득점왕 ${S.teams[g.team].name} ${g.num}번 (${g.g}골)`, a && `🅰️ 도움왕 ${S.teams[a.team].name} ${a.num}번 (${a.a}도움)`].filter(Boolean);
-  const panel = { title: `${lg.name} 시즌 결산`, big: `${rank}위`, sub: rank === 1 ? '🏆 리그 우승!' : `${tbl[0].t.name} 우승`, coins, items, honor,
+  const panel = { title: `${lg.name} 시즌 결산`, big: `${rank}위`, sub: rank === 1 ? '🏆 리그 우승!' : `${tbl[0].t.name} 우승`, coins, items, honor, scoins,
     table: tbl.slice(0, 8).map((x, k) => `<div class="stl-tr ${x.t.user ? 'me' : ''}"><span>${k + 1}</span>${kitDot(x.t.colorId)}<span class="tn">${escapeHtml(x.t.name)}</span><b>${x.pts}점</b></div>`).join('') };
   if (rank === 1) playTrophyCeremony({ comp: lg.name, kind: 'league', lg, panel });
   else showSettle(panel);
@@ -9553,19 +9565,21 @@ function apcSettle() {
   const champ = A.teams[A.champ]?.user;
   const stage = champ ? 3 : (A.outRound ?? 0);
   const coins = APC_PRIZE[stage], items = APC_ITEMS[stage];
+  const scoins = champ ? SCOIN_APC_WIN : 0; // S코인: 우승만
   userSetup.coins = (userSetup.coins || 0) + coins;
+  userSetup.scoins = (userSetup.scoins || 0) + scoins;
   giveItems(items);
-  A.settled = true; A.prize = { stage, coins, items };
+  A.settled = true; A.prize = { stage, coins, items, scoins };
   saveSetup();
   renderApc();
-  const panel = { title: 'APC 에펙컵 결산', big: APC_STAGE[stage], sub: champ ? '🏆 APC 에펙컵 우승!' : `우승: ${A.teams[A.champ].name}`, coins, items, honor: [], table: '' };
+  const panel = { title: 'APC 에펙컵 결산', big: APC_STAGE[stage], sub: champ ? '🏆 APC 에펙컵 우승!' : `우승: ${A.teams[A.champ].name}`, coins, items, honor: [], table: '', scoins };
   if (champ) playTrophyCeremony({ comp: 'APEX PREMIER CUP', kind: 'cup', panel });
   else showSettle(panel);
 }
 function settleHtml(P) {
   return `<div class="stl-h">${escapeHtml(P.title)}</div><div class="stl-big">${escapeHtml(P.big)}</div><div class="stl-sub">${escapeHtml(P.sub)}</div>
     ${P.table ? `<div class="stl-table">${P.table}</div>` : ''}
-    <div class="stl-rw"><div class="stl-total"><span class="coin">A</span> +${P.coins.toLocaleString()}</div>${P.items ? `<div class="stl-it">🎁 ${itemsText(P.items)} <small>→ '아이템'</small></div>` : ''}</div>
+    <div class="stl-rw"><div class="stl-total"><span class="coin">A</span> +${P.coins.toLocaleString()}</div><div class="stl-total s ${P.scoins ? '' : 'zero'}">${scoinIco()} +${(P.scoins || 0).toLocaleString()}${P.scoins ? '' : ' <small>우승하면 받아요</small>'}</div>${P.items ? `<div class="stl-it">🎁 ${itemsText(P.items)} <small>→ '아이템'</small></div>` : ''}</div>
     ${P.honor.length ? `<div class="stl-honor">${P.honor.map(h => `<span>${escapeHtml(h)}</span>`).join('')}</div>` : ''}`;
 }
 function showSettle(P) {
@@ -10273,9 +10287,10 @@ function nameFit(name) {
   return k < NAME_FIT.max ? ` style="font-size:calc(var(--w) * ${k.toFixed(3)})"` : '';
 }
 function dexCard(T, cls = '') {
-  return `<div class="fc ${cls}"><span class="fc-glow"></span><span class="fc-ovr">${T.ovr}</span><span class="fc-pos">${T.pos}</span>
+  const sd = T.type === 'SD';
+  return `<div class="fc ${sd ? 'sd ' : ''}${cls}"><span class="fc-glow"></span><span class="fc-ovr">${T.ovr}</span><span class="fc-pos">${T.pos}</span>
     <img class="fc-face" src="${FACE_CARD}" alt=""><span class="fc-no e1">1</span>
-    <span class="fc-bot"><span class="fc-bs">BS</span><span class="fc-nm"${nameFit(T.name)}>${escapeHtml(T.name)}</span></span></div>`;
+    <span class="fc-bot"><span class="fc-bs">${sd ? 'SD' : 'BS'}</span><span class="fc-nm"${nameFit(T.name)}>${escapeHtml(T.name)}</span></span></div>`;
 }
 function marketList() {
   const g = MKT_GROUPS[mktUi.f][1], q = mktUi.q.trim().toLowerCase();
@@ -10319,7 +10334,7 @@ function openMarketInfo(id) {
     <button type="button" class="pd-x" id="pd-x">✕</button>
     <div class="pd-l">${dexCard(m, 'big')}<div class="mk-info">${info.map(([a, b]) => `<div><small>${a}</small><b>${b}</b></div>`).join('')}</div></div>
     <div class="pd-r">
-      <div class="pd-head">${badgeHtml()}<span class="nm">${escapeHtml(m.name)}</span><span style="color:#94a3b8;font-weight:700">선수 도감 · No.${String(m.tid + 1).padStart(3, '0')}</span><span class="ps">${m.pos}</span></div>
+      <div class="pd-head">${badgeHtml(m.type || CARD_BADGE)}<span class="nm">${escapeHtml(m.name)}</span><span style="color:#94a3b8;font-weight:700">선수 도감 · No.${String(m.tid + 1).padStart(3, '0')}</span><span class="ps">${m.pos}</span></div>
       <div class="pd-grp">${foGroups(m.fo, m.pos === 'GK').map(([n, v]) => `<div><small>${n}</small><b>${v}</b></div>`).join('')}</div>
       <div class="pd-tabs"><button type="button" data-t="all" class="${pdTab === 'all' ? 'on' : ''}">총 능력치</button><button type="button" data-t="pos" class="${pdTab === 'pos' ? 'on' : ''}">${m.pos} · 오버롤 ${m.ovr}</button></div>
       <div class="pd-stats"><div class="pdc-wrap">${statCols}</div></div>
@@ -10914,13 +10929,13 @@ function renderStatEditor() {
   const s = statsOf(i);
   const row = (r, place, label) => {
     const x = statsOf(r);
-    return `<button type="button" class="sq-row ${squadUi.swapFrom != null && squadUi.swapFrom !== r && !gkSwapOk(placeKey(squadUi.swapFrom), squadUi.swapFrom, place, r) ? 'no' : ''} ${r === i ? 'on' : ''} ${squadUi.swapFrom === r ? 'swap-from' : ''}" data-r="${r}" data-place="${place}"><span class="pos">${label}</span><span class="nm">${faceImg('sm')}${badgeHtml()}${pname(r)}</span><span class="nat">${x.nat}</span><b>${x.ovr}</b></button>`;
+    return `<button type="button" class="sq-row ${squadUi.swapFrom != null && squadUi.swapFrom !== r && !gkSwapOk(placeKey(squadUi.swapFrom), squadUi.swapFrom, place, r) ? 'no' : ''} ${r === i ? 'on' : ''} ${squadUi.swapFrom === r ? 'swap-from' : ''}" data-r="${r}" data-place="${place}"><span class="pos">${label}</span><span class="nm">${faceImg('sm')}${badgeHtml(cardTypeOf(r))}${pname(r)}</span><span class="nat">${x.nat}</span><b>${x.ovr}</b></button>`;
   };
   const slots = getFormationSlots(userSetup.formation);
   const grp = (title, kind, arr, labelFn) => `<div class="sq-grp"><span>${title}</span><small>${arr.length}명</small></div>${arr.map((r, k) => row(r, `${kind}:${k}`, labelFn(r, k))).join('')}`;
   el.innerHTML = `
     <div class="sq-head">
-      <div><div class="sq-hn">${badgeHtml()} ${pname(i)}</div><div class="sq-ho"><span>${labelOf(i)}</span> <b>${s.ovr}</b> <small class="sq-pl">${PLACE_NAME[placeOf(i).kind]} · 주 포지션 ${s.nat}</small></div><div class="sq-hm">${escapeHtml(teamName(true))} · ${footText(s.slot)}</div></div>
+      <div><div class="sq-hn">${badgeHtml(cardTypeOf(i))} ${pname(i)}</div><div class="sq-ho"><span>${labelOf(i)}</span> <b>${s.ovr}</b> <small class="sq-pl">${PLACE_NAME[placeOf(i).kind]} · 주 포지션 ${s.nat}</small></div><div class="sq-hm">${escapeHtml(teamName(true))} · ${footText(s.slot)}</div></div>
       <div class="sq-hface">${faceImg()}</div>
     </div>
     <div class="sq-groups">${foGroups(s.fo, s.isGk).map(([n, v]) => `<div><small>${n}</small><b style="color:${statColor(v)}">${v}</b></div>`).join('')}</div>
@@ -10951,10 +10966,19 @@ function renderStatEditor() {
 
 // ===== 선수 카드 · 훈련 · 훈련 돌파 · 상점 · 내 아이템 =====
 const CARD_BADGE = 'BS'; // 기본 지급 선수 = BS(베이스) 카드
-const badgeHtml = (t = CARD_BADGE) => `<span class="cbadge">${t}</span>`;
-const TRAIN_BASE_MAX = 5, BREAK_MAX = 5;
-const BREAK_COST = [[500, 10], [750, 12], [900, 15], [1200, 18], [1500, 22]]; // [코인, 돌파권]
-const BREAK_RATE = [50, 30, 25, 20, 15]; // 돌파 성공 확률(%) — 실패할 때마다 그 선수의 다음 확률 +1%
+const badgeHtml = (t = CARD_BADGE) => `<span class="cbadge${t === 'SD' ? ' sd' : ''}">${t}</span>`;
+// ===================== 훈련 · 훈련 돌파 설정값 (숫자는 여기서 바꾸면 됨) =====================
+const TRAIN_BASE_MAX = 5;                 // 기본 최대 훈련 레벨
+const BREAK_MAX_BY = { BS: 5, SD: 8 };    // 카드 종류별 훈련 돌파 최대 횟수 (BS 최대 10레벨 · SD 최대 13레벨)
+const BREAK_MAX = BREAK_MAX_BY.BS;        // (BS 기준 — 예전 코드 호환)
+const TRAIN_LV_CAP = TRAIN_BASE_MAX + Math.max(...Object.values(BREAK_MAX_BY)); // 저장 데이터 범위 (13)
+const SP_UNLOCK_LV = 10;                  // 특훈 해금 훈련 레벨 (BS · SD 같음)
+// 돌파 n번째(1~8)의 [A코인, 돌파권] · 성공 확률(%) — 6~8번째(→11~13레벨)는 SD만 (사용자 확인 수치)
+const BREAK_COST = [[500, 10], [750, 12], [900, 15], [1200, 18], [1500, 22], [1800, 26], [2200, 30], [2700, 35]];
+const BREAK_RATE = [50, 30, 25, 20, 15, 12, 10, 8]; // 실패할 때마다 그 선수의 다음 확률 +1%
+const cardTypeOf = r => userSetup.roster?.[r]?.type || 'BS';
+const brkMax = r => BREAK_MAX_BY[cardTypeOf(r)] ?? BREAK_MAX_BY.BS; // 이 카드의 훈련 돌파 최대 횟수
+const fullLv = r => TRAIN_BASE_MAX + brkMax(r);                      // 이 카드의 최대 훈련 레벨
 const breakRate = t => Math.min(100, BREAK_RATE[t.brk] + (t.brkFail || 0));
 // ----- 강화 -----
 // ===================== 강화 · 한계 돌파 설정값 (숫자는 여기서 바꾸면 됨) =====================
@@ -10983,19 +11007,20 @@ const SHOP = [
   { id: 'enhBox', name: '강화 박스', price: 4000, ico: '⬆', desc: '열면 강화 카드 1장 — 1강 49% · 2강 25% · 3강 15% · 4강 6.5% · 5강 3% · 6~10강 1%' },
   { id: 'bsPack', name: 'BS 랜덤 선수팩', price: 10000, ico: '🃏', desc: '모든 선수(8구단 + 이적시장 190명) 중 1명 · 모두 같은 확률 · 보관함으로' },
   { id: 'storeTk', name: '보관함 확장권', price: 10000, ico: '🗄', desc: '쓰면 보관함 최대 인원 +10명 (기본 100명 · 최대 200명) · 아이템 화면에서 사용' },
+  { id: 'sdPack', name: 'SD 랜덤 선수팩', price: SD_PACK_PRICE, cur: 'S', ico: '🃏', desc: 'SD(Sports Day) 선수 중 1명 · 모두 같은 확률 · 보관함으로 · S코인으로 구매' },
 ];
 const EXP_CARDS = [1000, 500, 250, 100];
 const statLabel = k => FO_LABEL[k] || STAT_DEFS.find(d => d.key === k)?.label || k;
 const trainNeed = lv => ({ exp: 500 + 250 * (lv - 1), coin: 100 + 50 * (lv - 1) }); // lv = 올라갈 레벨
 function emptyTrain() { return { lv: 0, brk: 0, exp: 0, bonus: {}, brkFail: 0, sp: {}, enh: 1, lb: 0, lbExp: 0 }; }
-function emptyInv() { return { trainBox: 0, breakBox: 0, redist: 0, breakTk: 0, spTk: 0, enhBox: 0, bsPack: 0, exp: { 100: 0, 250: 0, 500: 0, 1000: 0 }, enhCard: { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0, 7: 0, 8: 0, 9: 0, 10: 0 }, lbCard: { 300: 0, 500: 0, 600: 0, 1000: 0, 1500: 0, 3000: 0, 4500: 0 } }; }
+function emptyInv() { return { trainBox: 0, breakBox: 0, redist: 0, breakTk: 0, spTk: 0, enhBox: 0, bsPack: 0, sdPack: 0, exp: { 100: 0, 250: 0, 500: 0, 1000: 0 }, enhCard: { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0, 7: 0, 8: 0, 9: 0, 10: 0 }, lbCard: { 300: 0, 500: 0, 600: 0, 1000: 0, 1500: 0, 3000: 0, 4500: 0 } }; }
 function ensureInv() {
   if (!userSetup.inv) userSetup.inv = emptyInv();
   const v = userSetup.inv;
   v.exp = Object.assign({ 100: 0, 250: 0, 500: 0, 1000: 0 }, v.exp || {});
   v.enhCard = Object.assign({ 1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0, 7: 0, 8: 0, 9: 0, 10: 0 }, v.enhCard || {});
   v.lbCard = Object.assign({ 300: 0, 500: 0, 600: 0, 1000: 0, 1500: 0, 3000: 0, 4500: 0 }, v.lbCard || {});
-  for (const k of ['trainBox', 'breakBox', 'redist', 'breakTk', 'spTk', 'enhBox', 'bsPack', 'storeTk']) v[k] = Math.max(0, Math.floor(v[k] || 0));
+  for (const k of ['trainBox', 'breakBox', 'redist', 'breakTk', 'spTk', 'enhBox', 'bsPack', 'sdPack', 'storeTk']) v[k] = Math.max(0, Math.floor(v[k] || 0));
   ensureRoster();
   return v;
 }
@@ -11019,7 +11044,24 @@ function playerDb() {
   for (const t of db) { const ks = posKeys(t.pos); t.ovr = Math.round(ks.reduce((a, k) => a + (t.fo[k] || 0), 0) / ks.length); }
   return (PLAYER_DB = db);
 }
-const tplOf = tid => playerDb()[tid] || playerDb()[0];
+// ----- SD(Sports Day) 카드 선수: players_sd.json (players.json과 따로) · 번호(tid) = SD_TID0 + sid -----
+// 능력치를 다 채운 선수만 게임에 들어감 (fo 합이 0인 선수는 빠짐) · BS 선수팩 · 도감 · 구단에는 안 섞임
+const SD_TID0 = 1000;
+const SD_JSON = await fetch(new URL('./players_sd.json', import.meta.url), { cache: 'no-cache' }).then(r => (r.ok ? r.json() : { players: [] })).catch(() => ({ players: [] }));
+let SD_MAP = null;
+function sdDb() {
+  if (SD_MAP) return SD_MAP;
+  SD_MAP = new Map((SD_JSON.players || []).filter(p => p && p.fo && Object.values(p.fo).some(v => v > 0)).map((p, k) => {
+    const sid = Number.isInteger(p.sid) ? p.sid : k;
+    const t = { ...p, sid, tid: SD_TID0 + sid, type: 'SD', club: null, grp: null, fo: { ...p.fo } };
+    const ks = posKeys(t.pos); t.ovr = Math.round(ks.reduce((a, q) => a + (t.fo[q] || 0), 0) / ks.length);
+    return [t.tid, t];
+  }));
+  return SD_MAP;
+}
+const sdPlayers = () => [...sdDb().values()];
+const isSdTid = tid => tid >= SD_TID0;
+const tplOf = tid => (isSdTid(tid) ? sdDb().get(tid) : playerDb()[tid]) || playerDb()[0];
 /** 주발 · 약발 표시: 주발이 먼저 — "오른발 5 · 왼발 3" (weakFoot 5 = 양발잡이) */
 const footText = t => { const w = clamp(Math.round(t?.weakFoot ?? 3), 1, 5); return t?.foot === 'left' ? `왼발 5 · 오른발 ${w}` : `오른발 5 · 왼발 ${w}`; };
 // 선수 사진: players.json의 "photo" 칸(photos 폴더 안 파일 이름)을 실제 주소로 바꿔 줌. 빈 칸이면 null
@@ -11031,7 +11073,7 @@ const clubPlayers = colorId => playerDb().filter(t => t.club === colorId);
 // 라인업: 선발 11 · 교체 7 · 후보 2 (lineup.xi/subs/res = r 목록) · 그 밖의 카드는 보관함
 const ROSTER_V = 2;
 let cardUidSeq = 0;
-function newCard(tid) { return { uid: Date.now().toString(36) + (++cardUidSeq).toString(36) + Math.floor(Math.random() * 1e6).toString(36), tid, season: CARD_SEASON, type: CARD_TYPE }; }
+function newCard(tid) { const sd = isSdTid(tid); return { uid: Date.now().toString(36) + (++cardUidSeq).toString(36) + Math.floor(Math.random() * 1e6).toString(36), tid, season: sd ? '' : CARD_SEASON, type: sd ? 'SD' : CARD_TYPE }; } // SD는 시즌 표기 없음
 function ensureRoster() {
   let R = userSetup.roster;
   if (userSetup.rosterV !== ROSTER_V || !Array.isArray(R) || R.length < 11 || R.some(c => !Number.isInteger(c?.tid))) {
@@ -11169,9 +11211,10 @@ const lvBadge = t => `<span class="tlv" title="훈련 레벨">${t?.lv || 0}</spa
 const FACE_CARD = 'data:image/svg+xml;utf8,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><defs><linearGradient id="sk" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f1f5f9"/><stop offset="1" stop-color="#cbd5e1"/></linearGradient></defs><path d="M6 64c2-14 12-20 26-20s24 6 26 20z" fill="#94a3b8"/><path d="M26 40h12v7c0 3-12 3-12 0z" fill="#b6c2d1"/><ellipse cx="32" cy="27" rx="12" ry="14" fill="url(#sk)"/><path d="M19 24c0-10 6-15 13-15s13 5 13 15c-3-5-8-7-13-7s-10 2-13 7z" fill="#475569"/></svg>`);
 function fcCard(i, s = slotStats(i), cls = '') {
   i = s.r;
-  return `<div class="fc ${cls}"><span class="fc-glow"></span><span class="fc-ovr">${s.ovr}</span><span class="fc-pos">${s.slot.label}</span>
+  const ty = cardTypeOf(i); // 카드 종류 (BS · SD) — SD는 같은 틀에 테두리 · 안쪽 판 · 종류 글자색만 다름
+  return `<div class="fc ${ty === 'SD' ? 'sd ' : ''}${cls}"><span class="fc-glow"></span><span class="fc-ovr">${s.ovr}</span><span class="fc-pos">${s.slot.label}</span>
     <img class="fc-face" src="${FACE_CARD}" alt=""><span class="fc-no e${enhLv(s.t)}">${enhLv(s.t)}</span>
-    <span class="fc-bot"><span class="fc-bs">BS</span><span class="fc-nm"${nameFit(pname(i))}>${pname(i)}</span></span></div>`;
+    <span class="fc-bot"><span class="fc-bs">${ty}</span><span class="fc-nm"${nameFit(pname(i))}>${pname(i)}</span></span></div>`;
 }
 
 // ----- 상점 -----
@@ -11199,7 +11242,7 @@ function renderItems() {
     <div class="it-btns"><button type="button" class="btn" data-open="${id}" data-n="1">열기</button><button type="button" class="btn ghost" data-open="${id}" data-n="999" ${v[id] > 1 ? '' : 'disabled'}>모두 열기</button></div></div>` : '';
   const card = (art, name, n) => n > 0 ? `<div class="it-card it-c"><div class="it-art">${art}</div>${name ? `<div class="sc-name">${name}</div>` : ''}<div class="sc-own">× ${n.toLocaleString()}</div></div>` : '';
   const sec = (title, cls, html) => html.trim() ? `<div class="it-sec">${title}</div><div class="it-grid ${cls}">${html}</div>` : '';
-  const html = sec('상자', '', `${box('trainBox', '훈련박스')}${box('breakBox', '훈련돌파박스')}${box('enhBox', '강화 박스')}${box('bsPack', 'BS 랜덤 선수팩')}`)
+  const html = sec('상자', '', `${box('trainBox', '훈련박스')}${box('breakBox', '훈련돌파박스')}${box('enhBox', '강화 박스')}${box('bsPack', 'BS 랜덤 선수팩')}${box('sdPack', 'SD 랜덤 선수팩')}`)
     + sec('훈련 재료', 'g7', EXP_CARDS.map(e => card(expCardArt(e), '', v.exp[e] || 0)).join('') + card(ITEM_ART.breakTk, '', v.breakTk) + card(ITEM_ART.redistTk, '', v.redist) + card(ITEM_ART.spTkCard, '', v.spTk))
     + sec('강화 카드', 'g7', Array.from({ length: ENH_CARD_MAX }, (_, k) => k + 1).map(l => card(enhCardArt(l), '', v.enhCard[l] || 0)).join(''))
     + sec('한계 돌파 카드', 'g7', LB_CARD_EXPS.map(e => card(lbCardArt(e), '', v.lbCard[e] || 0)).join(''))
@@ -11284,7 +11327,7 @@ function renderTraining() {
       const s = statsOf(r), g = placeOf(r).kind;
       const head = trainUi.sort === 'group' && g !== lastG ? `<div class="tr-grp">${grpName[g]}</div>` : '';
       lastG = g;
-      return `${head}<button type="button" class="tr-pl ${trainUi.sel === r ? 'on' : ''}" data-i="${r}"><span class="pos">${labelOf(r)}</span><span class="nm">${faceImg('sm')}${badgeHtml()}${pname(r)}</span>${lvBadge(s.t)}<b>${s.ovr}</b></button>`;
+      return `${head}<button type="button" class="tr-pl ${trainUi.sel === r ? 'on' : ''}" data-i="${r}"><span class="pos">${labelOf(r)}</span><span class="nm">${faceImg('sm')}${badgeHtml(cardTypeOf(r))}${pname(r)}</span>${lvBadge(s.t)}<b>${s.ovr}</b></button>`;
     }).join('');
     const hidden = rosterOrder().length - shown.length;
     const sorts = TR_SORTS.map(([k, n]) => `<button type="button" class="tr-sort ${trainUi.sort === k ? 'on' : ''}" data-sort="${k}">${n}</button>`).join('');
@@ -11331,7 +11374,7 @@ function renderTraining() {
         <div class="tr-info">
           <div class="tr-lv"><span>LV <b>${t.lv}</b></span><span class="arr">»</span><span>LV <b class="${pv.lv > t.lv ? 'up' : ''}">${pv.lv}</b>/${pv.max}</span></div>
           <div class="ts-grid">${stats}</div>
-          <div class="tr-bar"><i style="width:${pct}%"></i><span>${need ? `${Math.min(need.exp, t.exp + add).toLocaleString()} / ${need.exp.toLocaleString()} EXP` : (t.lv >= TRAIN_BASE_MAX + BREAK_MAX ? '최대 훈련 레벨' : '최대 레벨 — 훈련 돌파가 필요해요')}</span></div>
+          <div class="tr-bar"><i style="width:${pct}%"></i><span>${need ? `${Math.min(need.exp, t.exp + add).toLocaleString()} / ${need.exp.toLocaleString()} EXP` : (t.lv >= fullLv(trainUi.sel) ? '최대 훈련 레벨' : '최대 레벨 — 훈련 돌파가 필요해요')}</span></div>
           <div class="tr-cost"><span class="coin">A</span> ${pv.coin.toLocaleString()} <small>(보유 ${(userSetup.coins || 0).toLocaleString()})</small></div>
           <div class="tr-note">훈련 레벨이 1 오를 때마다 ${s.pos} 주요 능력치 ${s.keys.length}개 중 랜덤으로 +1씩 2번 (10레벨 = +20) · 훈련 합계 <b>+${trainSum(t)}</b></div>
         </div>
@@ -11353,23 +11396,24 @@ function renderTraining() {
   } else if (trainUi.tab === 'lb') {
     main = lbPage(s, card, v);
   } else {
-    const nb = t.brk < BREAK_MAX ? BREAK_COST[t.brk] : null;
+    const bm = brkMax(trainUi.sel); // 카드 종류별 돌파 상한 (BS 5 · SD 8)
+    const nb = t.brk < bm ? BREAK_COST[t.brk] : null;
     const autoMax = nb ? clamp(Math.min(Math.floor(v.breakTk / nb[1]), Math.floor((userSetup.coins || 0) / nb[0])), 1, 999) : 1;
     main = `
       <div class="brk"><div class="brk-l">
         ${nb ? `<div class="brk-rate">돌파 성공 확률 <b id="brk-rate-n">${breakRate(t)}%</b><small id="brk-rate-s">성공 확률 ${t.brkFail || 0}% 증가</small></div>` : ''}
         <div class="brk-circle"><svg class="brk-ring" viewBox="0 0 100 100"><circle class="bg" cx="50" cy="50" r="46"/><circle class="fg" id="brk-fg" cx="50" cy="50" r="46"/></svg>${card}<div class="brk-flash" id="brk-flash"></div></div>
-        <div class="brk-lv"><span>훈련 돌파 레벨</span><span class="arr">›</span><b id="brk-lvn">${String(t.brk).padStart(2, '0')}</b><small>/${String(BREAK_MAX).padStart(2, '0')}</small></div>
+        <div class="brk-lv"><span>훈련 돌파 레벨</span><span class="arr">›</span><b id="brk-lvn">${String(t.brk).padStart(2, '0')}</b><small>/${String(bm).padStart(2, '0')}</small></div>
         <div class="brk-sub">훈련 레벨 ${String(t.lv).padStart(2, '0')}/${String(trainMax(t)).padStart(2, '0')}</div>
         </div><div class="brk-r">
-        <div class="brk-note"><div class="bn-h">훈련 돌파 유의 사항</div><div>• 훈련 돌파 레벨이 1 증가할수록 최대 훈련 레벨이 1 늘어납니다. (최대 10레벨)</div><div>• 실패 횟수마다 다음 시도의 성공 확률이 1% 증가합니다. (돌파권 · A코인은 실패해도 소모)</div></div>
+        <div class="brk-note"><div class="bn-h">훈련 돌파 유의 사항</div><div>• 훈련 돌파 레벨이 1 증가할수록 최대 훈련 레벨이 1 늘어납니다. (이 카드 최대 ${fullLv(trainUi.sel)}레벨)</div><div>• 실패 횟수마다 다음 시도의 성공 확률이 1% 증가합니다. (돌파권 · A코인은 실패해도 소모)</div></div>
         ${nb ? `<div class="brk-cost"><span>🎫 <b id="brk-tk">${v.breakTk}</b> / ${nb[1]}</span><span><span class="coin">A</span> ${nb[0].toLocaleString()}</span></div>
         <button type="button" class="btn brk-go" id="brk-go" ${v.breakTk >= nb[1] && (userSetup.coins || 0) >= nb[0] ? '' : 'disabled'}>훈련 돌파 (${t.brk + 1}돌파)</button>
         <div class="brk-auto">
           <div class="ba-row"><span>연속 훈련 돌파 횟수</span><b id="brk-auto-nv">${autoMax}</b></div>
           <input type="range" id="brk-auto-n" min="1" max="${autoMax}" value="${autoMax}">
-          <div class="ba-row"><span>목표 돌파 레벨</span><b id="brk-auto-gv">${BREAK_MAX}</b></div>
-          <input type="range" id="brk-auto-goal" min="${t.brk + 1}" max="${BREAK_MAX}" value="${BREAK_MAX}">
+          <div class="ba-row"><span>목표 돌파 레벨</span><b id="brk-auto-gv">${bm}</b></div>
+          <input type="range" id="brk-auto-goal" min="${t.brk + 1}" max="${bm}" value="${bm}">
           <div class="ba-btns"><button type="button" class="btn" id="brk-auto">연속 돌파</button><button type="button" class="btn ghost" id="brk-stop" style="display:none">중지</button></div>
         </div>`
         : '<div class="brk-cost done">최대 돌파 완료</div>'}
@@ -11467,7 +11511,7 @@ function attemptBreak(fast = false) {
   return new Promise(resolve => {
     const v = ensureInv();
     const t = userSetup.train[trainUi.sel];
-    if (t.brk >= BREAK_MAX) { resolve(null); return; }
+    if (t.brk >= brkMax(trainUi.sel)) { resolve(null); return; }
     const [coin, tk] = BREAK_COST[t.brk];
     if (v.breakTk < tk || (userSetup.coins || 0) < coin) { resolve(null); return; }
     v.breakTk -= tk; userSetup.coins -= coin;
@@ -11512,7 +11556,7 @@ function updateBreakNumbers() {
 async function doBreak() {
   if (trainUi.anim) return;
   const t = userSetup.train[trainUi.sel];
-  if (t.brk >= BREAK_MAX) return;
+  if (t.brk >= brkMax(trainUi.sel)) return;
   trainUi.anim = true;
   setBreakButtons(true);
   const ok = await attemptBreak(false);
@@ -11644,10 +11688,10 @@ const TR_TAB_NAME = { train: '훈련', break: '훈련 돌파', redist: '훈련 �
 function trEligible(tab, r) {
   const t = userSetup.train[r];
   if (!t) return false;
-  const full = TRAIN_BASE_MAX + BREAK_MAX;
+  const full = SP_UNLOCK_LV;
   switch (tab) {
     case 'train': return t.lv < trainMax(t);
-    case 'break': return t.brk < BREAK_MAX;
+    case 'break': return t.brk < brkMax(r);
     case 'redist': return trainSum(t) > 0;
     case 'sp': return t.lv >= full && !Object.keys(t.sp || {}).length;
     case 'sprd': return Object.keys(t.sp || {}).length > 0;
@@ -11685,13 +11729,13 @@ function openPlayerMenu(i) {
   if (!el) return;
   const v = ensureInv();
   const t = userSetup.train[i];
-  const full = TRAIN_BASE_MAX + BREAK_MAX;
-  const spOn = t.lv >= full;
+  const full = fullLv(i), spLv = SP_UNLOCK_LV, bm = brkMax(i);
+  const spOn = t.lv >= spLv;
   const items = [
     { tab: 'train', ico: '🏋️', name: '훈련', sub: t.lv >= full ? '훈련 최대 레벨 도달' : t.lv >= trainMax(t) ? '최대 레벨 — 훈련 돌파 필요' : `LV ${t.lv} / ${trainMax(t)}` },
     { tab: 'redist', ico: '⚖️', name: '훈련 재분배', sub: `재분배권 ${v.redist}개` },
-    { tab: 'break', ico: '⬢', name: '훈련 돌파', sub: t.brk >= BREAK_MAX ? '훈련 돌파 최대 레벨 도달' : `돌파 ${t.brk} / ${BREAK_MAX}` },
-    { tab: 'sp', ico: '✦', name: '특훈', sub: !spOn ? `훈련 ${full}레벨 달성 시 해금` : Object.keys(t.sp || {}).length ? '특훈 완료' : '특훈 가능', dim: !spOn || Object.keys(t.sp || {}).length > 0 },
+    { tab: 'break', ico: '⬢', name: '훈련 돌파', sub: t.brk >= bm ? '훈련 돌파 최대 레벨 도달' : `돌파 ${t.brk} / ${bm}` },
+    { tab: 'sp', ico: '✦', name: '특훈', sub: !spOn ? `훈련 ${spLv}레벨 달성 시 해금` : Object.keys(t.sp || {}).length ? '특훈 완료' : '특훈 가능', dim: !spOn || Object.keys(t.sp || {}).length > 0 },
     { tab: 'sprd', ico: '✦', name: '특훈 재분배', sub: Object.keys(t.sp || {}).length ? `재분배권 ${v.spTk}개` : '특훈 후 가능', dim: !Object.keys(t.sp || {}).length },
     { tab: 'enh', ico: '⬆', name: '강화', sub: enhLv(t) >= ENH_MAX ? '최대 강화 (10강)' : enhLv(t) >= enhCap(t) ? `${enhLv(t) + 1}강 잠김 · 한계 돌파 필요` : `${enhLv(t)}강 → ${enhLv(t) + 1}강` },
     { tab: 'lb', ico: '✦', name: '한계 돌파', sub: lbCount(t) >= LB_MAX ? '최대 돌파 완료' : `${lbCount(t)} / ${LB_MAX}회 · 상한 +${enhCap(t)}강` },
@@ -11723,7 +11767,7 @@ function spText(sp) {
 function doSpecial() {
   const i = trainUi.sel;
   const t = userSetup.train[i];
-  if (t.lv < TRAIN_BASE_MAX + BREAK_MAX) { toast(`훈련 ${TRAIN_BASE_MAX + BREAK_MAX}레벨을 달성해야 특훈을 할 수 있어요`); return; }
+  if (t.lv < SP_UNLOCK_LV) { toast(`훈련 ${SP_UNLOCK_LV}레벨을 달성해야 특훈을 할 수 있어요`); return; }
   if (!spUi.k) { toast('올리고 싶은 능력치를 먼저 고르세요'); return; }
   const v = ensureInv();
   const again = Object.keys(t.sp || {}).length > 0;
@@ -11985,7 +12029,7 @@ function lbPage(s, card, v) {
     ...Object.entries(lbUi.lbc).map(([e, n]) => `<button type="button" class="lb-slot ${lbCardCls(Number(e))}" data-k="c${e}" title="눌러서 하나 빼기"><b>EXP ${e}</b><i>×${n}</i></button>`)].join('');
   const mats = lbMaterials(r);
   const list = mats.map(x => x.m != null
-    ? `<button type="button" class="lbm dup" data-k="${x.k}"><span class="lbm-c">${escapeHtml(pname(x.m))}<small>${cardTpl(x.m).pos} · ${CARD_TYPE} ${CARD_SEASON}</small></span><i>EXP ${x.exp}</i></button>`
+    ? `<button type="button" class="lbm dup" data-k="${x.k}"><span class="lbm-c">${escapeHtml(pname(x.m))}<small>${cardTpl(x.m).pos} · ${[ensureRoster()[x.m]?.type || CARD_TYPE, ensureRoster()[x.m]?.season].filter(Boolean).join(' ')}</small></span><i>EXP ${x.exp}</i></button>`
     : `<button type="button" class="lbm ${lbCardCls(x.exp)}" data-k="${x.k}"><span class="lbm-c"><b>${x.exp}</b><small>한계 돌파 카드 ×${x.left}</small></span><i>EXP ${x.exp}</i></button>`).join('')
     || '<div class="lb-empty">재료로 쓸 수 있는 카드가 없어요 (같은 선수 카드는 보관함에 있어야 하고, 라인업에 등록된 카드는 쓸 수 없어요)</div>';
   return `<div class="spt"><div class="spt-l">${card}<div class="spt-now">현재 ${enhLv(t)}강 · 상한 ${cap}강 · 돌파 ${cnt}/${LB_MAX}회</div></div><div class="spt-r lb-r">
@@ -12002,7 +12046,7 @@ function spPage(s, card, mode = 'sp') {
   const t = s.t;
   const raw = k => s.fo[k] - (t.sp?.[k] || 0); // 특훈 빼고 (기본 + 훈련)
   const val = (k, n) => n ? `${raw(k)} <em class="sp-up">(+${n})</em>` : `${raw(k)}`;
-  const full = TRAIN_BASE_MAX + BREAK_MAX;
+  const full = SP_UNLOCK_LV;
   const stats = spPool(trainUi.sel);
   let right;
   const hasSp = Object.keys(t.sp || {}).length > 0;
@@ -12059,7 +12103,7 @@ function openPlayerInfo(i, showBd = false) {
   ensureInv();
   const s = statsOf(i); // i = 선수단 번호
   const t = s.t;
-  const full = TRAIN_BASE_MAX + BREAK_MAX;
+  const full = fullLv(i), spLv = SP_UNLOCK_LV;
   const add = k => (t.bonus?.[k] || 0) + (t.sp?.[k] || 0) + s.enh;
   const keySet = new Set(s.keys);
   const cols = FO_COLS.map(col => col.filter(k => pdTab === 'all' || keySet.has(k))).filter(c => c.length);
@@ -12079,11 +12123,11 @@ function openPlayerInfo(i, showBd = false) {
       <div class="pd-nav"><button type="button" id="pd-prev">«</button><span>${rosterOrder().indexOf(i) + 1} / ${rosterOrder().length}</span><button type="button" id="pd-next">»</button></div>
     </div>
     <div class="pd-r">
-      <div class="pd-head">${badgeHtml()}<span class="nm">${pname(i)}</span><span style="color:#94a3b8;font-weight:700">${escapeHtml(teamName(true))} · ${footText(s.slot)}</span><span class="ps">${s.slot.label}</span></div>
+      <div class="pd-head">${badgeHtml(cardTypeOf(i))}<span class="nm">${pname(i)}</span><span style="color:#94a3b8;font-weight:700">${escapeHtml(teamName(true))} · ${footText(s.slot)}</span><span class="ps">${s.slot.label}</span></div>
       ${row('훈련', t.lv, `<span class="pd-bar"><i style="width:${t.lv / full * 100}%"></i><em>${t.lv >= trainMax(t) ? 'MAX' : `${t.lv} / ${trainMax(t)}`}</em></span>`)}
       <div class="pd-two">
-        ${row('훈련 돌파', t.brk, `<span class="pd-pips">${Array.from({ length: BREAK_MAX }, (_, k) => `<i class="${k < t.brk ? 'on' : ''}"></i>`).join('')}</span>`)}
-        ${row('특훈', spSum ? `+${spSum}` : '-', `<span class="pd-sp">${t.lv < full ? `훈련 ${full}레벨 달성 시 해금` : spText(t.sp)}</span>`)}
+        ${row('훈련 돌파', t.brk, `<span class="pd-pips">${Array.from({ length: brkMax(i) }, (_, k) => `<i class="${k < t.brk ? 'on' : ''}"></i>`).join('')}</span>`)}
+        ${row('특훈', spSum ? `+${spSum}` : '-', `<span class="pd-sp">${t.lv < spLv ? `훈련 ${spLv}레벨 달성 시 해금` : spText(t.sp)}</span>`)}
       </div>
       <div class="pd-grp">${foGroups(s.fo, s.isGk).map(([n, v]) => `<div><small>${n}</small><b>${v}</b></div>`).join('')}</div>
       <div class="pd-tabs"><button type="button" data-t="all" class="${pdTab === 'all' ? 'on' : ''}">총 능력치</button><button type="button" data-t="pos" class="${pdTab === 'pos' ? 'on' : ''}">${s.pos} · 오버롤 ${s.ovr}</button></div>
@@ -12182,13 +12226,15 @@ function devTap() {
     devTaps = 0;
     const v = ensureInv();
     // 개발자 지급 (예전 지급량 기준: 코인 ×100 · 나머지 ×10)
-    const DEV = { coins: 10000000, breakTk: 10000, redist: 200, spTk: 100, enhBox: 200, lbEach: 30, lb1000: 100, exp1000: 1000, expSmall: 100, bsPack: 100, trainBox: 100, breakBox: 100, enhCard: 10 };
+    const DEV = { coins: 10000000, scoins: 10000, breakTk: 10000, redist: 200, spTk: 100, enhBox: 200, lbEach: 30, lb1000: 100, exp1000: 1000, expSmall: 100, bsPack: 100, sdPack: 100, trainBox: 100, breakBox: 100, enhCard: 10 };
     userSetup.coins = (userSetup.coins || 0) + DEV.coins;
     v.breakTk += DEV.breakTk;
     v.redist += DEV.redist;
     v.spTk += DEV.spTk;
     v.enhBox += DEV.enhBox;
     v.bsPack += DEV.bsPack;
+    v.sdPack += DEV.sdPack;
+    userSetup.scoins = (userSetup.scoins || 0) + DEV.scoins;
     v.trainBox += DEV.trainBox;
     v.breakBox += DEV.breakBox;
     for (let l = 1; l <= ENH_CARD_MAX; l++) v.enhCard[l] = (v.enhCard[l] || 0) + DEV.enhCard;
@@ -12237,9 +12283,11 @@ const LB_COL = { 300: '#64748b', 500: '#22c55e', 600: '#14b8a6', 1000: '#3b82f6'
 const expCardArt = e => cardArt('train', EXP_COL[e] || '#22c55e', '훈련 카드', `+${e}`, 'EXP');
 const enhCardArt = l => cardArt('enh', ENH_COL[l] || '#64748b', '강화 카드', `${l}강`);
 const lbCardArt = e => cardArt('lb', LB_COL[e] || '#7c3aed', '한계 돌파', String(e), 'EXP');
+const SD_PACK_SVG = `<svg viewBox="0 0 120 120" class="ia"><defs><linearGradient id="sp1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffcc33"/><stop offset=".5" stop-color="#ff7a00"/><stop offset="1" stop-color="#b3200c"/></linearGradient></defs><rect x="26" y="18" width="62" height="84" rx="8" fill="#0b0b0d" stroke="#3a3a40" stroke-width="2" transform="rotate(-10 57 60)"/><rect x="34" y="16" width="62" height="86" rx="8" fill="url(#sp1)" stroke="#0b0b0d" stroke-width="3"/><text x="65" y="56" text-anchor="middle" font-size="22" font-weight="900" fill="#fff" font-family="sans-serif">SD</text><text x="65" y="82" text-anchor="middle" font-size="26" font-weight="900" fill="#0b0b0d" font-family="sans-serif">?</text></svg>`;
 const BS_PACK_SVG = `<svg viewBox="0 0 120 120" class="ia"><defs><linearGradient id="bp1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#22d3ee"/><stop offset="1" stop-color="#1e3a8a"/></linearGradient></defs><rect x="26" y="18" width="62" height="84" rx="8" fill="#0f172a" stroke="#64748b" stroke-width="2" transform="rotate(-10 57 60)"/><rect x="34" y="16" width="62" height="86" rx="8" fill="url(#bp1)" stroke="#e0f2fe" stroke-width="2.5"/><text x="65" y="56" text-anchor="middle" font-size="22" font-weight="900" fill="#fff" font-family="sans-serif">BS</text><text x="65" y="82" text-anchor="middle" font-size="26" font-weight="900" fill="#fde047" font-family="sans-serif">?</text></svg>`;
 const ITEM_ART = {
   get bsPack() { return uniqSvg(BS_PACK_SVG); },
+  get sdPack() { return uniqSvg(SD_PACK_SVG); },
   get redist() { return ITEM_ART.redistTk; },
   get spTk() { return ITEM_ART.spTkCard; },
   get trainBox() { return boxArt('train', '#64748b'); },
@@ -12255,7 +12303,7 @@ function renderShop() {
   const el = $('shop-body');
   if (!el) return;
   const v = ensureInv();
-  const own = { trainBox: v.trainBox, breakBox: v.breakBox, redist: v.redist, spTk: v.spTk, enhBox: v.enhBox, bsPack: v.bsPack, storeTk: v.storeTk }; // 보관함 확장권도 (예전엔 빠져서 '보유 undefined개')
+  const own = { trainBox: v.trainBox, breakBox: v.breakBox, redist: v.redist, spTk: v.spTk, enhBox: v.enhBox, bsPack: v.bsPack, storeTk: v.storeTk, sdPack: v.sdPack }; // 보관함 확장권도 (예전엔 빠져서 '보유 undefined개')
   const feat = SHOP[1];
   el.innerHTML = `
     <div class="shop-hero">
@@ -12277,12 +12325,19 @@ function renderShop() {
         <div class="si-art si-${it.id}">${ITEM_ART[it.id]}</div>
         <div class="si-bar">보유 ${own[it.id]}개</div>
         <div class="si-name">${it.name}</div>
-        <div class="si-price"><span class="coin">A</span> ${it.price.toLocaleString()}</div>
+        <div class="si-price">${it.cur === 'S' ? scoinIco() : '<span class="coin">A</span>'} ${it.price.toLocaleString()}</div>
       </button>`).join('')}</div>`;
   el.querySelectorAll('[data-id]').forEach(b => b.addEventListener('click', () => openBuy(b.dataset.id)));
   animNum($('shop-coin'), userSetup.coins || 0);
+  animNum($('shop-scoin'), userSetup.scoins || 0);
 }
 function openBuy(id) {
+  const it = SHOP.find(x => x.id === id);
+  if (it?.cur === 'S') {
+    if (id === 'sdPack' && !sdPlayers().length) { toast('SD 선수를 준비 중이에요 — 곧 추가돼요'); return; }
+    const have = userSetup.scoins || 0;
+    if (have < it.price) { toast(`S코인이 부족해요 (보유 ${have.toLocaleString()} / ${it.price.toLocaleString()})`, 2400); return; }
+  }
   shopBuy = { id, n: 1 };
   renderBuy();
 }
@@ -12290,9 +12345,10 @@ function renderBuy() {
   const el = $('buy-pop');
   if (!el || !shopBuy) return;
   const it = SHOP.find(s => s.id === shopBuy.id);
-  const coins = userSetup.coins || 0;
+  const isS = it.cur === 'S', wallet = () => (isS ? userSetup.scoins : userSetup.coins) || 0; // S코인 상품은 S코인으로
+  const coins = wallet();
   const capN = it.id === 'storeTk' ? Math.max(0, (STORE.max - storeMax()) / STORE.step - (ensureInv().storeTk || 0)) : 999; // 확장권: 최대 200명까지 쓸 수 있는 장수만
-  const maxN = () => Math.max(1, Math.min(999, capN, Math.floor((userSetup.coins || 0) / it.price)));
+  const maxN = () => Math.max(1, Math.min(999, capN, Math.floor(wallet() / it.price)));
   shopBuy.n = clamp(shopBuy.n, 1, maxN());
   el.innerHTML = `<div class="bp-box">
     <div class="bp-title">상품 구매</div>
@@ -12305,7 +12361,7 @@ function renderBuy() {
         <div class="bp-row"><span>보유금액</span><b>${coins.toLocaleString()}</b></div>
         <div class="bp-row green"><span>가격</span><b>${it.price.toLocaleString()}</b></div>
         <div class="bp-row"><span>수량 <small class="bp-max">(최대 ${maxN()}개)</small></span><span class="bp-qty"><input type="text" inputmode="numeric" id="bp-n" maxlength="3" value="${shopBuy.n}" title="눌러서 숫자로 입력"><span><button type="button" id="bp-up">▲</button><button type="button" id="bp-dn">▼</button></span></span></div>
-        <div class="bp-total"><span>총 결제금액</span><b><span id="bp-total"></span> <span class="coin">A</span></b></div>
+        <div class="bp-total"><span>총 결제금액</span><b><span id="bp-total"></span> ${isS ? scoinIco() : '<span class="coin">A</span>'}</b></div>
         <div class="bp-btns"><button type="button" class="bp-buy" id="bp-buy">구매</button><button type="button" class="bp-cancel" id="bp-cancel">취소</button></div>
       </div>
     </div></div>`;
@@ -12316,7 +12372,7 @@ function renderBuy() {
     const total = it.price * shopBuy.n;
     if (!fromTyping && inp) inp.value = shopBuy.n;
     $('bp-total').textContent = total.toLocaleString();
-    $('bp-buy').disabled = (userSetup.coins || 0) < total;
+    $('bp-buy').disabled = wallet() < total;
   };
   update();
   const step = d => { shopBuy.n = clamp(shopBuy.n + d, 1, maxN()); update(); };
@@ -12344,9 +12400,9 @@ function renderBuy() {
     if (!shopBuy) return;
     const v = ensureInv();
     const t2 = it.price * shopBuy.n;
-    if ((userSetup.coins || 0) < t2) { toast('A코인이 부족해요'); return; }
+    if (wallet() < t2) { toast(isS ? `S코인이 부족해요 (보유 ${wallet().toLocaleString()} / ${t2.toLocaleString()})` : 'A코인이 부족해요'); return; }
     if (it.id === 'storeTk' && capN <= 0) { toast(`보관함은 최대 ${STORE.max}명까지 늘릴 수 있어요`); return; }
-    userSetup.coins -= t2;
+    if (isS) userSetup.scoins -= t2; else userSetup.coins -= t2;
     v[it.id] += shopBuy.n;
     saveSetup();
     toast(`${it.name} ${shopBuy.n}개 구매 완료!`);
@@ -12360,7 +12416,7 @@ function renderBuy() {
 let boxAnim = null;
 function rarityOf(id, val) {
   if (id === 'enhBox') return ['r0', 'r0', 'r1', 'r2', 'r3', 'r3', 'r3', 'r3', 'r3', 'r3', 'r3'][val] || 'r0';
-  if (id === 'bsPack') return val >= 85 ? 'r3' : val >= 75 ? 'r2' : val >= 64 ? 'r1' : 'r0';
+  if (id === 'bsPack' || id === 'sdPack') return val >= 85 ? 'r3' : val >= 75 ? 'r2' : val >= 64 ? 'r1' : 'r0';
   const order = id === 'trainBox' ? [100, 250, 500, 1000] : [1, 2, 5, 10];
   return ['r0', 'r1', 'r2', 'r3'][order.indexOf(val)] || 'r0';
 }
@@ -12368,23 +12424,26 @@ function openBox(id, n = 1) {
   const v = ensureInv();
   n = Math.min(n, v[id]);
   if (n <= 0 || boxAnim || packFx) return;
-  if (id === 'bsPack' && storeCount() >= storeMax()) { toast('🗄 보관함에 선수가 다 찼어요 — 방출하거나 보관함 확장권을 써 주세요', 2600); return; }
+  const isPack = id === 'bsPack' || id === 'sdPack'; // 선수팩 (BS · SD 같은 방식)
+  if (id === 'sdPack' && !sdPlayers().length) { toast('SD 선수를 준비 중이에요 — 곧 추가돼요'); return; }
+  if (isPack && storeCount() >= storeMax()) { toast('🗄 보관함에 선수가 다 찼어요 — 방출하거나 보관함 확장권을 써 주세요', 2600); return; }
   const got = {};
   let best = 0, stopped = false;
   for (let i = 0; i < n; i++) {
-    if (id === 'bsPack' && storeCount() >= storeMax()) { stopped = true; break; } // 중간에 꽉 차면 멈춤 (남은 팩은 그대로)
+    if (isPack && storeCount() >= storeMax()) { stopped = true; break; } // 중간에 꽉 차면 멈춤 (남은 팩은 그대로)
     v[id]--;
     let val;
     if (id === 'trainBox') { val = rollTable([[100, 0.5], [250, 0.35], [500, 0.1], [1000, 0.05]]); v.exp[val]++; }
     else if (id === 'enhBox') { val = rollTable(ENH_TABLE); v.enhCard[val]++; }
     else if (id === 'bsPack') { val = Math.floor(Math.random() * playerDb().length); addCard(val); } // 모든 선수 같은 확률 → 보관함
+    else if (id === 'sdPack') { const L = sdPlayers(); val = L[Math.floor(Math.random() * L.length)].tid; addCard(val); } // SD 선수 같은 확률 → 보관함
     else { val = rollTable([[1, 0.5], [2, 0.3], [5, 0.15], [10, 0.05]]); v.breakTk += val; }
     got[val] = (got[val] || 0) + 1;
-    best = id === 'bsPack' ? Math.max(best, tplOf(val).ovr) : Math.max(best, val);
+    best = isPack ? Math.max(best, tplOf(val).ovr) : Math.max(best, val);
   }
   saveSetup();
   renderItems();
-  if (id === 'bsPack') { if (stopped) toast(`🗄 보관함에 선수가 다 찼어요 — 남은 선수팩 ${v.bsPack}개는 그대로 있어요`, 3000); openPackFx(Object.entries(got).flatMap(([val, c]) => Array(c).fill(Number(val)))); return; }
+  if (isPack) { if (stopped) toast(`🗄 보관함에 선수가 다 찼어요 — 남은 선수팩 ${v[id]}개는 그대로 있어요`, 3000); openPackFx(Object.entries(got).flatMap(([val, c]) => Array(c).fill(Number(val))), id); return; }
   const el = $('box-open');
   if (!el) return;
   const name = id === 'trainBox' ? '훈련박스' : id === 'enhBox' ? '강화 박스' : id === 'bsPack' ? 'BS 랜덤 선수팩' : '훈련돌파박스';
@@ -12439,7 +12498,7 @@ let pack3d = null; // { mesh, t0, tier, done, hidden }
 const packTier = ovr => (ovr >= 80 ? 't3' : ovr >= 72 ? 't2' : ovr >= 66 ? 't1' : 't0');
 let packFx = null;
 function wheelX(el) { el?.addEventListener('wheel', e => { if (el.scrollWidth <= el.clientWidth) return; e.preventDefault(); el.scrollLeft += (Math.abs(e.deltaY) > Math.abs(e.deltaX) ? e.deltaY : e.deltaX); }, { passive: false }); }
-function openPackFx(tids) {
+function openPackFx(tids, packId = 'bsPack') {
   const el = $('pack-open');
   if (!el || !tids.length) return;
   const all = tids.map(tplOf).sort((a, b) => b.ovr - a.ovr || a.tid - b.tid);
@@ -12451,17 +12510,17 @@ function openPackFx(tids) {
       <div class="pk-lights"></div>
       <div class="pk-banner" id="pk-banner"></div>
       <div class="pk-strip-wrap">${all.length > 1 ? `<div class="pk-strip-h">획득 선수 <b>${all.length}명</b> <small>마우스 휠로 좌우 이동 · 눌러서 크게 보기</small></div><div class="pk-strip" id="pk-strip">${all.map((T, k) => `<button type="button" class="pk-mini ${packTier(T.ovr)} ${k === 0 ? 'on' : ''}" data-k="${k}">${dexCard(T)}<small>${T.pos}</small></button>`).join('')}</div>` : ''}</div>
-      <div class="pk-btns">${ensureInv().bsPack > 0 ? `<button type="button" class="btn ghost" id="pk-again">1개 더 개봉 (남은 ${ensureInv().bsPack}개)</button>` : ''}<button type="button" class="btn" id="pk-ok">확인</button></div>
+      <div class="pk-btns">${ensureInv()[packId] > 0 ? `<button type="button" class="btn ghost" id="pk-again">1개 더 개봉 (남은 ${ensureInv()[packId]}개)</button>` : ''}<button type="button" class="btn" id="pk-ok">확인</button></div>
     </div>
     <div class="pk-skip">클릭 · Space 건너뛰기</div>`;
   const showMain = k => {
     const T = all[k], g = foGroups(T.fo, T.pos === 'GK');
     const c = TEAM_COLORS.find(x => x.id === T.club);
     $('pk-banner').innerHTML = `<div class="pkb-bg" style="--cc:${c ? c.css : '#475569'}"></div>
-      <div class="pkb-l"><b class="pkb-ovr">${T.ovr}</b><small>${T.pos} · ${escapeHtml(T.nation)}</small><em>${escapeHtml(clubName(T.club))}</em></div>
+      <div class="pkb-l"><b class="pkb-ovr">${T.ovr}</b><small>${T.pos} · ${escapeHtml(T.nation)}</small><em>${escapeHtml(T.type === 'SD' ? 'Sports Day' : clubName(T.club))}</em></div>
       <div class="pkb-card ${packTier(T.ovr)}">${dexCard(T, 'big')}</div>
       <div class="pkb-r"><b class="pkb-ovr">${T.ovr}</b><div class="pkb-st">${g.map(([n, v]) => `<div><small>${n}</small><b>${v}</b></div>`).join('')}</div></div>
-      <div class="pkb-name"><span>BS ${escapeHtml(T.name)}</span><small>${T.pos} · ${footText(T)} · ${escapeHtml(T.nation)} · ${escapeHtml(clubName(T.club))} → 보관함</small></div>`;
+      <div class="pkb-name"><span>${T.type === 'SD' ? 'SD' : 'BS'} ${escapeHtml(T.name)}</span><small>${T.pos} · ${footText(T)} · ${escapeHtml(T.nation)} · ${escapeHtml(T.type === 'SD' ? 'Sports Day' : clubName(T.club))} → 보관함</small></div>`;
     el.querySelectorAll('.pk-mini').forEach(b => b.classList.toggle('on', Number(b.dataset.k) === k));
   };
   showMain(0);
@@ -12479,7 +12538,7 @@ function openPackFx(tids) {
     if (packFx) { finish(); return; }
     if (mini) { showMain(Number(mini.dataset.k)); return; }
     if (id === 'pk-ok') { el.className = ''; endPack3d(); return; }
-    if (id === 'pk-again') { el.className = ''; endPack3d(); openBox('bsPack', 1); }
+    if (id === 'pk-again') { el.className = ''; endPack3d(); openBox(packId, 1); }
   };
 }
 window.addEventListener('keydown', ev => { if (packFx?.skip && (ev.code === 'Space' || ev.code === 'Enter')) { ev.preventDefault(); packFx.skip(); } }, true);

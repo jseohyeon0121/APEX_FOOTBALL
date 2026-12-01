@@ -1382,3 +1382,19 @@ table.st .pts { font-weight: 900; color: #fff; }
 #tut .tut-skip { background: transparent; color: var(--muted); }
 #tut .tut-skip:hover { color: var(--ink); }
 #tut .tut-next { background: linear-gradient(90deg, var(--blue), var(--accent)); color: #fff; }
+
+/* ===== S코인 (스카웃 전용 · A코인과 구분: 하늘색 은화) ===== */
+.coin.s { background: radial-gradient(circle at 35% 30%, #e0f2fe, #38bdf8 60%, #0369a1); color: #0c4a6e; box-shadow: 0 0 0 2px rgba(186,230,253,0.4); }
+.coin-pill.s { border-color: rgba(56,189,248,0.55); color: #bae6fd; }
+.coin-pill.sm.s { margin-left: 8px; }
+.stl-total.s { color: #7dd3fc; } .stl-total.zero { opacity: .55; } .stl-total small { font-size: .55em; font-weight: 700; opacity: .8; }
+.cbadge.sd { background: #3f4450; color: #fb923c; border-color: #fb923c; }
+/* ===== SD(Sports Day) 카드: BS 카드(.fc)와 같은 틀 — 테두리 · 안쪽 판 · 종류 글자색만 다름 (사용자 확정 C안 3차) ===== */
+
+.fc.sd { background: linear-gradient(180deg, #3a3a40, #0b0b0d 22%, #050506 80%, #26262b); }
+.fc.sd .fc-glow { background:
+   radial-gradient(ellipse at 62% 46%, rgba(255,240,170,0.95), rgba(255,214,102,0.45) 32%, rgba(255,214,102,0) 62%),
+   url("data:image/svg+xml;utf8,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%20200%20290%22%20preserveAspectRatio%3D%22none%22%3E%3Cpath%20d%3D%22M-20%20290%20C%2030%20230%2C%20-10%20170%2C%2060%20110%20S%20150%2060%2C%20220%2030%22%20fill%3D%22none%22%20stroke%3D%22%23ffe08a%22%20stroke-opacity%3D%220.35%22%20stroke-width%3D%229%22/%3E%3Cpath%20d%3D%22M-12%20290%20C%2036%20220%2C%202%20162%2C%2070%20104%20S%20154%2060%2C%20220%2044%22%20fill%3D%22none%22%20stroke%3D%22%23fff%22%20stroke-opacity%3D%220.18%22%20stroke-width%3D%225%22/%3E%3Cpath%20d%3D%22M-4%20290%20C%2042%20210%2C%2014%20154%2C%2080%2098%20S%20158%2060%2C%20220%2058%22%20fill%3D%22none%22%20stroke%3D%22%23ffb000%22%20stroke-opacity%3D%220.3%22%20stroke-width%3D%2212%22/%3E%3Cpath%20d%3D%22M4%20290%20C%2048%20200%2C%2026%20146%2C%2090%2092%20S%20162%2060%2C%20220%2072%22%20fill%3D%22none%22%20stroke%3D%22%23fff%22%20stroke-opacity%3D%220.12%22%20stroke-width%3D%223%22/%3E%3Cpath%20d%3D%22M12%20290%20C%2054%20190%2C%2038%20138%2C%20100%2086%20S%20166%2060%2C%20220%2086%22%20fill%3D%22none%22%20stroke%3D%22%23ff5a00%22%20stroke-opacity%3D%220.35%22%20stroke-width%3D%2214%22/%3E%3C/svg%3E") center / 100% 100% no-repeat,
+   linear-gradient(160deg, #ffcc33, #ff7a00 45%, #b3200c); }
+.fc.sd .fc-glow::after { content: ''; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(255,255,255,0.35), rgba(255,255,255,0) 32%); }
+.fc.sd .fc-bs { background: #3f4450; color: #fb923c; }  /* 종류 표시: BS와 같은 모양 · 글자색만 SD 주황 */

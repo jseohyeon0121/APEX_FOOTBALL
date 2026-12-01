@@ -1,6 +1,6 @@
 # APEX FOOTBALL (에이펙스 풋볼) — Claude Code 작업 안내
 
-Three.js(r160)로 만든 브라우저 3D 축구 게임. 빌드 도구 없음 — 정적 파일 4개(+ photos 폴더)를 그대로 서빙해서 실행한다.
+Three.js(r160)로 만든 브라우저 3D 축구 게임. 빌드 도구 없음 — 정적 파일 5개(index.html · style.css · main.js · players.json · players_sd.json + fonts · photos 폴더)를 그대로 서빙해서 실행한다.
 사용자는 한국어로 대화하며, 게임 기획을 직접 정하고 Claude가 구현한다.
 
 ## 작업 규칙 (사용자가 정한 것 — 반드시 지킬 것)
@@ -18,7 +18,7 @@ Three.js(r160)로 만든 브라우저 3D 축구 게임. 빌드 도구 없음 —
 - 저장: `localStorage` — `apexFootball.accounts.v1`(계정 · 구단 전체), `apexFootball.lastUser`, `apexFootball.settings.v2`(볼륨 · 키 배치).
   `ACCOUNT_RESET_V`(main.js)를 올리면 다음 실행 때 모든 계정이 한 번 초기화됨 (현재 1).
 - 테스트할 땐 브라우저(Playwright 등)로 띄워 콘솔 에러 0을 확인하고, 화면이 바뀐 작업은 스크린샷으로 직접 확인할 것.
-- 개발자 모드: 로비에서 `M` 7번 → 코인 1,000만 · 각종 상자/카드/선수팩 대량 지급.
+- 개발자 모드: 로비에서 `M` 7번 → 코인 1,000만 · S코인 10,000 · SD 선수팩 100개 · 각종 상자/카드/선수팩 대량 지급.
 
 ## 파일
 | 파일 | 내용 |
@@ -26,10 +26,11 @@ Three.js(r160)로 만든 브라우저 3D 축구 게임. 빌드 도구 없음 —
 | index.html | 화면 구조 (모든 메뉴 패널 · 오버레이 div). importmap으로 three를 CDN에서 로드 · 글꼴은 로컬 fonts/ |
 | style.css | 전체 스타일 (CSS 변수 `--navy --panel --line --muted` 등) |
 | main.js | 게임 전체 코드 (~11,900줄, 단일 ES 모듈, top-level await로 players.json 로드) |
+| players_sd.json | SD(Sports Day) 카드 선수 (players.json과 따로 · 사용자 결정). `{type:'SD', players:[{name,pos,…,fo}]}` — 능력치(fo)가 하나라도 0보다 큰 선수만 게임에 나옴. 지금은 비어 있음(사용자가 tools/sd_input.html로 입력한 6명을 받으면 채움). 게임 안 tid = `SD_TID0`(1000) + 순서 |
 | players.json | 선수 190명. 배열 순서 = tid. ovr은 저장 안 함(능력치로 자동 계산). `photo` = 사진 파일 이름(photos 폴더 기준, 빈 칸이면 없음) |
 | photos/ | 선수 사진 폴더 (현재 비어 있음, README.txt만). `playerPhotoUrl(tid)`(main.js)로 주소를 얻음 — 화면 표시는 아직 없음 |
 | tools/format_players.py | players.json 정리 스크립트 (값 유지, 모양만 맞춤) |
-| tools/sd_input.html | (작업 중 · 아직 커밋 안 함) SD(Sports Day) 카드 선수 13명 능력치 입력 양식 (브라우저로 열어 숫자만 입력 · 자동 저장 · `players_sd.json` 내보내기). SD 데이터는 **players.json과 따로 `players_sd.json`**(사용자 결정). 시즌 표기 없음('26 삭제). **게임에는 아직 안 붙음** — 사용자가 능력치 파일을 올려 주면 적용 |
+| tools/sd_input.html | SD(Sports Day) 카드 선수 13명 능력치 입력 양식 (브라우저로 열어 숫자만 입력 · 자동 저장 · `players_sd.json` 내보내기 · 「내용 복사」 = 34개 다 채운 선수만 JSON 복사). SD 데이터는 **players.json과 따로 `players_sd.json`**(사용자 결정). 시즌 표기 없음('26 삭제). 게임은 players_sd.json을 읽음 — 사용자가 능력치를 올려 주면 그 파일에 넣음 |
 | fonts/pretendard/ | 글꼴 Pretendard(OFL, LICENSE.txt) — 굵기 400~900만, 글자를 나눠 담은 버전(필요한 글자만 불러옴). index.html에서 `pretendard.css`를 불러옴 · 인터넷 없이 됨 |
 
 ### players.json 저장 형식 (사용자가 정한 것 — 항상 이 모양 유지)
@@ -52,13 +53,13 @@ Three.js(r160)로 만든 브라우저 3D 축구 게임. 빌드 도구 없음 —
 - 구단 레벨 · 구단 관리 · 개발자 모드 · 상점 · 아이템 그림(`boxArt`, `cardArt`) · 상자 개봉 · BS 선수팩 개봉 연출
 
 ## 데이터 모델 (userSetup = 계정별 저장 데이터)
-- `roster[r] = { uid, tid, season:"'26", type:'BS' }` — 내가 가진 선수 카드. `tid`는 players.json 인덱스.
+- `roster[r] = { uid, tid, season:"'26", type:'BS' }` — 내가 가진 선수 카드. `tid`는 players.json 인덱스. SD 카드는 `type:'SD'`, `season:''`, `tid = SD_TID0 + sid` (`tplOf(tid)`로 선수 정보, `sdDb()`는 처음 쓸 때 만듦). SD 선수는 playerDb에 없어서 도감 · 이적시장 · 구단 · BS 선수팩에 안 나옴.
 - `train[r] = { lv, brk, exp, bonus, brkFail, sp, enh, lb, lbExp }` — roster와 같은 인덱스(병렬 배열).
 - `lineup = { xi[11], subs[7], res[최대 20 = RES_MAX] }` — roster 인덱스. 어디에도 없으면 보관함.
 - 카드 삭제는 반드시 `removeCards(rs)` 사용 (lineup · 선택 인덱스를 다시 매핑함). 추가는 `addCard(tid)`.
 - 능력치: FC식 34종 `fo` (+훈련 bonus +특훈 sp +강화 `ENH_BONUS`). 오버롤 = 포지션 주요 능력치 평균 (`rStats`, `statsOf`).
-- `inv` (`ensureInv`): trainBox · breakBox · enhBox · bsPack · exp{100,250,500,1000} · breakTk · redist · spTk · enhCard{1~10} · lbCard{EXP별}.
-- `season`(리그), `leaguePicked`(리그 고름 여부), `apc`(에펙컵), `tactics{def, atk, roles}`, `leagueId`, `colorId`(팀 컬러 = 구단), `coins`(A코인).
+- `inv` (`ensureInv`): trainBox · breakBox · enhBox · bsPack · sdPack · exp{100,250,500,1000} · breakTk · redist · spTk · enhCard{1~10} · lbCard{EXP별}.
+- `season`(리그), `leaguePicked`(리그 고름 여부), `apc`(에펙컵), `tactics{def, atk, roles}`, `leagueId`, `colorId`(팀 컬러 = 구단), `coins`(A코인), `scoins`(S코인 — 예전 계정은 0부터).
 
 ## 게임 규칙 (현재 구현)
 **조작:** 방향키 이동 · E/Shift 스프린트 · S 짧은 패스 · Z+S 긴 패스 · A 로빙/크로스 · W 스루 · Q+W 로빙 스루 · D 슛 · Z+D 감아차기 · Tab 선수 교체 · N 이름표 · Space/Enter 연출 넘기기 · Esc 프리킥 연습 종료.
@@ -118,8 +119,10 @@ Three.js(r160)로 만든 브라우저 3D 축구 게임. 빌드 도구 없음 —
 **선수 · 구단:** 자유계약(이적시장 전용, players.json `club: null`) 30명은 능력치 전부 -11(1 아래로는 안 내려감 · 오버롤 평균 83.3 → 72.3). 8구단(팀 컬러 blue/red/white/black/green/orange/yellow/cyan) × 20명(선발 11 · 교체 7 · 후보 2, 선발 평균 약 65) · 후보 최대 20명 + 이적시장 전용 30명. 창단 시 고른 팀 컬러 구단 20명으로 시작. 골키퍼 자리는 골키퍼끼리만 교체. 키 · 몸무게가 속도 · 몸싸움 · 헤딩에 아주 약하게 반영.
 
 **육성:**
-- 훈련 기본 5레벨, 훈련 돌파로 최대 10레벨 (`TRAIN_BASE_MAX`, `BREAK_MAX`).
-- 특훈은 훈련 10레벨에서 해금, 첫 특훈 무료. 특훈 재분배는 특훈 재분배권 사용.
+- 훈련 기본 5레벨, 훈련 돌파 횟수는 카드 종류별 `BREAK_MAX_BY = { BS: 5, SD: 8 }` → BS 최대 10레벨 · SD 최대 13레벨 (`brkMax(r)`, `fullLv(r)`, 저장 상한 `TRAIN_LV_CAP`).
+  - 훈련 돌파 비용/확률 `BREAK_COST` · `BREAK_RATE` (6~8회차는 SD 전용, 사용자 승인): 6회 1,800코인·26장·12% · 7회 2,200·30·10% · 8회 2,700·35·8% (실패마다 +1%는 그대로).
+  - 훈련 필요 EXP/코인은 기존 공식 그대로 이어짐: 11레벨 3,000/600 · 12레벨 3,250/650 · 13레벨 3,500/700.
+- 특훈은 훈련 10레벨에서 해금(`SP_UNLOCK_LV`, SD도 10레벨), 첫 특훈 무료. 특훈 재분배는 특훈 재분배권 사용.
 - 강화 1~10강 (`ENH_BONUS = [0,0,1,3,5,8,11,14,18,22,27]`).
   - 강화 카드 최대 5장. 장당 확률: 목표 단계 이상 40% · 한 단계 아래 20% · 더 낮으면 `ENH_LOW_RATE`(10/5/3/2/1%).
   - 연속 강화 있음.
@@ -139,6 +142,11 @@ Three.js(r160)로 만든 브라우저 3D 축구 게임. 빌드 도구 없음 —
 - 리그 경기 흐름: (처음 한 번) 리그 선택 → 순위표 · 일정 · 득점왕 · 도움왕 · MVP → "N라운드 진행" → 직접 플레이 / 빠른 진행(시뮬레이션, 보상 60% = `QUICK_SIM_RATE`).
 - 14경기 후 "결산하기" → 순위 보상 `SEASON_PRIZE` × 배율 + 1~3위 아이템 (`SEASON_ITEMS`) → 1위면 우승 세리머니.
 
+**S코인 (스카웃 코인):** 홈 · 상점 위쪽에 A코인 옆 표시(하늘색 S). **우승했을 때만** 받음 — 결산 창 · 우승 세리머니 보상 창에 `S +N`(우승 못 하면 "+0 우승하면 받아요").
+- 리그 1위 `SCOIN_LEAGUE_WIN`: 아마추어 0 · 세미프로 3부 1 · 2부 2 · 1부 3 · 프로 3부 4 · 2부 5 · 1부 6 · 마스터 3부 7 · 2부 8 · 1부 9 · 챌린저 10 · APL 20. 에펙컵 우승 `SCOIN_APC_WIN` 20. (리그 배율 · 빠른 진행 60%는 S코인에 안 곱함)
+- 상점 「SD 랜덤 선수팩」 `SD_PACK_PRICE` 100 S코인 — SD 선수 중 같은 확률 1명, BS 선수팩과 같은 개봉 연출(구단 표시 'Sports Day', 흰 유니폼) · 같은 보관함 제한. 부족하면 "S코인이 부족해요 (보유 N / 100)". SD 선수가 0명이면 "SD 선수를 준비 중이에요" (S코인 안 씀).
+- SD 카드 그림: BS와 같은 `.fc` 틀 + `.fc.sd`(검정 테두리 · 불꽃 주황 안쪽 판 · SD 글자 주황) · 작은 배지 `.cbadge.sd`.
+
 **APC 에펙컵:**
 - 8팀 토너먼트. 상대는 각 구단 선수에 5~10강 랜덤 · 훈련 10레벨.
 - 시작할 때 별 엠블럼 오프닝(#cup-intro, 배경 반투명 — 뒤로 경기장이 비침)과 장엄한 화음이 나오고, 라인업 화면도 컵 전용 디자인.
@@ -147,7 +155,7 @@ Three.js(r160)로 만든 브라우저 3D 축구 게임. 빌드 도구 없음 —
 **우승 세리머니:** WINNERS 아치 → 선수들이 한 명씩 입장 → 주장(최고 오버롤)이 트로피 들고 입장 → 다 같이 들어 올리며 환호 · 불꽃 · 꽃가루 → 보상 창.
 
 **상점 · 아이템:**
-- 상점: 훈련박스 · 훈련돌파박스 · 재분배권 · 특훈 재분배권 · 강화 박스 · BS 랜덤 선수팩(10,000, 8구단 + 이적시장 전원 같은 확률). · 보관함 확장권(10,000).
+- 상점: 훈련박스 · 훈련돌파박스 · 재분배권 · 특훈 재분배권 · 강화 박스 · BS 랜덤 선수팩(10,000, 8구단 + 이적시장 전원 같은 확률) · SD 랜덤 선수팩(100 S코인). · 보관함 확장권(10,000).
 - 아이템 화면은 가진 것만 표시. 그림은 흰 상자/흰 카드에 기능 아이콘 (훈련 꼬깔 · 돌파 축구공 · 강화 보석 · 한계 돌파 자물쇠).
 - 보관함 인원(`STORE`): 라인업 밖 카드를 **같은 선수(tid) 1명**으로 셈. 기본 100명, 확장권 1장 +10명(아이템 화면에서 사용), 최대 200명. 꽉 차면 BS 선수팩 개봉 불가 · 여러 개 열다 꽉 차면 멈추고 남은 팩은 그대로. 보관함 화면에 "보관 N / 최대명" 표시.
 - 상자 개봉은 카드 5장까지 보이고 휠로 좌우 이동.
