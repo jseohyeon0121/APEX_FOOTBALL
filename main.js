@@ -76,6 +76,7 @@ const SHOT_ARC = {
   spd: 1,                 // 일반 · 다이렉트 슛 속도 배율 (사용자 지정 1배 = 원래 속도)
   minSpd: 0.85,            // 게이지를 짧게 눌렀을 때 기본 속도 (원래 값) · 최대 1.55
   back: 0.4, backK: 0.1, // 역회전 = back + 게이지(최대 0.8) × backK  (예전: 탑스핀 0.3 + 게이지 × 0.55)
+  finCurl: 2.5,           // 감아차기 옆회전 배율 (사용자 요청: 더 바깥에서 크게 휘게 — 예전 1)
   finSpd: 0.88, finTop: 0, // 감아차기 속도 배율(사용자 지정 0.88배) · 위아래 회전 없음 = 옆회전만 (예전 역회전 −0.3, 그 전 탑스핀 0.15 — 사용자 요청)
   pwrSpd: 1.18, pwrTop: -0.1,  // 파워슛 속도 배율(사용자 지정 1.18배) · 위아래 회전 (예전 탑스핀 0.35)
   pwrLow: 0.6, pwrRange: 0.7,  // 파워슛(초록) 골라인 높이 = pwrLow ~ pwrLow+pwrRange m (예전 0.9 ~ 1.7)
@@ -4720,7 +4721,7 @@ function finesseShot(p, power) {
   const sideMag = 0.2 + curve * 0.55;
   // 휘는 방향: 구석을 노리면 골대 가운데 쪽으로(바깥 → 안쪽) · 가운데를 노리면 주발 인사이드 방향(오른발 = 키커 왼쪽으로 휨)
   const [wx, wz] = side ? [0, -side] : [ddz * curlSignFor(p), -ddx * curlSignFor(p)]; // 키커 왼쪽 = (dz, −dx)
-  const spinSide = curlToward(ddx, ddz, wx, wz) * sideMag;
+  const spinSide = curlToward(ddx, ddz, wx, wz) * sideMag * SHOT_ARC.finCurl;
   decideKickFoot(p, goalX, tz, spinSide < 0); // 안쪽으로 휘게 하려면 그 방향으로 감기는 발로 참 (약발이면 부정확)
   const spin = { side: spinSide, top: SHOT_ARC.finTop };
   const sol = solveShot(p, goalX, tz, ty, spd, 0.16 + power * 0.12, spin);
@@ -9451,7 +9452,7 @@ function lobbyKick(kind, power) {
     spd = lerp(0.98, 1.22, power) * (0.88 + shotPow * 0.15) * SHOT_ARC.finSpd;
     const [ddx, ddz] = norm2(goalX - p.x, tz - p.z);
     const sideMag = 0.2 + curve * 0.55;
-    spin = { side: curlToward(ddx, ddz, 0, -sgn) * sideMag, top: SHOT_ARC.finTop };
+    spin = { side: curlToward(ddx, ddz, 0, -sgn) * sideMag * SHOT_ARC.finCurl, top: SHOT_ARC.finTop };
     vy0 = 0.16 + power * 0.12; curl = Math.min(1, sideMag * curve * 1.4);
   } else {
     // 파워슛: 게이지 타이밍(초록 · 노랑 · 빨강)대로 — 경기와 같음
