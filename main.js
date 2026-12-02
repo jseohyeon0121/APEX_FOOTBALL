@@ -76,7 +76,7 @@ const SHOT_ARC = {
   spd: 1,                 // 일반 · 다이렉트 슛 속도 배율 (사용자 지정 1배 = 원래 속도)
   minSpd: 0.85,            // 게이지를 짧게 눌렀을 때 기본 속도 (원래 값) · 최대 1.55
   back: 0.4, backK: 0.1, // 역회전 = back + 게이지(최대 0.8) × backK  (예전: 탑스핀 0.3 + 게이지 × 0.55)
-  finSpd: 0.88, finTop: -0.3, // 감아차기 속도 배율(사용자 지정 0.88배) · 위아래 회전 (예전 탑스핀 0.15)
+  finSpd: 0.88, finTop: 0, // 감아차기 속도 배율(사용자 지정 0.88배) · 위아래 회전 없음 = 옆회전만 (예전 역회전 −0.3, 그 전 탑스핀 0.15 — 사용자 요청)
   pwrSpd: 1.18, pwrTop: -0.1,  // 파워슛 속도 배율(사용자 지정 1.18배) · 위아래 회전 (예전 탑스핀 0.35)
   pwrLow: 0.6, pwrRange: 0.7,  // 파워슛(초록) 골라인 높이 = pwrLow ~ pwrLow+pwrRange m (예전 0.9 ~ 1.7)
 };
@@ -2219,7 +2219,7 @@ const STAT_FX = {
   shotPow: 0.28,                         // 슛 파워: 슛 속도 × (0.82 + 슛파워×0.28)  (예전 0.88 + ×0.2)
   head: { err: 0.25, errK: 1.6, pow: 0.35 }, // 헤더: 헤딩 슛 오차 sd = err + (1 − 헤더)×errK m · 세기 × (0.8 + 헤더×pow)
   volley: 0.8,                           // 발리: 공이 떠 있을 때(0.45m 위) 찬 슛 오차 × (1 + (1 − 발리)×volley)
-  volleyFin: 0.55,                       // 다이렉트 · 발리 슛: 일반 D 정확도에서 (오차배율 − 1)×volleyFin 만큼 뺌
+  volleyFin: 0.3,                        // 다이렉트 · 발리 슛: 정확도에서 (오차배율 − 1)×volleyFin 만큼 뺌 (예전 0.55)
   control: { trap: 6, heavy: 0.35, cap: 0.12 }, // 볼 컨트롤: 받을 때 트래핑 시간 + (1.2 − 컨트롤)×trap 프레임 · 빠른 공(0.4 넘게)은 컨트롤이 낮으면 튀어 나감 (확률 (0.75 − 컨트롤)×heavy, 최대 cap)
   dribble: { far: 0.4 },                 // 드리블: 툭 치는 거리 × (1.25 − 드리블×far)  (높을수록 공이 발에 가까움)
   shortSpd: 0.12, crossSpd: 0.1,         // 짧은 패스 속도 × (0.92 + 짧은패스×0.12) · 크로스 체공 × (1.06 − 크로스×0.1)
@@ -4606,22 +4606,16 @@ function releaseAction(action, power) {
     const goalX = p.isBlue ? FIELD_W / 2 : -FIELD_W / 2;
     decideKickFoot(p, goalX, 0);
     const fatigue = staminaFatigue(p);
-    const edge = powerRange(0.12, 0.72, power) * 1.05;
     let goalZ = 0;
     const penalty = phase === 'setpiece' && setpiece?.type === 'penalty';
+    const side = shotAimSide(); // ↑ 위쪽 구석 · ↓ 아래쪽 구석 · 없으면 중앙 (화면 기준)
     if (penalty) {
       // 키커 뒤 카메라 기준: ← 왼쪽 구석, → 오른쪽 구석 (↑↓는 높이)
       const sd = keys.ArrowLeft ? -1 : keys.ArrowRight ? 1 : 0;
       goalZ = sd * GOAL_W * (0.2 + power * 0.2);
-    } else if (keys.ArrowUp) goalZ = -GOAL_W * edge;
-    else if (keys.ArrowDown) goalZ = GOAL_W * edge;
-    else if (keys.ArrowLeft) goalZ = -GOAL_W * edge * 0.55;
-    else if (keys.ArrowRight) goalZ = GOAL_W * edge * 0.55;
-    else goalZ = (Math.random() - 0.5) * GOAL_W * fatigue * 0.35;
-    if (!penalty) goalZ *= camSideNow(); // 후반엔 화면 위 = 경기장 반대쪽
+    } else goalZ = side * (GOAL_W / 2 - SHOT_AIM.cornerIn); // (골킥에서 쓰는 값)
 
-    const dE = directErr(p) * footErr(p) * composureErr(p) * volleyErr(p); // 다이렉트 · 약발 · 압박(침착성) · 떠 있는 공(발리)은 덜 정확
-    goalZ += (Math.random() - 0.5) * GOAL_W * (0.04 + fatigue * 0.42) * dE;
+    const dE = directErr(p) * footErr(p) * composureErr(p) * volleyErr(p) * (1 + fatigue * 1.5); // 다이렉트 · 약발 · 압박(침착성) · 떠 있는 공(발리) · 피로는 덜 정확
 
     const shotPow = statMul(p, 'shotPower');
     // 정확도 = 가까우면 골 결정력 · 멀면 중거리 슛 − 압박(침착성) · 다이렉트/떠 있는 공(발리)만큼
@@ -4649,8 +4643,7 @@ function releaseAction(action, power) {
     }
     let spd = powerRange(SHOT_ARC.minSpd, 1.55, Math.min(power, 0.85)) * SHOT_ARC.spd;
     spd *= (0.82 + shotPow * STAT_FX.shotPow) * (p.kickFoot?.powMul ?? 1); // 슛 파워
-    goalZ *= clamp(1.4 - finish * 0.4, 0.8, 1.4); // 결정력이 낮으면 구석보다 더 바깥으로 (예전 1.55 − ×0.55 → 격차 줄임)
-    goalZ += (Math.random() - 0.5) * GOAL_W * (0.08 + fatigue * 0.2) * clamp(1.4 - finish, 0.35, 1.2) * dE;
+    goalZ = aimShotZ(side, finish, dE); // 골 결정력: 노린 구석으로 정확히(예리한 슛) / 낮으면 가운데 쪽으로 몰림
     if (power > G.barMax) goalZ += Math.sign(goalZ || (Math.random() - 0.5)) * GOAL_W * (power - G.barMax) * 0.8; // 너무 세면 옆으로도 조금
     const top = -(SHOT_ARC.back + Math.min(power, 0.8) * SHOT_ARC.backK); // 약한 역회전 — 낮고 곧게 (궤적은 아래 계산에 포함)
     const spin = { side: 0, top };
@@ -4659,6 +4652,31 @@ function releaseAction(action, power) {
     if (setpiece?.type !== 'goalkick') stats.shots[0]++;
     pendingReceiver = null;
   }
+}
+
+// ===================== 슛 조준 설정값 (일반 · 다이렉트 · 달리며 · 감아차기 · 파워슛 공통) =====================
+// 방향: ↑ = 화면 위쪽 구석 · ↓ = 화면 아래쪽 구석 · 아무것도 안 누르거나 ← →만 = 골대 중앙 (← →는 조준에 안 씀 · 사용자 결정)
+// 높이 · 세기: D를 누른 시간 (TUNE.shot · 짧게 = 낮고 약하게)
+// 골 결정력(먼 슛은 중거리 슛): 높을수록 노린 구석으로 정확히 가는 '예리한 슛'이 자주 · 낮으면 가운데(키퍼) 쪽으로 몰림
+const SHOT_AIM = {
+  cornerIn: 0.45,                                  // 구석 = 기둥에서 안쪽으로 0.45m (가운데에서 3.21m)
+  sharp: { lo: 0.05, k: 1.8, min: 0.05, max: 0.95 }, // 예리한 슛 확률 = lo + (정확도 − 0.4)×k (÷ √오차배율: 다이렉트 · 약발 · 압박 · 피로)
+  sharpSd: [0.12, 0.35],                           // 예리한 슛 좌우 흩어짐 sd = 0.12 + (1 − 정확도)×0.35 m
+  pull: [0.35, 0.75], pullSd: 0.3,                 // 예리하지 않은 슛: 구석에서 가운데 쪽으로 35~75% 몰림 · 흩어짐 sd 0.3m
+  centerSd: [0.2, 0.6],                            // 가운데를 노린 슛 흩어짐 sd = 0.2 + (1 − 정확도)×0.6 m
+};
+/** 방향키 → 노린 쪽 (경기장 z 부호: −1 · 0 · +1) — 화면 기준이라 후반에도 ↑ = 화면 위쪽 */
+function shotAimSide() {
+  const s = keys.ArrowUp && !keys.ArrowDown ? -1 : keys.ArrowDown && !keys.ArrowUp ? 1 : 0;
+  return s * camSideNow();
+}
+/** 노린 쪽 · 정확도(골 결정력 등) · 오차 배율 → 골라인에서 실제 좌우 위치 */
+function aimShotZ(side, acc, dE = 1) {
+  const A = SHOT_AIM, zc = GOAL_W / 2 - A.cornerIn;
+  if (!side) return gauss() * (A.centerSd[0] + Math.max(0, 1 - acc) * A.centerSd[1]) * dE;
+  const pSharp = clamp(A.sharp.lo + (acc - 0.4) * A.sharp.k, A.sharp.min, A.sharp.max) / Math.sqrt(Math.max(1, dE));
+  if (Math.random() < pSharp) return side * zc + gauss() * (A.sharpSd[0] + Math.max(0, 1 - acc) * A.sharpSd[1]) * dE;
+  return side * zc * (1 - lerp(A.pull[0], A.pull[1], Math.random())) + gauss() * A.pullSd * dE;
 }
 
 // ===== 감아차기 · 파워 슛 =====
@@ -4690,21 +4708,25 @@ function spinVectorArgs(dx, dz, spin) { return spin; }
 function finesseShot(p, power) {
   const goalX = p.isBlue ? FIELD_W / 2 : -FIELD_W / 2;
   const curve = statMul(p, 'curve'), finish = shotAcc(p, Math.hypot(goalX - p.x, p.z)), fatigue = staminaFatigue(p);
-  let sgn = keys.ArrowUp ? -camSideNow() : keys.ArrowDown ? camSideNow() : -(Math.sign(p.z) || (Math.random() < 0.5 ? -1 : 1)); // 기본: 먼 쪽 포스트
-  const tz = sgn * (GOAL_W / 2 - 0.55);
+  // 방향은 모든 슛과 같은 규칙 (↑ 위쪽 구석 · ↓ 아래쪽 구석 · 없으면 중앙) · 바깥을 보고 차서 안쪽으로 휘어 들어감
+  const side = shotAimSide();
+  const dE = directErr(p) * footErr(p) * composureErr(p) * volleyErr(p) * (1 + fatigue * 1.5);
+  const acc = finish * 0.6 + curve * 0.4 - (composureErr(p) - 1) * STAT_FX.composure.fin; // 감아차기 정확도 = 결정력 60% + 커브 40%
+  const tz = aimShotZ(side, acc, dE);
   const ty = clamp(0.5 + power * 1.55, 0.4, 2.15);
   const spd = lerp(0.98, 1.22, power) * (0.86 + statMul(p, 'shotPower') * 0.21) * SHOT_ARC.finSpd;
   // 안쪽(골대 가운데)으로 휘게: 커브 능력만큼 회전
   const [ddx, ddz] = norm2(goalX - p.x, tz - p.z);
   const sideMag = 0.2 + curve * 0.55;
-  const side = curlToward(ddx, ddz, 0, -sgn) * sideMag;
-  decideKickFoot(p, goalX, tz, side < 0); // 안쪽으로 휘게 하려면 그 방향으로 감기는 발로 참 (약발이면 부정확)
-  const spin = { side, top: SHOT_ARC.finTop };
+  // 휘는 방향: 구석을 노리면 골대 가운데 쪽으로(바깥 → 안쪽) · 가운데를 노리면 주발 인사이드 방향(오른발 = 키커 왼쪽으로 휨)
+  const [wx, wz] = side ? [0, -side] : [ddz * curlSignFor(p), -ddx * curlSignFor(p)]; // 키커 왼쪽 = (dz, −dx)
+  const spinSide = curlToward(ddx, ddz, wx, wz) * sideMag;
+  decideKickFoot(p, goalX, tz, spinSide < 0); // 안쪽으로 휘게 하려면 그 방향으로 감기는 발로 참 (약발이면 부정확)
+  const spin = { side: spinSide, top: SHOT_ARC.finTop };
   const sol = solveShot(p, goalX, tz, ty, spd, 0.16 + power * 0.12, spin);
-  // 실수: 결정력·커브·체력 + 너무 세게 누르면 뜸
-  const err = (0.15 + Math.max(0, 1 - finish) * 2.2 + Math.max(0, 1 - curve) * 1.6 + fatigue * 1.0) * directErr(p) * footErr(p) * composureErr(p) * volleyErr(p);
-  let aimZ = sol.aimZ + gauss() * err;
-  let vy = sol.vy + gauss() * err * 0.012 + (power > 0.88 ? (power - 0.88) * 0.9 : 0);
+  // 좌우는 aimShotZ에서 정함 · 높이만 조금 흔들림 + 너무 세게 누르면 뜸
+  const aimZ = sol.aimZ;
+  const vy = sol.vy + gauss() * (0.003 + Math.max(0, 1 - acc) * 0.01) * dE + (power > 0.88 ? (power - 0.88) * 0.9 : 0);
   kickFrom(p, spd, goalX, aimZ, { vy, isShot: true, spin, curl: Math.min(1, sideMag * curve * 1.4) });
   stats.shots[0]++;
   pendingReceiver = null;
@@ -4767,13 +4789,15 @@ function firePowerShot(queued) {
   const zone = pshotZone(ps.t);
   const goalX = p.isBlue ? FIELD_W / 2 : -FIELD_W / 2;
   const shotPow = statMul(p, 'shotPower'), finish = shotAcc(p, Math.hypot(goalX - p.x, p.z));
-  let tz = (keys.ArrowUp ? -GOAL_W * 0.33 : keys.ArrowDown ? GOAL_W * 0.33 : keys.ArrowLeft ? -GOAL_W * 0.18 : keys.ArrowRight ? GOAL_W * 0.18 : (Math.random() - 0.5) * GOAL_W * 0.4) * camSideNow();
+  // 방향은 모든 슛과 같은 규칙 (↑ 위쪽 구석 · ↓ 아래쪽 구석 · 없으면 중앙) · 초록 = 골 결정력대로(aimShotZ)
+  const aim = shotAimSide();
+  const dE = directErr(p) * footErr(p) * composureErr(p) * volleyErr(p) * (1 + staminaFatigue(p) * 1.5);
+  let tz = aim * (GOAL_W / 2 - SHOT_AIM.cornerIn);
   let ty = SHOT_ARC.pwrLow + Math.random() * SHOT_ARC.pwrRange; // 파워슛은 낮고 강하게
-  const side = Math.random() < 0.5 ? -1 : 1;
+  const side = aim || (Math.random() < 0.5 ? -1 : 1);
   decideKickFoot(p, goalX, tz);
-  const dE = directErr(p) * footErr(p) * composureErr(p) * volleyErr(p);
   if (zone === 'green') {
-    tz += gauss() * (0.12 + (1 - finish) * 0.6) * dE;
+    tz = aimShotZ(aim, finish - (composureErr(p) - 1) * STAT_FX.composure.fin, dE);
     ty += gauss() * 0.15 * dE;
   } else if (zone === 'yellow') {
     // 조금 벗어남: 포스트 근처 · 크로스바 근처
@@ -11256,12 +11280,7 @@ function renderStatEditor() {
   ensureInv();
   const L = userSetup.lineup;
   const i = squadUi.selR;
-  const s0 = statsOf(i), cur = enhLv(s0.t);
-  // 강화 미리보기: 고른 선수가 바뀌면 지금 단계로 돌아옴 · 훈련 · 특훈 보너스는 그대로 포함
-  if (squadUi.prev?.r !== i) squadUi.prev = { r: i, lv: cur };
-  const pv = squadUi.prev.lv, pl0 = placeOf(i);
-  const s = pv === cur ? s0 : rStats(i, pl0.kind === 'xi' ? getFormationSlots(userSetup.formation)[pl0.idx] : null, pv);
-  const g0 = foGroups(s0.fo, s0.isGk);
+  const s = statsOf(i); // (라인업 화면의 강화 미리보기는 사용자 요청으로 뺌 — 도감 상세에만 있음)
   const row = (r, place, label) => {
     const x = statsOf(r);
     return `<button type="button" class="sq-row ${squadUi.swapFrom != null && squadUi.swapFrom !== r && !gkSwapOk(placeKey(squadUi.swapFrom), squadUi.swapFrom, place, r) ? 'no' : ''} ${r === i ? 'on' : ''} ${squadUi.swapFrom === r ? 'swap-from' : ''}" data-r="${r}" data-place="${place}"><span class="pos">${label}</span><span class="nm">${faceImg('sm', cardTpl(r))}${badgeHtml(cardTypeOf(r))}${pname(r)}</span><span class="nat">${x.nat}</span><b>${x.ovr}</b></button>`;
@@ -11270,11 +11289,10 @@ function renderStatEditor() {
   const grp = (title, kind, arr, labelFn) => `<div class="sq-grp"><span>${title}</span><small>${arr.length}명</small></div>${arr.map((r, k) => row(r, `${kind}:${k}`, labelFn(r, k))).join('')}`;
   el.innerHTML = `
     <div class="sq-head">
-      <div><div class="sq-hn">${badgeHtml(cardTypeOf(i))} ${pname(i)}</div><div class="sq-ho"><span>${labelOf(i)}</span> <b>${s.ovr}</b>${upTxt(s.ovr - s0.ovr)} <small class="sq-pl">${PLACE_NAME[placeOf(i).kind]} · 주 포지션 ${s.nat}</small></div><div class="sq-hm">${escapeHtml(teamName(true))} · ${footText(s.slot)}</div></div>
+      <div><div class="sq-hn">${badgeHtml(cardTypeOf(i))} ${pname(i)}</div><div class="sq-ho"><span>${labelOf(i)}</span> <b>${s.ovr}</b> <small class="sq-pl">${PLACE_NAME[placeOf(i).kind]} · 주 포지션 ${s.nat}</small></div><div class="sq-hm">${escapeHtml(teamName(true))} · ${footText(s.slot)}</div></div>
       <div class="sq-hface">${faceImg('', cardTpl(i))}</div>
     </div>
-    <div class="sq-groups">${foGroups(s.fo, s.isGk).map(([n, v], k) => `<div><small>${n}</small><b style="color:${statColor(v)}">${v}</b>${upTxt(v - g0[k][1])}</div>`).join('')}</div>
-    ${enhPicker(cur, pv, 'sq-enh')}
+    <div class="sq-groups">${foGroups(s.fo, s.isGk).map(([n, v]) => `<div><small>${n}</small><b style="color:${statColor(v)}">${v}</b></div>`).join('')}</div>
     <div class="sq-acts">
       <button type="button" class="btn" id="sq-info">상세 정보</button>
       <button type="button" class="btn" id="sq-pm">선수 관리</button>
@@ -11293,7 +11311,6 @@ function renderStatEditor() {
     b.addEventListener('dblclick', () => { if (squadUi.swapFrom == null) openPlayerInfo(Number(b.dataset.r)); });
   });
   bindDrag(el);
-  el.querySelectorAll('#sq-enh [data-enh]').forEach(b => b.addEventListener('click', () => { squadUi.prev = { r: i, lv: Number(b.dataset.enh) }; renderStatEditor(); }));
   $('sq-info')?.addEventListener('click', () => openPlayerInfo(i));
   $('sq-pm')?.addEventListener('click', () => openPlayerMenu(i));
   $('sq-swap')?.addEventListener('click', () => { squadUi.swapFrom = squadUi.swapFrom != null ? null : i; renderPlayerList(); renderStatEditor(); });
