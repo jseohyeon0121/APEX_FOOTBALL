@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { SD_FACES, buildFaceGeometry } from './faces.js'; // SD 선수 3D 얼굴 모델 (눈 · 눈썹 · 코 · 입 · 얼굴형 — 선수별 수치도 이 파일)
 // 글꼴(Pretendard)을 먼저 불러온 뒤 경기장 광고판 · 이름표 · 등번호 같은 캔버스 글자를 그림 (최대 1.5초만 기다림)
 try { await Promise.race([Promise.all(['400', '700', '800', '900'].map(w => document.fonts.load(`${w} 20px Pretendard`, '가나다ABC123'))), new Promise(r => setTimeout(r, 1500))]); } catch (e) { /* 글꼴을 못 불러와도 기본 글꼴로 계속 */ }
 
@@ -76,7 +77,7 @@ const SHOT_ARC = {
   spd: 1,                 // 일반 · 다이렉트 슛 속도 배율 (사용자 지정 1배 = 원래 속도)
   minSpd: 0.85,            // 게이지를 짧게 눌렀을 때 기본 속도 (원래 값) · 최대 1.55
   back: 0.4, backK: 0.1, // 역회전 = back + 게이지(최대 0.8) × backK  (예전: 탑스핀 0.3 + 게이지 × 0.55)
-  finCurl: 2.5,           // 감아차기 옆회전 배율 (사용자 요청: 더 바깥에서 크게 휘게 — 예전 1)
+  finCurl: 3.2,           // 감아차기 옆회전 배율 (사용자 지정 3.2배 — 더 바깥에서 크게 휘게, 예전 1 → 2.5)
   finSpd: 0.88, finTop: 0, // 감아차기 속도 배율(사용자 지정 0.88배) · 위아래 회전 없음 = 옆회전만 (예전 역회전 −0.3, 그 전 탑스핀 0.15 — 사용자 요청)
   pwrSpd: 1.18, pwrTop: -0.1,  // 파워슛 속도 배율(사용자 지정 1.18배) · 위아래 회전 (예전 탑스핀 0.35)
   pwrLow: 0.6, pwrRange: 0.7,  // 파워슛(초록) 골라인 높이 = pwrLow ~ pwrLow+pwrRange m (예전 0.9 ~ 1.7)
@@ -1035,8 +1036,8 @@ const HAIR = [0x1f1300, 0x3b2a1a, 0x5a3825, 0x0f0f0f, 0xb7862b];
 // ----- 사람형 선수 모델 (코드로 만든 관절 모델 · 겉모습만 — 판정과는 무관) -----
 // 하나의 몸 모양(공유)을 뼈대 14개로 움직이는 스키닝 메시. 선수마다 뼈대만 따로 가져서 22명이 동시에 나와도 가벼움.
 const BODY = {
-  heightRef: 181, heightMin: 0.9, heightMax: 1.1,  // 키 181cm = 기본 크기 · 보이는 크기는 0.9~1.1배까지만
-  bmiRef: 23, girthPerBmi: 0.03, girthMin: 0.84, girthMax: 1.2, // 체질량(BMI) 1당 몸 두께 3% · 0.84~1.2배 (마른 · 보통 · 다부진 체형이 보이게 — 예전 2.5% · 0.9~1.12)
+  heightRef: 181, heightMin: 0.95, heightMax: 1.05, // 키 181cm = 기본 크기 · 보이는 크기는 0.95~1.05배까지만 (체형 차이 줄임 · 사용자 요청, 예전 0.9~1.1)
+  bmiRef: 23, girthPerBmi: 0.015, girthMin: 0.93, girthMax: 1.08, // 체질량(BMI) 1당 몸 두께 1.5% · 0.93~1.08배 (체형 차이 줄임 · 사용자 요청, 예전 3% · 0.84~1.2)
 };
 // 뼈대: [이름, 부모 번호, 기본 자세에서의 위치(m)] — 캐릭터는 +z를 바라봄
 const BONE_DEF = [
@@ -1049,8 +1050,8 @@ const BI = Object.fromEntries(BONE_DEF.map((d, i) => [d[0], i]));
 const MI = { shirt: 0, shorts: 1, socks: 2, skin: 3, hair: 4, boot: 5, glove: 6, trim: 7 }; // 재질 순서
 const bodyGeoCache = {};
 /** 몸 모양 만들기 (기본 자세 · 월드 좌표). isGk면 손 대신 골키퍼 장갑 */
-function buildBodyGeometry(isGk) {
-  const key = isGk ? 'gk' : 'field';
+function buildBodyGeometry(isGk, noHead = false) {
+  const key = (isGk ? 'gk' : 'field') + (noHead ? '-nh' : ''); // noHead: SD 선수 — 두개골 · 턱 · 코는 faces.js 머리 모델이 대신함
   if (bodyGeoCache[key]) return bodyGeoCache[key];
   const pieces = [];
   const lerpW = (y, y0, y1, a, b) => { const t = clamp((y - y0) / (y1 - y0), 0, 1); return [[a, 1 - t], [b, t]]; };
@@ -1091,9 +1092,11 @@ function buildBodyGeometry(isGk) {
   }
   // 목 · 머리 (두개골 · 턱 · 코 · 귀) · 머리카락
   add(lathe([[0.052, 1.47], [0.056, 1.56], [0.052, 1.64]], 10, 0, 0.004), MI.skin, (x, y) => lerpW(y, 1.5, 1.62, BI.neck, BI.head));
-  add(sphere(0.103, 0, 1.745, 0.0, 0.92, 1.12, 1.0, 14, 10), MI.skin, BI.head);
-  add(sphere(0.082, 0, 1.68, 0.028, 0.86, 0.8, 0.95, 12, 9), MI.skin, BI.head);
-  add((() => { const g = new THREE.ConeGeometry(0.019, 0.045, 6); g.rotateX(Math.PI / 2 + 0.35); g.translate(0, 1.725, 0.108); return g; })(), MI.skin, BI.head);
+  if (!noHead) {
+    add(sphere(0.103, 0, 1.745, 0.0, 0.92, 1.12, 1.0, 14, 10), MI.skin, BI.head);
+    add(sphere(0.082, 0, 1.68, 0.028, 0.86, 0.8, 0.95, 12, 9), MI.skin, BI.head);
+    add((() => { const g = new THREE.ConeGeometry(0.019, 0.045, 6); g.rotateX(Math.PI / 2 + 0.35); g.translate(0, 1.725, 0.108); return g; })(), MI.skin, BI.head);
+  }
   for (const sd of [-1, 1]) add(sphere(0.022, sd * 0.094, 1.74, -0.005, 0.5, 1, 0.8, 6, 5), MI.skin, BI.head);
   add((() => { const g = new THREE.SphereGeometry(0.109, 14, 7, 0, Math.PI * 2, 0, Math.PI * 0.5); g.scale(0.96, 1.1, 1.05); g.rotateX(-0.42); g.translate(0, 1.765, -0.012); return g; })(), MI.hair, BI.head);
 
@@ -1142,7 +1145,7 @@ function buildHuman(mats, isGk, body) {
     bones[i].position.set(at[0] - pp[0], at[1] - pp[1], at[2] - pp[2]);
     if (par >= 0) bones[par].add(bones[i]);
   });
-  const mesh = new THREE.SkinnedMesh(buildBodyGeometry(isGk), mats);
+  const mesh = new THREE.SkinnedMesh(buildBodyGeometry(isGk, !!body?.look), mats);
   mesh.add(bones[0]);
   mesh.updateMatrixWorld(true);
   mesh.bind(new THREE.Skeleton(bones));
@@ -1224,22 +1227,19 @@ function makeNumberTexture(num, color) {
 }
 
 // ===================== SD 선수 3D 겉모습 설정값 (겉모습만 · 판정과 무관) =====================
+// 얼굴(눈 · 눈썹 · 코 · 입 · 얼굴형)과 선수별 피부색 · 머리 · 안경 수치는 faces.js (사진 텍스처는 안 씀)
 const LOOK3D = {
-  faceR: 0.107, faceZ: 0.026, phi: 1.5, th0: 0.7, th1: 2.25, // 얼굴 사진을 입히는 머리 앞면 (구의 일부: 반지름 · 앞으로 내민 거리 · 좌우 각도 · 위아래 각도 범위)
-  skinLift: 1.2, skinMix: 0.35,                 // 사진에서 뽑은 피부색 밝기 배율 · 기본 피부색과 섞는 비율 (그늘 때문에 어두워지지 않게)
-  tex: [128, 160], fade: [38, 84],              // 얼굴 그림 크기 · 가장자리를 피부색으로 흐리는 범위(가운데에서 px)
-  skin: 0xe0aa8a,                               // 얼굴 사진이 없는 SD 선수 피부색
+  skin: 0xe0aa8a,                               // faces.js에 피부색이 없을 때
   hood: 0x161616,                               // 후드 색
-  faceGlow: 0.35,                               // 얼굴 사진 자체 밝기 (조명 + 이만큼)
 };
-const lookTex = new Map();      // 사진 주소 → { tex, mat, skins[] } (같은 사진은 한 번만 불러옴)
 const lookGeo = {};             // 머리 · 안경 모양 (모든 선수가 같이 씀)
+const faceGeo = new Map();      // 선수 이름 → 얼굴 모양 (같은 선수는 한 번만 만듦)
+let faceMat = null;             // 눈 · 눈썹 · 입 재질 (정점 색 · 모든 SD 선수가 같이 씀)
 function lookGeom(name) {
   if (lookGeo[name]) return lookGeo[name];
-  const L = LOOK3D, sph = (r, ps, pl, ts, tl, sx = 0.92, sy = 1.12, sz = 1.0) => { const g = new THREE.SphereGeometry(r, 14, 8, ps, pl, ts, tl); g.scale(sx, sy, sz); g.translate(0, 0.125, 0); return g; };
+  const sph = (r, ps, pl, ts, tl, sx = 0.92, sy = 1.12, sz = 1.0) => { const g = new THREE.SphereGeometry(r, 14, 8, ps, pl, ts, tl); g.scale(sx, sy, sz); g.translate(0, 0.125, 0); return g; };
   const H2 = Math.PI / 2;
   const G = {
-    face: () => { const g = new THREE.SphereGeometry(L.faceR, 16, 12, H2 - L.phi / 2, L.phi, L.th0, L.th1 - L.th0); g.scale(0.92, 1.12, 1.0); g.translate(0, 0.125, L.faceZ); return g; },
     bangs: () => sph(0.113, H2 - 0.95, 1.9, 0.36, 0.62, 0.95, 1.1, 1.06),
     medium: () => sph(0.116, H2 + 0.8, Math.PI * 2 - 1.6, 0.25, 1.55, 0.97, 1.1, 1.04),
     hood: () => sph(0.138, H2 + 0.92, Math.PI * 2 - 1.84, 0.0, 2.05, 1.0, 1.12, 1.08),
@@ -1250,40 +1250,13 @@ function lookGeom(name) {
   };
   return (lookGeo[name] = G[name]());
 }
-/** 얼굴 사진 → 텍스처 (얼굴 부분만 잘라 가장자리를 흐림) · 불러오면 그 선수 피부색도 사진에 맞춤 */
-function lookFace(look) {
-  let E = lookTex.get(look.photo);
-  if (E) return E;
-  const L = LOOK3D, [W, Hh] = L.tex;
-  const c = document.createElement('canvas'); c.width = W; c.height = Hh;
-  const tex = srgb(new THREE.CanvasTexture(c));
-  E = { tex, mat: new THREE.MeshStandardMaterial({ map: tex, emissiveMap: tex, emissive: new THREE.Color(LOOK3D.faceGlow, LOOK3D.faceGlow, LOOK3D.faceGlow), transparent: true, roughness: 0.8, alphaTest: 0.03 }), skins: [], color: null }; // 얼굴 사진이 조명에 너무 어둡지 않게 조금 스스로 밝힘
-  E.mat.visible = false; // 사진을 불러오기 전엔 안 보임
-  lookTex.set(look.photo, E);
-  const img = new Image();
-  img.onload = () => {
-    const g = c.getContext('2d');
-    const [x0, y0, x1, y1] = look.face;
-    g.drawImage(img, x0, y0, x1 - x0, y1 - y0, 0, 0, W, Hh);
-    // 피부색: 볼 · 코 근처 평균 (눈 · 입 · 배경 제외)
-    const d = g.getImageData(Math.round(W * 0.18), Math.round(Hh * 0.4), Math.round(W * 0.64), Math.round(Hh * 0.16)).data; // 볼 윗부분
-    let r = 0, gg = 0, b = 0, n = 0;
-    for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 200) { r += d[i]; gg += d[i + 1]; b += d[i + 2]; n++; }
-    if (n) { const k = L.skinLift / 255; E.color = new THREE.Color().setRGB(Math.min(1, r / n * k), Math.min(1, gg / n * k), Math.min(1, b / n * k), THREE.SRGBColorSpace).lerp(new THREE.Color(L.skin), L.skinMix); for (const m of E.skins) m.color.copy(E.color); }
-    g.globalCompositeOperation = 'destination-in';
-    const gr = g.createRadialGradient(W / 2, Hh * 0.52, L.fade[0], W / 2, Hh * 0.52, L.fade[1]);
-    gr.addColorStop(0, 'rgba(0,0,0,1)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
-    g.fillStyle = gr; g.fillRect(0, 0, W, Hh);
-    g.globalCompositeOperation = 'source-over';
-    tex.needsUpdate = true; E.mat.visible = true;
-  };
-  img.src = look.photo;
-  return E;
-}
-/** SD 선수 겉모습 붙이기: 얼굴 사진 · 머리 모양 · 안경 (머리 뼈에 붙어서 같이 움직임) */
-function applyLook(H, look, hairMat) {
+/** SD 선수 겉모습 붙이기: 얼굴 모델 · 머리 모양 · 안경 (머리 뼈에 붙어서 같이 움직임) */
+function applyLook(H, look, hairMat, skinMat) {
   const head = H.bones.head, add = (geo, mat, x = 0, y = 0, z = 0) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = false; head.add(m); return m; };
-  if (look.photo) add(lookGeom('face'), lookFace(look).mat);
+  if (!faceGeo.has(look.name)) faceGeo.set(look.name, buildFaceGeometry(look));
+  faceMat ??= new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.68 });
+  const F = faceGeo.get(look.name);
+  add(F.skin, skinMat); add(F.parts, faceMat); // 얼굴형 · 코는 몸과 같은 피부 재질 · 눈 · 눈썹 · 입은 정점 색
   if (look.style === 'bangs') add(lookGeom('bangs'), hairMat);
   if (look.style === 'medium') { add(lookGeom('medium'), hairMat); add(lookGeom('bangs'), hairMat); }
   if (look.style === 'hood') { const hm = solidMat(LOOK3D.hood, 0.95); add(lookGeom('hood'), hm); add(lookGeom('hoodRim'), hm); }
@@ -1297,15 +1270,14 @@ function applyLook(H, look, hairMat) {
 function createPlayerMesh(shirtHex, num, posLabel, isGk = false, body = null) {
   const kit = kitFor(shirtHex);
   const look = body?.look || null;
-  // SD 선수: 사진에서 얻은 피부색(불러오면 바뀜) · 사진 보고 정한 머리색
+  // SD 선수: faces.js에서 정한 피부색 · 머리색
   let skin = solidMat(SKIN[(num * 7) % SKIN.length], 0.7);
   if (look) {
-    skin = new THREE.MeshStandardMaterial({ color: LOOK3D.skin, roughness: 0.7 });
-    if (look.photo) { const E = lookFace(look); E.skins.push(skin); if (E.color) skin.color.copy(E.color); }
+    skin = new THREE.MeshStandardMaterial({ color: look.skin ?? LOOK3D.skin, roughness: 0.7 }); // faces.js 피부색 (얼굴 모델과 같은 색)
   }
   const hair = look ? solidMat(look.hair, look.style === 'buzz' ? 1 : 0.9) : solidMat(HAIR[(num * 3) % HAIR.length], 0.9);
   const H = buildHuman([kit.shirt, kit.shorts, kit.socks, skin, hair, bootMat, gloveMat, kit.shorts], isGk, body);
-  if (look) applyLook(H, look, hair);
+  if (look) applyLook(H, look, hair, skin);
   H.group.userData.lookSkin = look ? skin : null;
   const { group, rig, legL, legR, armL, armR } = H;
   // 등번호: 가슴 뼈에 붙어서 몸과 같이 움직임
@@ -1349,7 +1321,7 @@ function disposePlayerMesh(mesh) {
   u.ring?.geometry?.dispose();
   u.ring?.material?.dispose();
   u.skin?.skeleton?.dispose(); // 뼈대 데이터(공유 몸 모양은 지우지 않음)
-  if (u.lookSkin) { for (const E of lookTex.values()) { const k = E.skins.indexOf(u.lookSkin); if (k >= 0) E.skins.splice(k, 1); } u.lookSkin.dispose(); } // SD 선수 피부 재질
+  u.lookSkin?.dispose(); // SD 선수 피부 재질
 }
 
 function updatePlayerGauge(p, gauge, show) {
@@ -11424,28 +11396,12 @@ const PHOTO_DIR = './photos/';
 /** 선수 사진 주소: "photo" 칸이 경로(img/faces/SD/…)면 그대로, 파일 이름만 있으면 photos 폴더 · 없으면 null */
 const photoUrlOf = T => (T?.photo ? new URL(T.photo.includes('/') ? T.photo : PHOTO_DIR + T.photo, import.meta.url).href : null);
 const playerPhotoUrl = tid => photoUrlOf(tplOf(tid));
-// ===================== SD 선수 겉모습 (사진을 보고 정함 · 판정과 무관) =====================
-// face: 정면 사진의 얼굴 부분 [x0, y0, x1, y1] (400×500 사진 기준) → 3D 머리 앞면에 입힘 · 옆모습 사진은 null(머리 · 안경만 맞춤)
-// hair: 머리색 · style: short 짧은 머리 · buzz 아주 짧게 깎은 머리 · bangs 앞머리 내림 · medium 조금 긴 머리 · hood 후드 모자 · glasses: 안경
-const SD_LOOK = {
-  고재훈: { face: [100, 98, 282, 306], hair: 0x141414, style: 'hood' },
-  곽무성: { face: [112, 108, 330, 342], hair: 0x151210, style: 'medium' },
-  김건우: { face: [96, 80, 300, 342], hair: 0x231d1a, style: 'buzz' },
-  김우빈: { face: [72, 120, 330, 342], hair: 0x121212, style: 'bangs' },
-  김은우: { face: [82, 118, 302, 352], hair: 0x3a2619, style: 'bangs' },
-  윤희건: { face: [100, 82, 300, 332], hair: 0x151515, style: 'short' },
-  주영광: { face: [92, 100, 300, 342], hair: 0x161616, style: 'short', glasses: 0xc9b98a },
-  김광현: { face: null, hair: 0x121212, style: 'bangs', glasses: 0xb8b8b8 },  // 옆으로 돌린 사진
-  문찬주: { face: null, hair: 0x141414, style: 'short' },                    // 옆 · 아래를 보는 사진
-  이준영: { face: null, hair: 0x131313, style: 'bangs', glasses: 0xa8a8a8 },  // 옆으로 돌린 사진
-  정유찬: { face: null, hair: 0x121212, style: 'medium', glasses: 0x3a3a3a }, // 옆모습 사진
-};
-/** 3D 모델용 겉모습 (SD 선수만 · 사진 없으면 null) */
+// ===================== SD 선수 겉모습 (faces.js의 SD_FACES · 판정과 무관) =====================
+/** 3D 모델용 겉모습 (SD 선수만 · faces.js에 없으면 null) */
 function lookOf(T) {
   if (!T || T.type !== 'SD') return null;
-  const L = SD_LOOK[T.name];
-  if (!L) return null;
-  return { ...L, photo: L.face ? photoUrlOf(T) : null };
+  const L = SD_FACES[T.name];
+  return L ? { ...L, name: T.name } : null;
 }
 /** 카드 얼굴: 사진이 있으면 사진, 없으면 회색 얼굴 그림 */
 const cardFace = T => { const u = photoUrlOf(T); return u ? `<img class="fc-face ph" src="${u}" alt="" loading="lazy">` : `<img class="fc-face" src="${FACE_CARD}" alt="">`; };
