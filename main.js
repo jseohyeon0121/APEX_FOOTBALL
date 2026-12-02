@@ -1035,7 +1035,7 @@ const HAIR = [0x1f1300, 0x3b2a1a, 0x5a3825, 0x0f0f0f, 0xb7862b];
 // 하나의 몸 모양(공유)을 뼈대 14개로 움직이는 스키닝 메시. 선수마다 뼈대만 따로 가져서 22명이 동시에 나와도 가벼움.
 const BODY = {
   heightRef: 181, heightMin: 0.9, heightMax: 1.1,  // 키 181cm = 기본 크기 · 보이는 크기는 0.9~1.1배까지만
-  bmiRef: 23, girthPerBmi: 0.025, girthMin: 0.9, girthMax: 1.12, // 체질량(BMI) 1당 몸 두께 2.5% · 0.9~1.12배
+  bmiRef: 23, girthPerBmi: 0.03, girthMin: 0.84, girthMax: 1.2, // 체질량(BMI) 1당 몸 두께 3% · 0.84~1.2배 (마른 · 보통 · 다부진 체형이 보이게 — 예전 2.5% · 0.9~1.12)
 };
 // 뼈대: [이름, 부모 번호, 기본 자세에서의 위치(m)] — 캐릭터는 +z를 바라봄
 const BONE_DEF = [
@@ -1222,11 +1222,90 @@ function makeNumberTexture(num, color) {
   return srgb(new THREE.CanvasTexture(c));
 }
 
+// ===================== SD 선수 3D 겉모습 설정값 (겉모습만 · 판정과 무관) =====================
+const LOOK3D = {
+  faceR: 0.107, faceZ: 0.026, phi: 1.5, th0: 0.7, th1: 2.25, // 얼굴 사진을 입히는 머리 앞면 (구의 일부: 반지름 · 앞으로 내민 거리 · 좌우 각도 · 위아래 각도 범위)
+  skinLift: 1.2, skinMix: 0.35,                 // 사진에서 뽑은 피부색 밝기 배율 · 기본 피부색과 섞는 비율 (그늘 때문에 어두워지지 않게)
+  tex: [128, 160], fade: [38, 84],              // 얼굴 그림 크기 · 가장자리를 피부색으로 흐리는 범위(가운데에서 px)
+  skin: 0xe0aa8a,                               // 얼굴 사진이 없는 SD 선수 피부색
+  hood: 0x161616,                               // 후드 색
+  faceGlow: 0.35,                               // 얼굴 사진 자체 밝기 (조명 + 이만큼)
+};
+const lookTex = new Map();      // 사진 주소 → { tex, mat, skins[] } (같은 사진은 한 번만 불러옴)
+const lookGeo = {};             // 머리 · 안경 모양 (모든 선수가 같이 씀)
+function lookGeom(name) {
+  if (lookGeo[name]) return lookGeo[name];
+  const L = LOOK3D, sph = (r, ps, pl, ts, tl, sx = 0.92, sy = 1.12, sz = 1.0) => { const g = new THREE.SphereGeometry(r, 14, 8, ps, pl, ts, tl); g.scale(sx, sy, sz); g.translate(0, 0.125, 0); return g; };
+  const H2 = Math.PI / 2;
+  const G = {
+    face: () => { const g = new THREE.SphereGeometry(L.faceR, 16, 12, H2 - L.phi / 2, L.phi, L.th0, L.th1 - L.th0); g.scale(0.92, 1.12, 1.0); g.translate(0, 0.125, L.faceZ); return g; },
+    bangs: () => sph(0.113, H2 - 0.95, 1.9, 0.36, 0.62, 0.95, 1.1, 1.06),
+    medium: () => sph(0.116, H2 + 0.8, Math.PI * 2 - 1.6, 0.25, 1.55, 0.97, 1.1, 1.04),
+    hood: () => sph(0.138, H2 + 0.92, Math.PI * 2 - 1.84, 0.0, 2.05, 1.0, 1.12, 1.08),
+    hoodRim: () => { const g = new THREE.TorusGeometry(0.1, 0.018, 6, 18); g.scale(0.95, 1.2, 1); g.translate(0, 0.13, 0.085); return g; },
+    lens: () => { const g = new THREE.TorusGeometry(0.026, 0.0035, 5, 16); return g; },
+    bar: () => new THREE.BoxGeometry(0.022, 0.004, 0.004),
+    temple: () => new THREE.BoxGeometry(0.004, 0.004, 0.1),
+  };
+  return (lookGeo[name] = G[name]());
+}
+/** 얼굴 사진 → 텍스처 (얼굴 부분만 잘라 가장자리를 흐림) · 불러오면 그 선수 피부색도 사진에 맞춤 */
+function lookFace(look) {
+  let E = lookTex.get(look.photo);
+  if (E) return E;
+  const L = LOOK3D, [W, Hh] = L.tex;
+  const c = document.createElement('canvas'); c.width = W; c.height = Hh;
+  const tex = srgb(new THREE.CanvasTexture(c));
+  E = { tex, mat: new THREE.MeshStandardMaterial({ map: tex, emissiveMap: tex, emissive: new THREE.Color(LOOK3D.faceGlow, LOOK3D.faceGlow, LOOK3D.faceGlow), transparent: true, roughness: 0.8, alphaTest: 0.03 }), skins: [], color: null }; // 얼굴 사진이 조명에 너무 어둡지 않게 조금 스스로 밝힘
+  E.mat.visible = false; // 사진을 불러오기 전엔 안 보임
+  lookTex.set(look.photo, E);
+  const img = new Image();
+  img.onload = () => {
+    const g = c.getContext('2d');
+    const [x0, y0, x1, y1] = look.face;
+    g.drawImage(img, x0, y0, x1 - x0, y1 - y0, 0, 0, W, Hh);
+    // 피부색: 볼 · 코 근처 평균 (눈 · 입 · 배경 제외)
+    const d = g.getImageData(Math.round(W * 0.18), Math.round(Hh * 0.4), Math.round(W * 0.64), Math.round(Hh * 0.16)).data; // 볼 윗부분
+    let r = 0, gg = 0, b = 0, n = 0;
+    for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 200) { r += d[i]; gg += d[i + 1]; b += d[i + 2]; n++; }
+    if (n) { const k = L.skinLift / 255; E.color = new THREE.Color().setRGB(Math.min(1, r / n * k), Math.min(1, gg / n * k), Math.min(1, b / n * k), THREE.SRGBColorSpace).lerp(new THREE.Color(L.skin), L.skinMix); for (const m of E.skins) m.color.copy(E.color); }
+    g.globalCompositeOperation = 'destination-in';
+    const gr = g.createRadialGradient(W / 2, Hh * 0.52, L.fade[0], W / 2, Hh * 0.52, L.fade[1]);
+    gr.addColorStop(0, 'rgba(0,0,0,1)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = gr; g.fillRect(0, 0, W, Hh);
+    g.globalCompositeOperation = 'source-over';
+    tex.needsUpdate = true; E.mat.visible = true;
+  };
+  img.src = look.photo;
+  return E;
+}
+/** SD 선수 겉모습 붙이기: 얼굴 사진 · 머리 모양 · 안경 (머리 뼈에 붙어서 같이 움직임) */
+function applyLook(H, look, hairMat) {
+  const head = H.bones.head, add = (geo, mat, x = 0, y = 0, z = 0) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = false; head.add(m); return m; };
+  if (look.photo) add(lookGeom('face'), lookFace(look).mat);
+  if (look.style === 'bangs') add(lookGeom('bangs'), hairMat);
+  if (look.style === 'medium') { add(lookGeom('medium'), hairMat); add(lookGeom('bangs'), hairMat); }
+  if (look.style === 'hood') { const hm = solidMat(LOOK3D.hood, 0.95); add(lookGeom('hood'), hm); add(lookGeom('hoodRim'), hm); }
+  if (look.glasses != null) {
+    const gm = solidMat(look.glasses, 0.35);
+    for (const sd of [-1, 1]) { add(lookGeom('lens'), gm, sd * 0.037, 0.137, 0.111); add(lookGeom('temple'), gm, sd * 0.088, 0.137, 0.062); }
+    add(lookGeom('bar'), gm, 0, 0.139, 0.113);
+  }
+}
+
 function createPlayerMesh(shirtHex, num, posLabel, isGk = false, body = null) {
   const kit = kitFor(shirtHex);
-  const skin = solidMat(SKIN[(num * 7) % SKIN.length], 0.7);
-  const hair = solidMat(HAIR[(num * 3) % HAIR.length], 0.9);
+  const look = body?.look || null;
+  // SD 선수: 사진에서 얻은 피부색(불러오면 바뀜) · 사진 보고 정한 머리색
+  let skin = solidMat(SKIN[(num * 7) % SKIN.length], 0.7);
+  if (look) {
+    skin = new THREE.MeshStandardMaterial({ color: LOOK3D.skin, roughness: 0.7 });
+    if (look.photo) { const E = lookFace(look); E.skins.push(skin); if (E.color) skin.color.copy(E.color); }
+  }
+  const hair = look ? solidMat(look.hair, look.style === 'buzz' ? 1 : 0.9) : solidMat(HAIR[(num * 3) % HAIR.length], 0.9);
   const H = buildHuman([kit.shirt, kit.shorts, kit.socks, skin, hair, bootMat, gloveMat, kit.shorts], isGk, body);
+  if (look) applyLook(H, look, hair);
+  H.group.userData.lookSkin = look ? skin : null;
   const { group, rig, legL, legR, armL, armR } = H;
   // 등번호: 가슴 뼈에 붙어서 몸과 같이 움직임
   const numTex = makeNumberTexture(num, kit.numberColor);
@@ -1269,6 +1348,7 @@ function disposePlayerMesh(mesh) {
   u.ring?.geometry?.dispose();
   u.ring?.material?.dispose();
   u.skin?.skeleton?.dispose(); // 뼈대 데이터(공유 몸 모양은 지우지 않음)
+  if (u.lookSkin) { for (const E of lookTex.values()) { const k = E.skins.indexOf(u.lookSkin); if (k >= 0) E.skins.splice(k, 1); } u.lookSkin.dispose(); } // SD 선수 피부 재질
 }
 
 function updatePlayerGauge(p, gauge, show) {
@@ -1482,6 +1562,24 @@ const ballShadow = new THREE.Mesh(
 ballShadow.rotation.x = -Math.PI / 2;
 ballShadow.position.y = 0.03;
 scene.add(ballShadow);
+// ----- 슛 꼬리선 (겉모습만): 비스듬한 카메라에서도 공이 곧게 가는 게 보이게 · 공중 선(흰색) + 바닥 그림자 선(어두운색) -----
+const SHOT_TRAIL = { n: 18, air: 0.42, ground: 0.5, shadow: 0.62 }; // 점 개수(그릴 때마다 1점) · 공중 선 · 바닥 선 진하기 · 슛 중 그림자 진하기
+const shotTrail = (() => {
+  const mk = (color, op) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(SHOT_TRAIL.n * 3), 3)); const l = new THREE.Line(g, new THREE.LineBasicMaterial({ color, transparent: true, opacity: op, depthWrite: false })); l.frustumCulled = false; l.visible = false; scene.add(l); return l; };
+  return { air: mk(0xffffff, SHOT_TRAIL.air), ground: mk(0x0b1a0b, SHOT_TRAIL.ground), pts: [] };
+})();
+function updateShotTrail(x, y, z) {
+  const T = shotTrail, on = ball.lastShot && !ball.owner && !ball.holdByGk && (phase === 'play' || phase === 'goal_pause');
+  if (!on) { if (T.pts.length) { T.pts.length = 0; T.air.visible = T.ground.visible = false; } return; }
+  const last = T.pts[T.pts.length - 1];
+  if (!last || Math.hypot(last[0] - x, last[2] - z) > 0.05) { T.pts.push([x, y, z]); if (T.pts.length > SHOT_TRAIL.n) T.pts.shift(); }
+  if (T.pts.length < 2) return;
+  for (const [line, gy] of [[T.air, null], [T.ground, 0.04]]) {
+    const a = line.geometry.attributes.position.array;
+    T.pts.forEach((q, i) => { a[i * 3] = q[0]; a[i * 3 + 1] = gy ?? q[1]; a[i * 3 + 2] = q[2]; });
+    line.geometry.setDrawRange(0, T.pts.length); line.geometry.attributes.position.needsUpdate = true; line.visible = true;
+  }
+}
 const _q = new THREE.Quaternion();
 const _axis = new THREE.Vector3();
 
@@ -1833,7 +1931,7 @@ function clubXI(colorId, formation, lg) {
     const keys = posKeys(t.pos);
     for (let i = 0; i < (lg?.tr || 0) * 2; i++) fo[keys[i % keys.length]] += 1; // 훈련: 레벨당 주요 능력치 +2
     const e = ENH_BONUS[clamp(lg?.enh || 1, 1, ENH_MAX)];
-    for (const k of FO_KEYS) fo[k] += e;                                      // 강화: 전체 능력치
+    for (const k of FO_KEYS) fo[k] = Math.min(STAT_MAX, fo[k] + e);           // 강화: 전체 능력치 (한계치 200)
     return { t, fo };
   });
   const used = new Set();
@@ -1933,6 +2031,7 @@ function resetUserSetup() {
   userSetup.club = null;
   userSetup.tut = null; // 메뉴 안내: 새 계정(창단)만 켜짐
   userSetup.scoins = 0;
+  userSetup.dexSeen = null; // 도감 수집 기록 (한 번이라도 얻은 카드 tid)
 }
 function applySetup(d) {
   if (!d) return;
@@ -1944,6 +2043,7 @@ function applySetup(d) {
   userSetup.pids = Array.isArray(d.pids) ? d.pids.slice(0, 11) : null;
   userSetup.coins = Math.max(0, Math.floor(Number(d.coins) || 0));
   userSetup.scoins = Math.max(0, Math.floor(Number(d.scoins) || 0)); // S코인 (예전 계정은 0)
+  userSetup.dexSeen = Array.isArray(d.dexSeen) ? d.dexSeen.filter(Number.isInteger) : null; // 없으면 지금 가진 카드부터 기록
   userSetup.apc = d.apc && Array.isArray(d.apc.teams) && d.apc.teams.length === 8 ? d.apc : null;
   userSetup.season = d.season && Array.isArray(d.season.teams) && d.season.teams.length === 8 && Array.isArray(d.season.sched) ? d.season : null;
   // 예전 계정(leaguePicked 없음): 시즌을 1라운드라도 진행했으면 이미 고른 것으로 봄
@@ -1981,6 +2081,7 @@ function saveSetup() {
     pkOrder: userSetup.pkOrder,
     coins: userSetup.coins || 0,
     scoins: userSetup.scoins || 0,
+    dexSeen: userSetup.dexSeen || null,
     apc: userSetup.apc || null,
     season: userSetup.season || null,
     inv: userSetup.inv || null,
@@ -2073,23 +2174,88 @@ function staminaPenalty(p) {
 // ===== 능력치 차이 체감 (숫자는 여기서 바꾸면 됨) =====
 // 경기 속 능력치 효과(속도 · 슛 · 패스 · 태클 · 키퍼 …)는 그 경기 22명 평균에서 벌어진 만큼의 STAT_GAP배만 반영.
 //  1 = 예전 그대로, 0.5 = 차이가 절반 (예: 65 대 75 → 67.5 대 72.5처럼 움직임). 체력 감소는 그대로.
-const STAT_GAP = 0.5;
+const STAT_GAP = 0.4; // (예전 0.5 → 0.4: 능력치 격차 체감을 조금 더 줄임 — 사용자 요청)
+const STAT_MAX = 200; // 능력치 한계치 (강화 · 훈련 · 특훈을 더해도 이 값까지)
+// 키퍼 전용 능력치: 22명 평균이 아니라 '두 키퍼끼리' 평균을 기준으로 비교 (필드 선수의 GK 능력치는 10~30이라 기준이 낮아지던 문제)
+const GK_STAT_KEYS = new Set(['gkDiving', 'gkHandling', 'gkKick', 'gkReflex', 'gkPos', 'diving', 'handling', 'gkKicking', 'gkPositioning', 'reaction']);
 let statCenterCache = null;
-function statCenter(key) {
+function statCenter(key, gk = false) {
   if (!statCenterCache || statCenterCache.a !== teamA || statCenterCache.b !== teamB) statCenterCache = { a: teamA, b: teamB, v: {} };
   const c = statCenterCache.v;
-  if (c[key] === undefined) {
-    const L = [...teamA, ...teamB].filter(q => q.customStats);
-    c[key] = L.length ? L.reduce((s, q) => s + (q.customStats[key] ?? STAT_BASE), 0) / L.length : null;
+  const ck = gk ? 'gk:' + key : key;
+  if (c[ck] === undefined) {
+    const L = [...teamA, ...teamB].filter(q => q.customStats && (!gk || q.role === 'GK'));
+    c[ck] = L.length ? L.reduce((s, q) => s + (q.customStats[key] ?? STAT_BASE), 0) / L.length : null;
   }
-  return c[key];
+  return c[ck];
 }
 function statMul(p, key) {
-  const raw = p?.customStats?.[key] ?? STAT_BASE;
-  const ctr = teamA.includes(p) || teamB.includes(p) ? statCenter(key) : null; // 경기 선수만 (로비 · 선수팩 연출은 그대로)
+  const raw = Math.min(STAT_MAX, p?.customStats?.[key] ?? STAT_BASE);
+  // 경기 선수만 (로비 · 선수팩 연출은 그대로) · 키퍼 전용 능력치는 키퍼끼리 기준 (필드 선수의 '반응'은 22명 기준)
+  const gkKey = GK_STAT_KEYS.has(key) && (key !== 'reaction' || p?.role === 'GK');
+  const ctr = teamA.includes(p) || teamB.includes(p) ? statCenter(key, gkKey) : null;
   const v = (ctr == null ? raw : ctr + (raw - ctr) * STAT_GAP) - staminaPenalty(p);
   return Math.max(40, v) / STAT_REF;
 }
+// ===================== 능력치 효과 설정값 (숫자는 여기서 바꾸면 됨) =====================
+// 배율 = statMul (경기 22명 · 키퍼끼리 평균 기준, 차이는 STAT_GAP배) — 보통 선수 약 0.55~0.8
+const STAT_FX = {
+  accel: { lo: 0.06, k: 0.15 },          // 가속력: 프레임마다 목표 속도로 맞추는 비율 = lo + 가속×k (0.65 → 최고 속력 90%까지 약 0.3초)
+  turn: { lo: 0.55, agi: 0.7, bal: 0.15, drib: 0.25 }, // 방향 전환 속도 배율 = lo + 민첩성×agi + 밸런스×bal (공을 몰면 × (0.85 + 드리블×drib))
+  aiTurn: { lo: 0.1, agi: 0.3, bal: 0.06 }, // AI: 꺾을 때 속도 벡터를 맞추는 비율
+  gkGetUp: 18,                           // 키퍼: 다이빙 뒤 일어나는 시간(프레임) = (1.2 − 민첩성) × gkGetUp
+  stumble: 14,                           // 태클로 공을 뺏기면 비틀거리는 시간(프레임) = (1.1 − 밸런스) × stumble
+  carrier: { drib: 0.6, bal: 0.25, agi: 0.15 }, // 태클을 버티는 힘 = 드리블·밸런스·민첩성 비중
+  strength: 0.6,                         // 태클 · 공중볼에서 몸싸움 차이 배율 (+0.1 차이 = ±6%)
+  jump: { base: 1.95, k: 0.55, gkBase: 0.3, gkK: 0.4 }, // 헤딩 닿는 높이 = base + 점프×k (+키) · 키퍼 점프 = gkBase + 점프×gkK
+  stamina: { drain: 1.45, k: 0.6, regen: 0.4, rk: 0.9 }, // 질주 소모 × (drain − 스태미너×k) · 회복 × (regen + 스태미너×rk)
+  aggression: { lunge: 0.55, lungeK: 0.75, press: 0.25, foul: 0.06 }, // 적극성: 몸 던지는 빈도 × (lunge + 적극×lungeK) · 압박 선수 고르기 · 파울 +
+  composure: { dist: 3.5, k: 0.9, fin: 0.4 }, // 침착성: 상대가 3.5m 안이면 압박 → 슛 · 패스 오차 × (1 + 압박 × clamp(1.35 − 침착성×1.1) × k) · 일반 D는 결정력에서 (배율−1)×fin 만큼 뺌
+  intercept: { k: 0.8, min: -0.25, max: 0.35 }, // 가로채기: 상대 패스에 닿는 범위 + (가로채기 − 0.65) × k m
+  react: 18,                             // 반응 속도: 공이 갑자기 바뀐 뒤(블록 · 선방 · 튕김) AI가 움직이기까지 = (1.05 − 반응) × react 프레임
+  looseReach: 0.3,                       // 반응 속도: 루즈볼에 닿는 범위 + (반응 − 0.65) × looseReach m
+  marking: { k: 0.12 },                  // 대인 수비: 공 가진 상대를 따라갈 때 속도 × (0.94 + 대인×k)
+  longShot: { from: 16, span: 12 },      // 16m부터 28m까지 정확도 기준이 결정력 → 중거리 슛으로 바뀜
+  shotPow: 0.28,                         // 슛 파워: 슛 속도 × (0.82 + 슛파워×0.28)  (예전 0.88 + ×0.2)
+  head: { err: 0.25, errK: 1.6, pow: 0.35 }, // 헤더: 헤딩 슛 오차 sd = err + (1 − 헤더)×errK m · 세기 × (0.8 + 헤더×pow)
+  volley: 0.8,                           // 발리: 공이 떠 있을 때(0.45m 위) 찬 슛 오차 × (1 + (1 − 발리)×volley)
+  volleyFin: 0.55,                       // 다이렉트 · 발리 슛: 일반 D 정확도에서 (오차배율 − 1)×volleyFin 만큼 뺌
+  control: { trap: 6, heavy: 0.35, cap: 0.12 }, // 볼 컨트롤: 받을 때 트래핑 시간 + (1.2 − 컨트롤)×trap 프레임 · 빠른 공(0.4 넘게)은 컨트롤이 낮으면 튀어 나감 (확률 (0.75 − 컨트롤)×heavy, 최대 cap)
+  dribble: { far: 0.4 },                 // 드리블: 툭 치는 거리 × (1.25 − 드리블×far)  (높을수록 공이 발에 가까움)
+  shortSpd: 0.12, crossSpd: 0.1,         // 짧은 패스 속도 × (0.92 + 짧은패스×0.12) · 크로스 체공 × (1.06 − 크로스×0.1)
+  vision: 0.6,                           // 시야: 스루패스 틈 고를 때 판단 흔들림 (1 − 시야) × vision
+  positioning: { depth: 8, run: 0.5 },   // 위치선정: 공격 대형 깊이 (위치 − 0.75)×depth m · 침투 거리 배율
+  body: { wSpd: 0.0015, wStr: 0.004, hReach: 0.006 }, // 체중 1kg당 속도 −0.15%(76kg 넘을 때) · 몸싸움 ±0.4% · 키 1cm당 닿는 높이 ±0.6cm
+  gkShift: { diving: 0.25, handling: 0.25, gkPositioning: 0.25, gkKicking: 0.25, reaction: 0.05 }, // 키퍼끼리 기준으로 바뀐 만큼 보정 (보통 키퍼 = 예전과 같은 선방)
+  gk1v1: { d: 18, k: 3, max: 7.5 },      // 키퍼 위치선정: 1대1(앞에 수비 없음 · 18m 안)이면 더 앞으로 (위치 − 0.3)×k m (최대 max)
+  gkKick: { lo: 0.8, k: 0.35 },          // GK 킥: 골킥 · 펀트 세기 × (lo + 킥×k)
+  gkDive: { arm: 0.5, save: 0.5 },       // GK 다이빙: 팔 길이 + (다이빙 − 0.45)×arm m · 다이빙 선방 확률 × (1 + (다이빙 − 0.45)×save)
+};
+const sm = statMul;
+/** 키퍼 전용 배율 (키퍼끼리 기준으로 바뀐 만큼 빼서 보통 키퍼가 예전과 같게) */
+/** 키퍼 점프 배율: 점프 능력치 (보통 1) */
+const gkJumpK = p => clamp(STAT_FX.jump.gkBase + statMul(p, 'jump') * STAT_FX.jump.gkK, 0.6, 1.3) / (STAT_FX.jump.gkBase + 0.6 * STAT_FX.jump.gkK);
+const gkm = (p, k) => Math.max(0.05, statMul(p, k) - (STAT_FX.gkShift[k] || 0));
+/** 슛 정확도 기준: 가까우면 골 결정력, 멀면(16→28m) 중거리 슛 */
+function shotAcc(p, d) {
+  const L = STAT_FX.longShot, w = clamp((d - L.from) / L.span, 0, 1);
+  return statMul(p, 'finishing') * (1 - w) + statMul(p, 'longShots') * w;
+}
+/** 침착성: 가까운 상대 압박만큼 오차 배율 (1 = 압박 없음) */
+function composureErr(p) {
+  const C = STAT_FX.composure;
+  let d = Infinity; for (const o of (p.isBlue ? teamB : teamA)) if (!o.sentOff) d = Math.min(d, Math.hypot(o.x - p.x, o.z - p.z));
+  const press = clamp((C.dist - d) / C.dist, 0, 1);
+  return 1 + press * clamp(1.35 - statMul(p, 'composure') * 1.1, 0.2, 1.1) * C.k;
+}
+/** 발리: 공이 떠 있을 때 찬 슛 */
+const volleyErr = p => (ball.y > 0.45 ? 1 + Math.max(0, 1 - statMul(p, 'volleys')) * STAT_FX.volley : 1);
+/** 헤딩 · 공중볼에 닿는 높이: 점프 + 키 */
+const headReach = p => STAT_FX.jump.base + statMul(p, 'jump') * STAT_FX.jump.k + bodyReachAdd(p);
+/** 공중볼 경합 점수: 헤더 · 점프 · 몸싸움 · 키 */
+const aerialScore = p => statMul(p, 'heading') * 0.35 + statMul(p, 'jump') * 0.35 + strengthOf(p) * 0.3 + bodyReachAdd(p) * 1.0;
+/** 몸싸움 비교 (체중 포함) */
+const strengthOf = p => statMul(p, 'strength') * bodyStrengthMul(p);
 const teamAi = {
   poss: null,
   possFlip: 0,
@@ -2336,7 +2502,7 @@ function makeTeam(isHome, side, opts = {}) {
         overlap: f.position === 'LB' || f.position === 'RB',
       },
       aiTimer: 0, tackleCd: 0, dispossessCd: 0,
-      height: opts.bodies?.[i]?.height ?? 181, weight: opts.bodies?.[i]?.weight ?? 76,
+      height: opts.bodies?.[i]?.height ?? 181, weight: opts.bodies?.[i]?.weight ?? 76, tpl: opts.bodies?.[i]?.tpl || null, // tpl: 사진 표시용
       tacRole: opts.roles?.[i] || null,
       stamina: 100,
       sprinting: false,
@@ -2811,7 +2977,7 @@ function rebuildTeamsFromSetup() {
     formation: activeFormation,
     homeStats: Array.from({ length: 11 }, (_, i) => slotStats(i).o),
     pids: ensurePids(),
-    bodies: Array.from({ length: 11 }, (_, i) => { const t = cardTpl(xiR(i)); return { height: t.height, weight: t.weight, foot: t.foot, weakFoot: t.weakFoot }; }),
+    bodies: Array.from({ length: 11 }, (_, i) => { const t = cardTpl(xiR(i)); return { height: t.height, weight: t.weight, foot: t.foot, weakFoot: t.weakFoot, tpl: t, look: lookOf(t) }; }),
     roles: Array.from({ length: 11 }, (_, i) => tacRoleOf(i)),
   });
   teamB = makeTeam(false, 'right', {
@@ -3073,8 +3239,8 @@ window.addEventListener('keydown', ev => {
         if (setpiece.type === 'penalty' && e.code !== 'KeyD') return;
       }
       charge.action = CHARGE_KEYS[e.code];
-      if (charge.action === 'shoot' && keys.KeyZ && phase === 'play') charge.action = 'finesse'; // Z+D 감아차기
-      if (charge.action === 'ground' && keys.KeyZ && phase === 'play') charge.action = 'long';    // Z+S 긴 패스
+      if (charge.action === 'shoot' && keys.KeyZ && !zUsed && phase === 'play') charge.action = 'finesse'; // Z+D 감아차기 (긴 패스에 쓴 Z는 다시 눌러야 함)
+      if (charge.action === 'ground' && keys.KeyZ && phase === 'play') { charge.action = 'long'; zUsed = true; } // Z+S 긴 패스 → 이 Z는 '사용됨'
       if (charge.action === 'through' && keys.KeyQ && phase === 'play') charge.action = 'lobThrough'; // Q+W 로빙 스루
       charge.power = 0;
       if ((charge.action === 'through' || charge.action === 'lobThrough') && phase === 'play' && ball.owner === p) startPreRun(p, charge.action);
@@ -3084,6 +3250,7 @@ window.addEventListener('keydown', ev => {
 window.addEventListener('keyup', ev => {
   const e = keyEv(ev);
   keys[e.code] = false;
+  if (e.code === 'KeyZ') zUsed = false; // Z를 떼면 다시 감아차기에 쓸 수 있음
   if (charge.action && e.code === (ACTION_KEY[charge.action] || Object.keys(CHARGE_KEYS).find(c => CHARGE_KEYS[c] === charge.action))) {
     releaseAction(charge.action, charge.power);
     charge.action = null;
@@ -3211,6 +3378,7 @@ function throughGap(from, t, power = 0.5, inputDir = null, lofted = false) {
     sc += clamp(oppT - runFrames, -30, 30) * 0.6;      // 받을 선수가 먼저 닿는 곳
     sc -= Math.abs(dz) * 0.7;                          // 너무 옆으로 꺾이는 침투는 감점
     if (inputDir && (inputDir[0] || inputDir[1])) { const [ux, uz] = norm2(x - t.x, z - t.z); sc += (ux * inputDir[0] + uz * inputDir[1]) * 10; }
+    { const h = Math.sin(x * 12.9898 + z * 78.233 + from.num * 3.17) * 43758.5453; sc += (h - Math.floor(h) - 0.5) * 2 * Math.max(0, 1.1 - statMul(from, 'vision')) * STAT_FX.vision * 14; } // 시야: 낮으면 좋은 틈을 덜 정확히 고름 (같은 자리면 같은 판단)
     if (!best || sc > best.score) best = { x, z, runFrames, oppT, score: sc, gap, lane };
   }
   return best;
@@ -3468,7 +3636,7 @@ function lobToFeet(p, t, power) {
     tz = t.z + t.vz * run + fz * 0.6;
   }
   // 정확도: 패스 능력·체력에 따라 아주 약간만 흔들림
-  const err = (1.02 - statMul(p, 'pass')) * 2 + staminaFatigue(p) * 1.2;
+  const err = Math.max(0, 1.02 - statMul(p, 'longPass')) * 2 + staminaFatigue(p) * 1.2;
   tx += (Math.random() - 0.5) * err;
   tz += (Math.random() - 0.5) * err;
   tx = clamp(tx, -FIELD_W / 2 + 1, FIELD_W / 2 - 1);
@@ -3536,14 +3704,17 @@ function curlToward(dx, dz, wantX, wantZ) {
   return Math.sign(dz * wantX - dx * wantZ) || 1;
 }
 
+/** 슛 시작점: 공을 몰고 있으면 실제 공 자리에서 (차는 순간 공이 옆으로 순간이동하지 않게) */
+const shotFromBall = p => phase !== 'setpiece' && ball.owner === p && Math.hypot(ball.x - p.x, ball.z - p.z) < 2.2;
 function kickFrom(owner, power, tx, tz, opts = {}) {
   const fromSet = phase === 'setpiece';
   const wasThrow = fromSet && setpiece?.type === 'throw';
-  const ox = fromSet ? ball.x : owner.x;
-  const oz = fromSet ? ball.z : owner.z;
+  const atBall = fromSet || (opts.isShot && shotFromBall(owner));
+  const ox = atBall ? ball.x : owner.x;
+  const oz = atBall ? ball.z : owner.z;
   const [dx, dz] = norm2(tx - ox, tz - oz);
-  const startX = fromSet ? ball.x : owner.x + dx * 0.9;
-  const startZ = fromSet ? ball.z : owner.z + dz * 0.9;
+  const startX = atBall ? ball.x : owner.x + dx * 0.9;
+  const startZ = atBall ? ball.z : owner.z + dz * 0.9;
   const startY = (wasThrow ? 2.0 : BALL_R) + (opts.lift || 0);
   const kf = owner.kickFoot && simFrame - owner.kickFoot.f <= 1 && !fromSet ? owner.kickFoot : null;
   if (kf && !opts.footScaled) power *= kf.powMul; // 약발: 공 세기 약간 감소
@@ -3630,7 +3801,7 @@ function setpieceKickParams(p, action, power, preview = false) {
   if (cross) {
     const L = loftedLaunch(dist, power);
     return {
-      tx, tz, spd: L.spd * (0.96 + statMul(p, 'pass') * 0.04) * (kind === 'knuckle' ? 1.03 : 1),
+      tx, tz, spd: L.spd * (0.96 + statMul(p, 'crossing') * 0.04) * (kind === 'knuckle' ? 1.03 : 1),
       lift: 0.05, vy: L.vy + loftAdj, isShot: false,
       spin: { side: side * 0.8, top: kind === 'drop' ? 0.5 : -0.05 }, knuckle,
     };
@@ -3642,7 +3813,7 @@ function setpieceKickParams(p, action, power, preview = false) {
     const ex = tx - ball.x, ez = tz - ball.z, ce = Math.cos(fkErr), se = Math.sin(fkErr);
     return {
       tx: ball.x + ex * ce - ez * se, tz: ball.z + ex * se + ez * ce,
-      spd: lerp(0.95, 1.35, power) * (0.88 + statMul(p, 'shotPower') * 0.2) * spdK,
+      spd: lerp(0.95, 1.35, power) * (0.82 + statMul(p, 'shotPower') * STAT_FX.shotPow) * spdK,
       lift: 0.12,
       vy: lerp(0.2, 0.42, power) + vyAdd + loftAdj,
       isShot: true,
@@ -3821,7 +3992,7 @@ function userGkDive() {
 function penaltyShot(p, power, aimZ) {
   const goalSign = p.isBlue ? 1 : -1;
   const goalX = goalSign * FIELD_W / 2;
-  const fin = statMul(p, 'penalty') * 0.65 + statMul(p, 'finishing') * 0.35; // 페널티 정확도
+  const fin = statMul(p, 'penalty') * 0.6 + statMul(p, 'finishing') * 0.25 + statMul(p, 'composure') * 0.15; // 페널티 정확도 (침착성 포함)
   let h = penHeight(power);
   let sd = 0.1 + Math.max(0, 1 - fin) * 3.2 + staminaFatigue(p) * 0.4;
   if (Math.abs(aimZ) > GOAL_W / 2 - 0.7) sd += 0.28;  // 구석을 노리면 빗나갈 위험
@@ -3840,7 +4011,7 @@ function penaltyShot(p, power, aimZ) {
   // 키퍼: 반응속도만큼 늦게, 맞히거나 틀린 쪽으로 몸을 날림
   const gk = fieldPlayers(p.isBlue ? teamB : teamA).find(o => o.role === 'GK');
   if (gk && gk !== userGkInPens()) {
-    const react = statMul(gk, 'reaction');
+    const react = gkm(gk, 'reaction');
     const readIt = Math.random() < clamp(0.12 + react * 0.3 + (1 - fin) * 0.3, 0.15, 0.6); // 실제 키퍼도 반쯤은 방향을 못 읽음
     const stay = Math.random() < 0.12;
     const side = readIt ? Math.sign(tz || 1) : (Math.random() < 0.5 ? -1 : 1);
@@ -4053,7 +4224,7 @@ function passError(p, kind, d, align, power, aiExtra = 0) {
   const dirK = 1 + TUNE.dirErr * (1 - clamp(align, 0, 1));
   const fat = 1 + staminaFatigue(p) * 1.5;
   const over = power > 0.92 ? 1 + (power - 0.92) * 20 : 1; // 너무 세게 = 크게 빗나감
-  return (c.err + d * c.errPerM) * skill * mv * dirK * fat * over * (1 + aiExtra) * footErr(p);
+  return (c.err + d * c.errPerM) * skill * mv * dirK * fat * over * (1 + aiExtra) * footErr(p) * composureErr(p); // 침착성: 압박 중 패스
 }
 function jitter(x, z, dx, dz, amp) {
   const lat = (Math.random() - 0.5) * 2 * amp, lon = (Math.random() - 0.5) * 1.4 * amp;
@@ -4164,23 +4335,24 @@ function doPass(p, kind, power = 0.5, opts = {}) {
     kick = [f2.spd, aim.x, aim.z, { lift: 0.05, vy: f2.vy }]; landT = f2.T;
   } else if (kind === 'cross') {
     // 박스 안 공격수가 공 떨어질 때 있을 곳 (골 쪽으로 살짝 앞)
+    const crossT = clamp(1.06 - statMul(p, 'crossing') * STAT_FX.crossSpd, 0.92, 1.04); // 크로스: 잘 차는 선수는 더 빠르게
     let a = { x: t.x, z: t.z }, T = 40;
     for (let i = 0; i < 3; i++) {
       a = predictAt(t, T / BALL_SPEED, 0.8, 7);
       a.x += atk * 1.2;
-      const fl = Lf(a.x, a.z, TUNE.cross.apex, 24 + Math.hypot(a.x - sx, a.z - sz) * 0.45);
+      const fl = Lf(a.x, a.z, TUNE.cross.apex, (24 + Math.hypot(a.x - sx, a.z - sz) * 0.45) * crossT);
       T = fl.T;
     }
     const [dx, dz] = norm2(a.x - sx, a.z - sz);
     aim = inField(...Object.values(jitter(a.x, a.z, dx, dz, passError(p, 'cross', Math.hypot(a.x - sx, a.z - sz), input ? dx * dir[0] + dz * dir[1] : 0.8, power, aiExtra))));
-    const f2 = Lf(aim.x, aim.z, TUNE.cross.apex, 24 + Math.hypot(aim.x - sx, aim.z - sz) * 0.45);
+    const f2 = Lf(aim.x, aim.z, TUNE.cross.apex, (24 + Math.hypot(aim.x - sx, aim.z - sz) * 0.45) * crossT);
     kick = [f2.spd, aim.x, aim.z, { lift: 0.05, vy: f2.vy }]; landT = f2.T;
   } else if (kind === 'through') {
     const lead = opts.lead || throughLeadPoint(p, t, power, input ? dir : [0, 0]);
     const [dx, dz] = norm2(lead.x - sx, lead.z - sz);
     const d = Math.hypot(lead.x - sx, lead.z - sz);
     aim = inField(...Object.values(jitter(lead.x, lead.z, dx, dz, passError(p, 'through', d, input ? dx * dir[0] + dz * dir[1] : 0.8, Math.min(power, 0.9), aiExtra))), 2);
-    const spd = groundPassSpeed(Math.hypot(aim.x - sx, aim.z - sz) - off, lead.runFrames + 8) * (0.96 + statMul(p, 'pass') * 0.04);
+    const spd = groundPassSpeed(Math.hypot(aim.x - sx, aim.z - sz) - off, lead.runFrames + 8) * (0.94 + statMul(p, 'shortPass') * 0.08);
     kick = [spd, aim.x, aim.z, {}];
     runTarget = { x: lead.x, z: lead.z, ttl: Math.ceil(lead.runFrames + 40) };
   } else if (kind === 'lobThrough') {
@@ -4250,7 +4422,9 @@ function tackleChance(p, o, kind, tdir = null) {
   const [fx, fz] = norm2(o.faceX, o.faceZ);
   const [rx, rz] = norm2(p.x - o.x, p.z - o.z);
   const front = fx * rx + fz * rz; // 1 정면 · 0 옆 · -1 뒤
-  let ch = (kind === 'slide' ? c.slideBase : kind === 'stand' ? c.standBase : 0.42) + (statMul(p, 'defense') - statMul(o, 'dribbling')) * 1.3;
+  const tk = kind === 'slide' ? statMul(p, 'slideTackle') : kind === 'stand' ? statMul(p, 'standTackle') : (statMul(p, 'standTackle') + statMul(p, 'marking')) / 2; // 슬라이딩 · 스탠딩 · 몸으로 붙기(태클+대인)
+  const CF = STAT_FX.carrier, hold = statMul(o, 'dribbling') * CF.drib + statMul(o, 'balance') * CF.bal + statMul(o, 'agility') * CF.agi; // 공 가진 선수가 버티는 힘
+  let ch = (kind === 'slide' ? c.slideBase : kind === 'stand' ? c.standBase : 0.42) + (tk - hold) * 1.3;
   if (front > 0.35) ch += c.front;
   else if (front > -0.25) ch *= c.sideMul;
   else ch *= c.backMul;
@@ -4262,7 +4436,7 @@ function tackleChance(p, o, kind, tdir = null) {
   // 공 보호: 천천히 움직이며 몸으로 공을 가리고 있으면
   const shield = Math.hypot(o.vx, o.vz) < 0.06 && Math.hypot(ball.x - p.x, ball.z - p.z) > Math.hypot(o.x - p.x, o.z - p.z);
   if (shield) ch *= c.shieldMul;
-  ch *= bodyStrengthMul(p) / bodyStrengthMul(o); // 몸무게 차이 (아주 미세)
+  ch *= clamp(1 + (strengthOf(p) - strengthOf(o)) * STAT_FX.strength, 0.7, 1.35); // 몸싸움 (체중 포함)
   return { chance: clamp(ch, 0.05, 0.85), front };
 }
 /** 개발자 그라운드: AI 대신 허수아비(제자리) · 압박(공으로 돌진) */
@@ -4333,6 +4507,7 @@ function resolveTackle(p, T) {
   T.won = true;
   stats.tackles[p.isBlue ? 0 : 1]++;
   o.dispossessCd = 42;
+  o.stun = Math.max(o.stun || 0, Math.round(clamp(1.1 - statMul(o, 'balance'), 0, 0.8) * STAT_FX.stumble)); // 밸런스가 낮으면 비틀거림
   // 4. 공 분리: 태클 방향으로 자연스럽게 (스탠딩은 절반 확률로 바로 내 공)
   if (!slide && Math.random() < 0.55) {
     takeBall(p, 'tackle');
@@ -4370,7 +4545,7 @@ function tackleFoulExt(p, o, won, slide, back) {
   if (!slide && !back) return tackleFoul(p, o, won);
   if (foulCd > 0 || phase !== 'play') return false;
   if (devFlags.noFouls) return false;
-  let ch = (slide ? 0.12 : 0.05) + (back ? 0.35 : 0) - statMul(p, 'defense') * 0.05;
+  let ch = (slide ? 0.12 : 0.05) + (back ? 0.35 : 0) - statMul(p, slide ? 'slideTackle' : 'standTackle') * 0.05 + (statMul(p, 'aggression') - 0.65) * STAT_FX.aggression.foul;
   if (won) ch *= 0.3;
   if (Math.random() >= clamp(ch, 0.01, 0.6)) return false;
   awardFoul(p, o, o.x, o.z, back && (slide || Math.random() < 0.4));
@@ -4430,9 +4605,8 @@ function releaseAction(action, power) {
     if (phase === 'setpiece' && setpiece?.type === 'penalty') { startPenRun(p, power, penAimZ); return; }
     const goalX = p.isBlue ? FIELD_W / 2 : -FIELD_W / 2;
     decideKickFoot(p, goalX, 0);
-    const skill = skillMult(p);
     const fatigue = staminaFatigue(p);
-    const edge = powerRange(0.12, 0.72, power) * (1.05 + (1 - skill) * 0.55);
+    const edge = powerRange(0.12, 0.72, power) * 1.05;
     let goalZ = 0;
     const penalty = phase === 'setpiece' && setpiece?.type === 'penalty';
     if (penalty) {
@@ -4446,13 +4620,17 @@ function releaseAction(action, power) {
     else goalZ = (Math.random() - 0.5) * GOAL_W * fatigue * 0.35;
     if (!penalty) goalZ *= camSideNow(); // 후반엔 화면 위 = 경기장 반대쪽
 
-    const dE = directErr(p) * footErr(p); // 다이렉트 슛 · 약발은 덜 정확
+    const dE = directErr(p) * footErr(p) * composureErr(p) * volleyErr(p); // 다이렉트 · 약발 · 압박(침착성) · 떠 있는 공(발리)은 덜 정확
     goalZ += (Math.random() - 0.5) * GOAL_W * (0.04 + fatigue * 0.42) * dE;
 
     const shotPow = statMul(p, 'shotPower');
-    const finish = statMul(p, 'finishing');
+    // 정확도 = 가까우면 골 결정력 · 멀면 중거리 슛 − 압박(침착성) · 다이렉트/떠 있는 공(발리)만큼
+    const finish = shotAcc(p, Math.hypot(goalX - p.x, p.z)) - (composureErr(p) - 1) * STAT_FX.composure.fin - (directErr(p) * volleyErr(p) - 1) * STAT_FX.volleyFin;
     if (setpiece?.type === 'goalkick') {
-      const spdG = powerRange(0.55, 1.15, power) * (0.9 + shotPow * 0.15);
+      // 골킥: 키퍼가 차면 GK 킥 (세기 · 정확도), 필드 선수면 슛 파워
+      const kq = p.role === 'GK' ? STAT_FX.gkKick.lo + gkm(p, 'gkKicking') * STAT_FX.gkKick.k : 0.9 + shotPow * 0.15;
+      if (p.role === 'GK') goalZ += gauss() * Math.max(0, 1.05 - gkm(p, 'gkKicking') * 1.4) * 3;
+      const spdG = powerRange(0.55, 1.15, power) * kq;
       kickFrom(p, spdG, goalX, goalZ, { lift: 0.05, vy: powerRange(0.15, 0.4, power), isShot: false, spin: { side: 0, top: -0.15 } });
       pendingReceiver = null;
       return;
@@ -4469,9 +4647,9 @@ function releaseAction(action, power) {
       if (keys.ArrowUp) ty += 0.4;
       else if (keys.ArrowDown) ty *= 0.5;
     }
-    let spd = powerRange(SHOT_ARC.minSpd, 1.55, Math.min(power, 0.85)) * (0.9 + 0.1 * skill) * SHOT_ARC.spd;
-    spd *= (0.88 + shotPow * 0.2) * (p.kickFoot?.powMul ?? 1);
-    goalZ *= clamp(1.55 - finish * 0.55, 0.55, 1.35);
+    let spd = powerRange(SHOT_ARC.minSpd, 1.55, Math.min(power, 0.85)) * SHOT_ARC.spd;
+    spd *= (0.82 + shotPow * STAT_FX.shotPow) * (p.kickFoot?.powMul ?? 1); // 슛 파워
+    goalZ *= clamp(1.4 - finish * 0.4, 0.8, 1.4); // 결정력이 낮으면 구석보다 더 바깥으로 (예전 1.55 − ×0.55 → 격차 줄임)
     goalZ += (Math.random() - 0.5) * GOAL_W * (0.08 + fatigue * 0.2) * clamp(1.4 - finish, 0.35, 1.2) * dE;
     if (power > G.barMax) goalZ += Math.sign(goalZ || (Math.random() - 0.5)) * GOAL_W * (power - G.barMax) * 0.8; // 너무 세면 옆으로도 조금
     const top = -(SHOT_ARC.back + Math.min(power, 0.8) * SHOT_ARC.backK); // 약한 역회전 — 낮고 곧게 (궤적은 아래 계산에 포함)
@@ -4496,9 +4674,10 @@ function simGoalCross(ox, oz, y0, dx, dz, spd, vy, spin, goalX) {
 /** 목표 (tz, ty)에 정확히 들어가도록 조준점과 띄우는 힘을 맞춤 */
 function solveShot(p, goalX, tz, ty, spd, vy0, spin) {
   let aimZ = tz, vy = vy0;
+  const atBall = shotFromBall(p);
   for (let it = 0; it < 10; it++) {
-    const [dx, dz] = norm2(goalX - p.x, aimZ - p.z);
-    const sx = p.x + dx * 0.9, sz = p.z + dz * 0.9;
+    const [dx, dz] = atBall ? norm2(goalX - ball.x, aimZ - ball.z) : norm2(goalX - p.x, aimZ - p.z);
+    const sx = atBall ? ball.x : p.x + dx * 0.9, sz = atBall ? ball.z : p.z + dz * 0.9;
     const c = simGoalCross(sx, sz, BALL_R, dx, dz, spd * SHOT_SPEED_SCALE, vy, spinVectorArgs(dx, dz, spin), goalX);
     aimZ += (tz - c.z) * 0.95;
     vy += (ty - c.y) / Math.max(8, c.t) * 0.9;
@@ -4510,11 +4689,11 @@ function spinVectorArgs(dx, dz, spin) { return spin; }
 /** Z+D 감아차기: 먼 쪽 구석 바깥을 보고 차서 안쪽으로 휘어 들어감. 커브가 좋을수록 더 크게 휘고 정확함 */
 function finesseShot(p, power) {
   const goalX = p.isBlue ? FIELD_W / 2 : -FIELD_W / 2;
-  const curve = statMul(p, 'curve'), finish = statMul(p, 'finishing'), fatigue = staminaFatigue(p);
+  const curve = statMul(p, 'curve'), finish = shotAcc(p, Math.hypot(goalX - p.x, p.z)), fatigue = staminaFatigue(p);
   let sgn = keys.ArrowUp ? -camSideNow() : keys.ArrowDown ? camSideNow() : -(Math.sign(p.z) || (Math.random() < 0.5 ? -1 : 1)); // 기본: 먼 쪽 포스트
   const tz = sgn * (GOAL_W / 2 - 0.55);
   const ty = clamp(0.5 + power * 1.55, 0.4, 2.15);
-  const spd = lerp(0.98, 1.22, power) * (0.88 + statMul(p, 'shotPower') * 0.15) * SHOT_ARC.finSpd;
+  const spd = lerp(0.98, 1.22, power) * (0.86 + statMul(p, 'shotPower') * 0.21) * SHOT_ARC.finSpd;
   // 안쪽(골대 가운데)으로 휘게: 커브 능력만큼 회전
   const [ddx, ddz] = norm2(goalX - p.x, tz - p.z);
   const sideMag = 0.2 + curve * 0.55;
@@ -4523,7 +4702,7 @@ function finesseShot(p, power) {
   const spin = { side, top: SHOT_ARC.finTop };
   const sol = solveShot(p, goalX, tz, ty, spd, 0.16 + power * 0.12, spin);
   // 실수: 결정력·커브·체력 + 너무 세게 누르면 뜸
-  const err = (0.15 + Math.max(0, 1 - finish) * 2.2 + Math.max(0, 1 - curve) * 1.6 + fatigue * 1.0) * directErr(p) * footErr(p);
+  const err = (0.15 + Math.max(0, 1 - finish) * 2.2 + Math.max(0, 1 - curve) * 1.6 + fatigue * 1.0) * directErr(p) * footErr(p) * composureErr(p) * volleyErr(p);
   let aimZ = sol.aimZ + gauss() * err;
   let vy = sol.vy + gauss() * err * 0.012 + (power > 0.88 ? (power - 0.88) * 0.9 : 0);
   kickFrom(p, spd, goalX, aimZ, { vy, isShot: true, spin, curl: Math.min(1, sideMag * curve * 1.4) });
@@ -4551,6 +4730,7 @@ function shotBufferable(p, keep = false) {
   return !!lastToucher && lastToucher.isBlue === p.isBlue && (atk * FIELD_W / 2 - p.x) * atk < 40;
 }
 let queuedKick = null;
+let zUsed = false; // Z+S 긴 패스에 쓴 Z (떼기 전까지는 Z+D 감아차기로 안 바뀜)
 function updateQueuedKick() {
   const q = queuedKick;
   if (!q) return;
@@ -4566,7 +4746,7 @@ function updateQueuedKick() {
 }
 let directKick = false, inputDirOverride = null;
 /** 다이렉트 슛 오차 배율: 잡고 찰 때보다 40% 부정확, 발리슛 능력치가 좋을수록 덜함 */
-function directErr(p) { return directKick ? 1 + 0.4 * clamp(2 - statMul(p, 'volleys'), 0.25, 1.25) : 1; }
+function directErr(p) { return directKick ? 1.15 + clamp(1.15 - statMul(p, 'volleys'), 0, 0.8) * 0.9 : 1; } // 다이렉트: 발리가 낮을수록 부정확 (발리 0.6 → ×1.65 · 1.0 → ×1.3)
 function updatePowerShot() {
   if (!pshot) return;
   const p = pshot.p;
@@ -4586,12 +4766,12 @@ function firePowerShot(queued) {
   }
   const zone = pshotZone(ps.t);
   const goalX = p.isBlue ? FIELD_W / 2 : -FIELD_W / 2;
-  const shotPow = statMul(p, 'shotPower'), finish = statMul(p, 'finishing');
+  const shotPow = statMul(p, 'shotPower'), finish = shotAcc(p, Math.hypot(goalX - p.x, p.z));
   let tz = (keys.ArrowUp ? -GOAL_W * 0.33 : keys.ArrowDown ? GOAL_W * 0.33 : keys.ArrowLeft ? -GOAL_W * 0.18 : keys.ArrowRight ? GOAL_W * 0.18 : (Math.random() - 0.5) * GOAL_W * 0.4) * camSideNow();
   let ty = SHOT_ARC.pwrLow + Math.random() * SHOT_ARC.pwrRange; // 파워슛은 낮고 강하게
   const side = Math.random() < 0.5 ? -1 : 1;
   decideKickFoot(p, goalX, tz);
-  const dE = directErr(p) * footErr(p);
+  const dE = directErr(p) * footErr(p) * composureErr(p) * volleyErr(p);
   if (zone === 'green') {
     tz += gauss() * (0.12 + (1 - finish) * 0.6) * dE;
     ty += gauss() * 0.15 * dE;
@@ -4605,12 +4785,24 @@ function firePowerShot(queued) {
     if (Math.random() < 0.5) { ty = GOAL_H + 1.5 + Math.random() * 3; tz += gauss() * 1.5; }
     else { tz = side * (GOAL_W / 2 + 1.5 + Math.random() * 3.5); ty = 0.6 + Math.random() * 1.6; }
   }
-  const spd = 1.62 * 1.128 * (0.88 + shotPow * 0.22) * SHOT_ARC.pwrSpd; // 파워 슛 공 속도
+  const spd = 1.62 * 1.128 * (0.8 + shotPow * 0.31) * SHOT_ARC.pwrSpd; // 파워 슛 공 속도 (슛 파워 영향 큼)
   const spin = { side: 0, top: SHOT_ARC.pwrTop };
   const sol = solveShot(p, goalX, tz, ty, spd, 0.14, spin);
   kickFrom(p, spd, goalX, sol.aimZ, { vy: sol.vy, isShot: true, spin, powerShot: true });
   stats.shots[0]++;
   pendingReceiver = null;
+}
+/** 감아차기(Z+D)를 모으는 중이면 선수 머리 위에 '감아차기' 표시 */
+function updateCurlTag() {
+  const el = $('curl-tag');
+  if (!el) return;
+  const p = getActive();
+  const on = !!p && charge.action === 'finesse' && (phase === 'play' || phase === 'setpiece');
+  el.classList.toggle('show', on);
+  if (!on) return;
+  _pv.set(ix(p, 'x', 'px'), 3.35, ix(p, 'z', 'pz')).project(camera);
+  el.style.left = `${((_pv.x + 1) / 2 * viewW()).toFixed(0)}px`;
+  el.style.top = `${((1 - _pv.y) / 2 * viewH()).toFixed(0)}px`;
 }
 function updatePowerShotUi() {
   const bar = $('pshot');
@@ -4646,12 +4838,18 @@ function roleTargetGk(p) {
   const threatZ = carrier && carrier !== p ? carrier.z : ball.z;
   const [ldx, ldz] = norm2(threatX - ownGoalX, threatZ);
   const dist = Math.hypot(threatX - ownGoalX, threatZ);
-  const gkPos = statMul(p, 'gkPositioning');
+  const gkPos = gkm(p, 'gkPositioning');
   // 멀면 골라인 1~2m 앞, 가까워지면 최대 6m까지 선을 따라 전진 (상대와는 1.5m 이상 거리)
   let adv = dist > 40 ? 1.5 : dist > 20 ? 1.5 + (40 - dist) * 0.1 : 3.5 + (20 - dist) * 0.15;
   adv *= 0.85 + gkPos * 0.2;
   if (p.tacRole === 'sweeper') adv += dist > 25 ? 4 : 1.5;   // 스위퍼 키퍼: 더 앞에서 뒷공간 커버
-  adv = clamp(Math.min(adv, dist - 1.5), 0.5, p.tacRole === 'sweeper' ? 10 : 6.5);
+  // 1대1: 공 가진 상대가 18m 안이고 사이에 우리 수비가 없으면, 위치선정이 좋을수록 더 나와서 각도를 좁힘
+  let oneOnOne = false;
+  if (carrier && carrier !== p && carrier.isBlue !== p.isBlue && dist < STAT_FX.gk1v1.d) {
+    oneOnOne = !fieldPlayers(p.isBlue ? teamA : teamB).some(d => d.role !== 'GK' && Math.hypot(d.x - ownGoalX, d.z) < dist - 0.5 && segPointDist(d.x, d.z, carrier.x, carrier.z, ownGoalX, 0) < 2.5);
+    if (oneOnOne) adv += Math.max(0, gkPos - 0.3) * STAT_FX.gk1v1.k;
+  }
+  adv = clamp(Math.min(adv, dist - 1.5), 0.5, p.tacRole === 'sweeper' ? 10 : oneOnOne ? STAT_FX.gk1v1.max : 6.5);
   let tx = ownGoalX + ldx * adv;
   let tz = ldz * adv;
   tx = clamp(tx, boxMinX + 0.3, boxMaxX - 0.3);
@@ -4668,9 +4866,9 @@ function roleTargetGk(p) {
 }
 
 /** 키 · 몸무게 체감 (아주 미세하게): 무거울수록 최고 속도 · 가속이 아주 조금 느리지만 몸싸움이 조금 강함 · 키가 클수록 공중볼에 조금 유리 */
-const bodySpeedMul = p => clamp(1 - ((p.weight || 76) - 76) * 0.0009 - ((p.height || 181) - 181) * 0.0004, 0.975, 1.02);
-const bodyStrengthMul = p => clamp(1 + ((p.weight || 76) - 76) * 0.002, 0.96, 1.04);
-const bodyReachAdd = p => clamp(((p.height || 181) - 181) * 0.004, -0.06, 0.06);
+const bodySpeedMul = p => clamp(1 - Math.max(0, (p.weight || 76) - 76) * STAT_FX.body.wSpd - ((p.height || 181) - 181) * 0.0004, 0.95, 1.02); // 무거우면 약간 느림
+const bodyStrengthMul = p => clamp(1 + ((p.weight || 76) - 76) * STAT_FX.body.wStr, 0.92, 1.08);  // 체중: 몸싸움 유리
+const bodyReachAdd = p => clamp(((p.height || 181) - 181) * STAT_FX.body.hReach, -0.12, 0.12); // 키: 공중볼에 닿는 높이
 function maxRunSpeed(p) {
   return (p.role === 'GK' ? SPRINT * 0.88 : SPRINT) * statMul(p, 'speed') * sprintMult(p) * bodySpeedMul(p);
 }
@@ -4680,8 +4878,17 @@ function moveToward(p, tx, tz, speed) {
   const [dx, dz] = norm2(tx - p.x, tz - p.z);
   const d = Math.hypot(tx - p.x, tz - p.z);
   if (d < 0.4) { p.vx *= 0.7; p.vz *= 0.7; return; }
-  p.vx = dx * speed; p.vz = dz * speed;
+  steerVel(p, dx * speed, dz * speed);
   p.faceX = dx; p.faceZ = dz;
+}
+/** AI 속도 맞추기: 빨라질 땐 가속력만큼 · 꺾을 땐 민첩성 · 밸런스만큼 (느려질 땐 빠르게) */
+function steerVel(p, tvx, tvz) {
+  const cur = Math.hypot(p.vx, p.vz), tgt = Math.hypot(tvx, tvz);
+  const cos = cur > 0.01 && tgt > 0.01 ? (p.vx * tvx + p.vz * tvz) / (cur * tgt) : 1;
+  const A = STAT_FX.accel, T = STAT_FX.aiTurn;
+  const w = clamp((1 - cos) / 1.2, 0, 1);
+  const a = (tgt > cur ? A.lo + sm(p, 'accel') * A.k : 0.35) * (1 - w) + clamp(T.lo + sm(p, 'agility') * T.agi + sm(p, 'balance') * T.bal, 0.08, 0.6) * w;
+  p.vx += (tvx - p.vx) * a; p.vz += (tvz - p.vz) * a;
 }
 
 function inPenaltyBox(x, z, blueBox) {
@@ -4764,8 +4971,8 @@ function aiGk(p) {
   }
 
   if (inPens && !ball.owner && !ball.holdByGk && ball.lastShot && ball.shotTeamBlue !== p.isBlue) {
-    const reaction = statMul(p, 'reaction');
-    const diving = statMul(p, 'diving');
+    const reaction = gkm(p, 'reaction');
+    const diving = gkm(p, 'diving');
     const ownGoalX = p.isBlue ? -FIELD_W / 2 : FIELD_W / 2;
     const toLine = ball.vx !== 0 ? (ownGoalX - ball.x) / ball.vx : -1;
     if (toLine <= 0 || toLine > 40) return;
@@ -4819,7 +5026,7 @@ function gkShotLogic(p) {
   if (!toward) return false;
   let S = p.gs;
   if (!S || S.id !== ball.kph) {
-    const reaction = statMul(p, 'reaction'), gkPos = statMul(p, 'gkPositioning');
+    const reaction = gkm(p, 'reaction'), gkPos = gkm(p, 'gkPositioning');
     const sd0 = Math.hypot((ball.shotX0 ?? ball.x) - goalX, ball.shotZ0 ?? ball.z);
     // 반응 속도 · 위치선정(미리 자세): 가까이서 슛하려는 상대 앞에선 이미 자세를 잡고 있어 판단이 빠름
     const readF = (G.react + (1.1 - reaction) * G.reactStat) * (1 + G.posRead * (0.75 - gkPos)) * clamp(G.closeRead + sd0 / G.closeReadD * (1 - G.closeRead), G.closeRead, 1);
@@ -4833,15 +5040,15 @@ function gkShotLogic(p) {
   if (!pr) return true;
   const { plane, line } = pr;
   const onTarget = line && Math.abs(line.z) < GOAL_W / 2 + 0.3 && line.y < GOAL_H + 0.25;
-  const diving = statMul(p, 'diving');
+  const diving = gkm(p, 'diving');
   const gap = plane.z + S.err * clamp(plane.t / 25, 0.3, 1) - p.z, ag = Math.abs(gap); // 멀리서 온 공일수록 판단 오차가 남음 (가까울수록 눈으로 보고 보정)
   const standR = G.standReach;
-  const diveSpd = G.diveSpd * (0.75 + diving * 0.3);       // 프레임당 옆으로 날아가는 거리
+  const diveSpd = G.diveSpd * (0.7 + diving * 0.42);       // 프레임당 옆으로 날아가는 거리
   // 슛 거리: 가까운 슛은 잘 들어가고, 먼 슛은 볼 시간이 많아 잘 막음
   const shotD = Math.hypot((ball.shotX0 ?? ball.x) - goalX, ball.shotZ0 ?? ball.z);
   const farK = clamp((shotD - G.farFrom) / G.farSpan, 0, 1), nearK = clamp((G.nearTo - shotD) / G.nearTo, 0, 1);
-  const diveMax = G.diveMax * (0.8 + diving * 0.25) * (1 + farK * G.farReach); // 다이빙으로 커버하는 최대 거리
-  const spreadZ = G.spreadZ + (statMul(p, 'reaction') - 0.7) * G.spreadStat; // 팔다리를 벌려 막는 범위
+  const diveMax = G.diveMax * (0.75 + diving * 0.36) * (1 + farK * G.farReach); // 다이빙으로 커버하는 최대 거리
+  const spreadZ = G.spreadZ + (gkm(p, 'reaction') - 0.7) * G.spreadStat; // 팔다리를 벌려 막는 범위
   if (!reading && S.mode !== 'dive' && S.mode !== 'spread' && S.mode !== 'jump') {
     if (!onTarget && !S.locked) {
       // 빗나가는 슛: 몸만 살짝 따라가며 지켜봄
@@ -4858,7 +5065,7 @@ function gkShotLogic(p) {
       // 몸 가까이: 다이빙 없이 옆걸음으로 맞춰 손으로
       S.mode = 'set';
       p.z += clamp(gap, -G.stepSpd, G.stepSpd);
-    } else if (plane.t <= G.closeT && ag <= standR + spreadZ - 0.2 && plane.y < 2.0) {
+    } else if (plane.t <= G.closeT && ag <= spreadZ - 0.1 && plane.y < 2.0) { // 벌린 팔다리가 실제로 닿는 범위 안일 때만 (예전엔 닿지 않는 공도 벌리기를 골라 실점)
       // 아주 가까운 거리에서 빠르게 온 슛: 몸을 날리지 않고 팔다리를 벌려 막음 (반사 블록)
       S.mode = 'spread'; S.dir = Math.sign(gap) || 1; S.jt = 0;
     } else if (ag <= standR + diveMax + 0.4) {
@@ -4886,9 +5093,9 @@ function gkShotLogic(p) {
     const mv = Math.min(diveSpd, Math.max(0, S.left));
     p.z += S.dir * mv; S.left -= mv;
     // 높은 쪽은 몸을 띄워 손을 위로 뻗음
-    p.jumpY = Math.max(p.jumpY || 0, Math.sin(Math.PI * clamp(S.diveT / 26, 0, 1)) * (S.high ? 1.0 : 0.3));
+    p.jumpY = Math.max(p.jumpY || 0, Math.sin(Math.PI * clamp(S.diveT / 26, 0, 1)) * (S.high ? 1.0 : 0.3) * gkJumpK(p));
   }
-  if (S.mode === 'jump') { S.jt++; p.jumpY = Math.max(p.jumpY || 0, Math.sin(Math.PI * clamp(S.jt / 22, 0, 1)) * G.jumpH); }
+  if (S.mode === 'jump') { S.jt++; p.jumpY = Math.max(p.jumpY || 0, Math.sin(Math.PI * clamp(S.jt / 22, 0, 1)) * G.jumpH * gkJumpK(p)); }
   if (S.mode === 'spread') { S.jt++; p.z += S.dir * Math.min(0.05, Math.abs(gap)); }
   p.gkPose = S.mode === 'jump' ? 'up' : S.mode === 'spread' ? 'spread' : null;
   p.gkPoseT = 20;
@@ -4904,12 +5111,12 @@ function gkShotLogic(p) {
       const dz = bz - p.z;
       let reachZ, reachLo, reachHi;
       if (S.mode === 'dive') {
-        const side = Math.sign(dz) === S.dir ? G.diveArm + (S.high ? 0.1 : 0) : 0.45; // 날아간 쪽으로 팔이 뻗어 있음
-        reachZ = side; reachLo = S.high ? 0.5 : 0; reachHi = S.high ? 2.6 + (p.jumpY || 0) * 0.35 : 1.6;
-      } else if (S.mode === 'jump') { reachZ = 0.85; reachLo = 0.9; reachHi = 2.45 + (p.jumpY || 0); }  // 위로 뻗은 손
+        const side = Math.sign(dz) === S.dir ? G.diveArm + (S.high ? 0.1 : 0) + bodyReachAdd(p) * 0.6 + (diving - 0.45) * STAT_FX.gkDive.arm : 0.45; // GK 다이빙: 더 멀리 뻗음 // 날아간 쪽으로 팔이 뻗어 있음 (키가 크면 조금 더)
+        reachZ = side; reachLo = S.high ? 0.5 : 0; reachHi = (S.high ? 2.6 + (p.jumpY || 0) * 0.35 : 1.6) + bodyReachAdd(p);
+      } else if (S.mode === 'jump') { reachZ = 0.85; reachLo = 0.9; reachHi = 2.45 + (p.jumpY || 0) + bodyReachAdd(p); }  // 위로 뻗은 손 (키)
       else if (S.mode === 'spread') { reachZ = spreadZ; reachLo = 0; reachHi = 1.9; }                  // 팔다리를 벌린 블록
       else if (reading) { reachZ = 0.6; reachLo = 0; reachHi = 1.95; }                                // 반응 전: 몸에 맞은 공만
-      else { reachZ = 0.95; reachLo = 0; reachHi = 2.35; }
+      else { reachZ = 0.95 + bodyReachAdd(p) * 0.4; reachLo = 0; reachHi = 2.35 + bodyReachAdd(p); }
       if (Math.abs(dz) <= reachZ && by >= reachLo && by <= reachHi) {
         S.done = true;
         const edge = Math.abs(dz) / reachZ;                            // 1에 가까울수록 손끝
@@ -4917,8 +5124,9 @@ function gkShotLogic(p) {
         let ch = clamp(G.saveBase - edge * G.edgeLoss, 0.3, 0.97);
         ch *= clamp(1.3 - spd * G.speedLoss, 0.55, 1);
         if (ball.powerShot) ch *= 0.88;
+        if (S.mode === 'dive') ch *= clamp(1 + (diving - 0.45) * STAT_FX.gkDive.save, 0.75, 1.25); // GK 다이빙: 날아서 손에 닿은 공을 막는 확률
         if (ball.curl) ch *= 1 - ball.curl * 0.15;
-        ch *= 0.88 + statMul(p, 'handling') * 0.12;
+        ch *= 0.82 + gkm(p, 'handling') * 0.27; // 핸들링: 손에 닿은 공을 막는 확률 (보통 키퍼 = 예전과 같음)
         ch = clamp(ch * (1 + farK * G.farSave - nearK * G.nearLoss), 0.05, 0.97);
         if (Math.random() < ch) { ball.x = p.x; ball.z = bz; ball.y = Math.max(BALL_R, by); executeSave(p); }
         else { ball.vx *= 0.92; ball.vz += (Math.random() - 0.5) * 0.06; } // 손끝을 스치고 들어감
@@ -4929,7 +5137,7 @@ function gkShotLogic(p) {
 }
 
 function executeSave(p) {
-  const handling = statMul(p, 'handling');
+  const handling = gkm(p, 'handling');
   const spd = Math.hypot(ball.vx, ball.vz);
   registerSave(p);
   triggerSaveReplay();
@@ -5165,7 +5373,7 @@ function shapePoint(p, situation) {
   const backDepth = 21 * FSCALE;                        // 포백의 기본 깊이
   let depth = lineDepth + ((p.slotDepth ?? backDepth) - backDepth) * compact;
   if (p.role === 'ST' && !attack) depth = Math.min(depth, Math.max(lineDepth + 30, ballDepth - 3)); // 최전방은 공 근처에서 대기
-  depth += (posStat - 0.9) * 6;
+  depth += (posStat - 0.75) * STAT_FX.positioning.depth; // 위치선정: 공격 때 더 좋은 깊이
   depth += attack ? (R.da || 0) + (TT.atk === 'counter' && (p.role === 'ST' || p.role === 'WG') ? 5 : 0) : (R.dd || 0); // 역할 · 역습
   // 약간의 자유로움: 선수마다 천천히 다른 방향으로 흔들림
   const wander = Math.sin(simTime / 2300 + p.num * 1.7) * (1.5 + dumb(p) * 6);
@@ -5261,7 +5469,7 @@ function pickPresser(isBlue) {
   for (const p of team) {
     if (isBlue && p === getActive()) continue;
     const spd = SPRINT * 0.85 * statMul(p, 'speed') * sprintMult(p);
-    const t = Math.hypot(px - p.x, pz - p.z) / spd;
+    const t = Math.hypot(px - p.x, pz - p.z) / spd * (1 + STAT_FX.aggression.press * (0.65 - statMul(p, 'aggression'))); // 적극적인 선수가 먼저 압박하러 감
     let sc = -t;
     if ((carrier.x - p.x) * atk > -0.5) sc += 10;          // 이미 골문 쪽에 있음
     if (!danger && p.role === 'CB') sc -= 18;              // 멀 땐 센터백은 라인 유지
@@ -5537,7 +5745,7 @@ function desiredTarget(p, action) {
     if (fb && (fb.x - p.homeX) * atk > 6 && p.role === 'WG') tz = side * 10;
   } else if (action === 'MAKE_RUN') {
     const cap = p.isBlue ? line - 1.1 : line + 1.1;
-    tx = p.x + atk * (8 + (p.playerAttributes?.positioning || 0.5) * 4 * (0.85 + statMul(p, 'positioning') * 0.25));
+    tx = p.x + atk * (8 + (p.playerAttributes?.positioning || 0.5) * 4 * (0.7 + statMul(p, 'positioning') * STAT_FX.positioning.run)); // 위치선정: 침투 거리
     tx = p.isBlue ? Math.min(tx, cap, FIELD_W / 2 - 8) : Math.max(tx, cap, -FIELD_W / 2 + 8);
     // 수비수 사이 빈 틈으로 대각선 침투, 라인에 붙어서 스루패스를 기다림
     tz = lerp(p.z, findChannelZ(p), 0.7);
@@ -5662,8 +5870,9 @@ function decideLunge(p) {
   const facingAway = (c.faceX * gx + c.faceZ * gz) < -0.2;          // 공격수가 골문을 등짐
   const looseTouch = dist2(c, ball) > 0.7 && Math.hypot(c.vx, c.vz) > 0.15; // 빠르게 몰면서 공이 발에서 멂
   const danger = teamAi.danger?.[p.isBlue ? 'blue' : 'red'];
-  const def = statMul(p, 'defense');
-  let chance = 0.006 + def * 0.006 + dumb(p) * 0.03; // 낮은 리그는 성급하게 몸을 날림
+  const def = (statMul(p, 'standTackle') + statMul(p, 'marking')) / 2;
+  const AG = STAT_FX.aggression;
+  let chance = (0.006 + def * 0.006 + dumb(p) * 0.03) * (AG.lunge + statMul(p, 'aggression') * AG.lungeK); // 낮은 리그는 성급하게 몸을 날림 · 적극적일수록 자주
   if (facingAway) chance += 0.03;
   if (looseTouch) chance += 0.025;
   if (danger) chance += 0.02;
@@ -5674,6 +5883,8 @@ function decideLunge(p) {
 function steerOutfield(p) {
   if (p.role === 'GK' || p.sentOff) return;
   if (!p.targetPosition) p.targetPosition = { x: p.homeX, z: p.homeZ };
+  // 반응 속도: 공이 갑자기 바뀐 직후엔 하던 대로 움직이다가 늦게 반응
+  if (ball.joltF != null && !ball.owner && simFrame - ball.joltF < Math.max(0, 1.05 - statMul(p, 'reactions')) * STAT_FX.react) return;
   const situation = matchSituation(p);
   const presser = p.isBlue ? teamAi.bluePress : teamAi.redPress;
   p.actionLock = (p.actionLock || 0) - 1;
@@ -5750,6 +5961,7 @@ function steerOutfield(p) {
   const hurryLob = act === 'RECEIVE_BALL' && p.lobLand && d > 0.8; // 낙하지점까지는 감속 없이
   if (urgency >= 0.45 && hurryLob && !p.sprinting && canAiSprint(p, urgency)) { spd = SPRINT * sprintMult(p) * spdStat * 0.85; p.sprinting = true; }
   if (act !== 'PRESS_BALL' && act !== 'RUN_IN_BEHIND' && !hurryLob) spd *= clamp(d / (5.5 / Math.max(0.7, accStat)), 0.28, 1);
+  if (act === 'PRESS_BALL' || act === 'TRACK_RUNNER' || act === 'MARK_OPPONENT') spd *= 0.94 + sm(p, 'marking') * STAT_FX.marking.k; // 대인 수비: 상대를 따라붙는 속도
   if (act === 'PRESS_BALL') {
     const c = ball.owner;
     const cSpd = c ? Math.hypot(c.vx, c.vz) : 0;
@@ -5853,7 +6065,7 @@ function shotQuality(p, x = p.x, z = p.z) {
     const px = x + (goalX - x) * t, pz = z - z * t;
     if (Math.hypot(o.x - px, o.z - pz) < 1.0 + t * 1.6) q *= 0.55;
   }
-  return q * (0.8 + statMul(p, 'finishing') * 0.25);
+  return q * (0.8 + shotAcc(p, Math.hypot((p.isBlue ? FIELD_W / 2 : -FIELD_W / 2) - p.x, p.z)) * 0.25);
 }
 
 /** 앞쪽으로 가장 길게 뚫려 있는 드리블 방향 */
@@ -5953,7 +6165,7 @@ function aiTryShot(p, force = false) {
   const goalX = atk * FIELD_W / 2;
   const dist = Math.hypot(p.x - goalX, p.z);
   if (!force && shotQuality(p) < 0.12) return false;
-  const finish = statMul(p, 'finishing');
+  const finish = shotAcc(p, dist);
   const shotPow = statMul(p, 'shotPower');
   const fatigue = staminaFatigue(p);
   const gk = oppsOf(p).find(o => o.role === 'GK');
@@ -5962,9 +6174,9 @@ function aiTryShot(p, force = false) {
   if (Math.abs(p.z) > 6) side = -Math.sign(p.z);
   let aimZ = side * (GOAL_W / 2 - 0.75);
   decideKickFoot(p, goalX, aimZ);
-  const err = GOAL_W * (0.26 - finish * 0.15 + fatigue * 0.22 + dist * 0.004 + dumb(p) * 0.22) * footErr(p);
+  const err = GOAL_W * Math.max(0.03, 0.26 - finish * 0.15 + fatigue * 0.22 + dist * 0.004 + dumb(p) * 0.22) * footErr(p) * composureErr(p) * volleyErr(p);
   aimZ += (Math.random() - 0.5) * 2 * err;
-  const spd = clamp(1.0 + dist * 0.012, 1.0, 1.45) * (0.88 + shotPow * 0.2);
+  const spd = clamp(1.0 + dist * 0.012, 1.0, 1.45) * (0.82 + shotPow * STAT_FX.shotPow);
   const low = Math.random() < 0.55;
   const vy = ((low ? 0.05 + dist * 0.002 : 0.1 + dist * 0.006) + fatigue * 0.06) * 1.12;
   kickFrom(p, spd, goalX, aimZ, { lift: 0.08, vy, isShot: true, spin: { side: 0, top: 0.45 } });
@@ -6096,7 +6308,7 @@ function aiOpponent(p) {
 function tryHeading(p, force = false) {
   if (headingCd > 0 || phase !== 'play' || p.sentOff) return false;
   if (ball.owner || ball.holdByGk) return false;
-  if (ball.y < 1.1 || ball.y > 2.3 + clamp((statMul(p, 'heading') - 0.85) * 2.5, 0, 0.45) + bodyReachAdd(p)) return false; // 점프 높이까지 (키가 크면 아주 조금 더)
+  if (ball.y < 1.1 || ball.y > headReach(p)) return false; // 점프 + 키로 닿는 높이까지
   if (dist2(p, ball) > PLAYER_R + 1.35) return false;
 
   const isActive = p.isBlue && p === getActive();
@@ -6133,10 +6345,14 @@ function tryHeading(p, force = false) {
   }
 
   const towardGoal = Math.abs(tx) > FIELD_W / 2 - 5 && Math.sign(tx) === attackSign;
+  // 헤더: 헤딩 정확도 (압박 중이면 침착성) — 골문 쪽 헤딩은 좌우 오차, 패스 · 걷어내기도 방향이 조금 흔들림
+  const HF = STAT_FX.head, hErr = (HF.err + Math.max(0, 1 - statMul(p, 'heading')) * HF.errK) * composureErr(p);
+  if (towardGoal) tz += gauss() * hErr;
+  else { tx += gauss() * hErr * 1.5; tz += gauss() * hErr * 1.5; }
   ball.owner = null;
   ball.holdByGk = null;
   const [dx, dz] = norm2(tx - ball.x, tz - ball.z);
-  const headPow = 0.85 + statMul(p, 'heading') * 0.25;
+  const headPow = 0.8 + statMul(p, 'heading') * HF.pow; // 헤더: 세기
   ball.vx = dx * (towardGoal ? 0.8 : 0.6) * headPow;
   ball.vz = dz * (towardGoal ? 0.8 : 0.6) * headPow;
   ball.vy = towardGoal ? -0.02 : 0.12; // 골을 노린 헤딩은 아래로 내려찍기
@@ -6217,10 +6433,19 @@ function tryPossess(p) {
   const wantHead = p.isBlue && p === getActive() && keys.KeyD;
   const rcvMe = pendingReceiver === p || (p.lobLand && p.lobLand.ttl > 0) || ball.pass?.to === p;
   if (!ball.owner && !wantHead && (rcvMe || loft) && ball.y < 2.5 && ball.vy <= 0.16) {
-    const ctl = clamp(statMul(p, 'dribbling'), 0.6, 1.3);
-    const reach = PLAYER_R + (rcvMe ? 1.05 : 0.8) + (ctl - 0.85) * 0.5;
+    const ctl = clamp(statMul(p, 'ballControl'), 0.4, 1.3); // 볼 컨트롤: 받는 범위 · 트래핑 시간 · 튀어 나감
+    const reach = PLAYER_R + (rcvMe ? 1.05 : 0.8) + (ctl - 0.75) * 0.5;
     const nx = ball.x + ball.vx * BALL_SPEED, nz = ball.z + ball.vz * BALL_SPEED;
     if (Math.min(dist2(p, ball), segPointDist(p.x, p.z, ball.x, ball.z, nx, nz)) <= reach) {
+      // 볼 컨트롤이 낮으면 빠른 공을 받을 때 첫 터치가 튀어 나감 (공은 그대로 루즈볼 · 속도만 줄어듦)
+      const bsp = Math.hypot(ball.vx, ball.vz);
+      if (p.heavyKph !== ball.kph && Math.random() < clamp((0.75 - ctl) * STAT_FX.control.heavy, 0, STAT_FX.control.cap) * clamp((bsp - 0.4) / 0.6, 0, 1.2)) {
+        p.heavyKph = ball.kph;
+        const [hx, hz] = norm2(ball.vx || p.faceX, ball.vz || p.faceZ);
+        ball.vx = hx * (0.12 + bsp * 0.2); ball.vz = hz * (0.12 + bsp * 0.2); ball.vy = Math.max(0, ball.vy) * 0.3;
+        touchBall(p); p.lobLand = null; if (pendingReceiver === p) pendingReceiver = null;
+        return;
+      }
       ball.owner = p;
       ball.lockT = 4;
       ball.fromThrow = false;
@@ -6230,7 +6455,7 @@ function tryPossess(p) {
       if (!p.isBlue) p.aiTimer = 10 + Math.random() * 14;
       // 몸 쪽으로 받아 냄: 공이 날아온 방향으로 계속 달리던 속도는 조금 줄임 · 공은 몇 프레임에 걸쳐 발 앞으로
       p.vx *= 0.8; p.vz *= 0.8;
-      if (ball.y > 0.5 || dist2(p, ball) > PLAYER_R + 0.5) ball.trap = { p, t: 0, T: Math.round(6 + Math.min(ball.y, 2.2) * 3 + (1.2 - ctl) * 4), x: ball.x, z: ball.z, y: ball.y };
+      if (ball.y > 0.5 || dist2(p, ball) > PLAYER_R + 0.5) ball.trap = { p, t: 0, T: Math.round(6 + Math.min(ball.y, 2.2) * 3 + Math.max(0, 1.2 - ctl) * STAT_FX.control.trap), x: ball.x, z: ball.z, y: ball.y };
       touchBall(p);
       if (pendingReceiver === p) pendingReceiver = null;
       if (p.isBlue && switchLock <= 0) setActive(p);
@@ -6244,10 +6469,10 @@ function tryPossess(p) {
     // 공중볼 경합: 받을 선수와 수비수가 함께 닿으면 한 번만 판정 (헤딩 능력 · 공까지 거리)
     const rcv = ball.pass?.to || pendingReceiver;
     if (rcv && !ball.owner && rcv.isBlue !== p.isBlue) {
-      if (dist2(p, ball) > PLAYER_R + 1.35 || headingCd > 0 || ball.y > 2.3 + clamp((statMul(p, 'heading') - 0.85) * 2.5, 0, 0.45) + bodyReachAdd(p)) return; // 닿을 때만 경합
+      if (dist2(p, ball) > PLAYER_R + 1.35 || headingCd > 0 || ball.y > headReach(p)) return; // 닿을 때만 경합
       if (ball.airContest === undefined) {
-        const ps = statMul(p, 'heading') - dist2(p, ball) * 0.22 + bodyReachAdd(p) * 0.5;
-        const rs = statMul(rcv, 'heading') - dist2(rcv, ball) * 0.22 + 0.08 + bodyReachAdd(rcv) * 0.5; // 받기로 한 선수가 조금 유리
+        const ps = aerialScore(p) - dist2(p, ball) * 0.22;
+        const rs = aerialScore(rcv) - dist2(rcv, ball) * 0.22 + 0.08; // 받기로 한 선수가 조금 유리
         ball.airContest = Math.random() < clamp(0.45 + (ps - rs) * 1.4, 0.1, 0.8);
         emitEvent('aerial', { by: p, won: ball.airContest, msg: `공중볼 경합 — ${pname2(p)} vs ${pname2(rcv)}: ${ball.airContest ? '수비 승' : '공격 승'}` });
       }
@@ -6262,7 +6487,10 @@ function tryPossess(p) {
   const contest = ball.owner && ball.owner !== p && ball.owner.isBlue !== p.isBlue;
   // 빠른 공은 이번 프레임에 지나갈 '선분' 전체로 검사 (선수를 뚫고 지나가지 않게)
   const reachD = ball.owner ? dist2(p, ball) : Math.min(dist2(p, ball), segPointDist(p.x, p.z, ball.x, ball.z, ball.x + ball.vx * BALL_SPEED, ball.z + ball.vz * BALL_SPEED));
-  if (reachD > PLAYER_R + (contest ? 1.2 : 0.85)) return;
+  let extra = 0;
+  if (!ball.owner && ball.pass && ball.pass.team !== p.isBlue) { const I = STAT_FX.intercept; extra = clamp((statMul(p, 'interceptions') - 0.65) * I.k, I.min, I.max); } // 가로채기: 상대 패스 길목
+  else if (!ball.owner && !ball.pass) extra = clamp((statMul(p, 'reactions') - 0.65) * STAT_FX.looseReach, -0.15, 0.18); // 반응 속도: 루즈볼
+  if (reachD > PLAYER_R + (contest ? 1.2 : 0.85) + extra) return;
 
   if (ball.owner && ball.owner !== p) {
     if (ball.owner.isBlue === p.isBlue) return; // 같은 팀 공은 뺏지 않음
@@ -6366,7 +6594,7 @@ function updateDribble() {
     const sk = clamp((spd - WALK) / (SPRINT - WALK), 0, 1); // 0 = 천천히 · 1 = 전력 질주
     let dr = owner.drib;
     if (!dr || dr.t >= dr.T) {
-      dr = owner.drib = { t: 0, T: Math.round(lerp(D.touchSlow, D.touchSprint, sk)), far: lerp(D.farSlow, D.farSprint, sk) };
+      dr = owner.drib = { t: 0, T: Math.round(lerp(D.touchSlow, D.touchSprint, sk)), far: lerp(D.farSlow, D.farSprint, sk) * clamp(1.25 - statMul(owner, 'dribbling') * STAT_FX.dribble.far, 0.75, 1.15) }; // 드리블: 잘할수록 공이 발에 가까움
       if (!(owner.kickAnim > 0)) { owner.touchAnim = D.touchAnimF; owner.kickLeft = owner.preferredFoot === 'left'; } // 주발로 터치하는 다리 동작
     }
     dr.t++;
@@ -6397,22 +6625,21 @@ const DRIBBLE = {
 
 // 체력에 따른 저하는 statMul(스탯 감소)에서 처리하므로 여기서는 추가 감속 없음
 function sprintMult(p) { return 1; }
-function skillMult(p) { return 1; }
 /** 슛/패스 흔들림용 피로도 (0~0.47). 스탯 감소량에 비례 */
 function staminaFatigue(p) { return staminaPenalty(p) / 60; }
 
 function updateStamina(p, dtSec, isSprinting, isControlled) {
   if (fkMode) { p.stamina = 100; return; } // 프리킥 모드: 체력 소모 없음
-  const regen = statMul(p, 'staminaRegen');
+  const regen = statMul(p, 'staminaRegen'), SF = STAT_FX.stamina;
   if (isSprinting) {
-    p.stamina = Math.max(0, p.stamina - 2.7 * dtSec);
+    p.stamina = Math.max(0, p.stamina - 2.7 * dtSec * clamp(SF.drain - regen * SF.k, 0.6, 1.4)); // 스태미너: 질주 소모량
     return;
   }
   if (isControlled) {
     p.stamina = Math.max(0, p.stamina - 0.096 * dtSec);
     return;
   }
-  p.stamina = Math.min(100, p.stamina + 1.68 * regen * dtSec);
+  p.stamina = Math.min(100, p.stamina + 1.68 * (SF.regen + regen * SF.rk) * 0.75 * dtSec); // 스태미너: 회복 (보통 0.65 → 예전과 비슷)
 }
 
 // ===== 파울 / 카드 =====
@@ -6468,8 +6695,8 @@ function tackleFoul(tackler, carrier, won) {
   const [cfx, cfz] = norm2(carrier.faceX, carrier.faceZ);
   const [tx, tz] = norm2(carrier.x - tackler.x, carrier.z - tackler.z);
   const fromBehind = tx * cfx + tz * cfz > 0.5;
-  const def = statMul(tackler, 'defense');
-  let chance = 0.03 + (tackler.sprinting ? 0.06 : 0) + (fromBehind ? 0.15 : 0) - def * 0.02;
+  const def = statMul(tackler, 'standTackle');
+  let chance = 0.03 + (tackler.sprinting ? 0.06 : 0) + (fromBehind ? 0.15 : 0) - def * 0.02 + (statMul(tackler, 'aggression') - 0.65) * STAT_FX.aggression.foul;
   if (won) chance *= 0.35;
   if (Math.random() >= clamp(chance, 0.005, 0.3)) return false;
   let yellow;
@@ -6534,7 +6761,7 @@ function updatePlayer(p, isActive, dtSec) {
   if (p.dispossessCd > 0) p.dispossessCd--;
   if (p.kickAnim > 0) p.kickAnim--;
   if (p.touchAnim > 0) p.touchAnim--;
-  if (p.dive > 0) p.dive--;
+  if (p.dive > 0) { p.dive--; if (p.dive === 0 && p.role === 'GK' && ball.holdByGk !== p && !inPens) p.stun = Math.max(p.stun || 0, Math.round(clamp(1.2 - statMul(p, 'agility'), 0.1, 1) * STAT_FX.gkGetUp)); } // 키퍼: 다이빙 뒤 일어나는 시간 (민첩성)
   if (p.dive <= 0 && p.role === 'GK' && !p.penDive && p.jumpY > 0) p.jumpY = Math.max(0, p.jumpY - 0.05);
   p.sprinting = false;
   if (p.jumpY > 0) p.jumpY = Math.max(0, p.jumpY - 0.04);
@@ -6640,9 +6867,9 @@ function updatePlayer(p, isActive, dtSec) {
         [p.faceX, p.faceZ] = turnToward(p.faceX || ix, p.faceZ || iz, ix, iz, rate);
         // E를 누르고 있거나 공이 멀면 전력질주 — 가까워졌다고 갑자기 걷지 않음
         p.sprinting = (keys.KeyE || keys.ShiftLeft || keys.ShiftRight || dist2(p, ball) > 7 || (p.runTarget && p.runTarget.ttl > 0)) && p.stamina > 3;
-        const want = (p.sprinting ? SPRINT * sprintMult(p) : WALK * 1.3) * statMul(p, 'speed');
+        const want = (p.sprinting ? SPRINT * sprintMult(p) : WALK * 1.3) * statMul(p, 'speed') * bodySpeedMul(p);
         const cur = Math.hypot(p.vx, p.vz);
-        const spd = want >= cur ? lerp(cur, want, 0.35) : lerp(cur, want, 0.12); // 감속은 천천히
+        const spd = want >= cur ? lerp(cur, want, STAT_FX.accel.lo + sm(p, 'accel') * STAT_FX.accel.k) : lerp(cur, want, 0.12); // 가속력 · 감속은 천천히
         p.vx = p.faceX * spd;
         p.vz = p.faceZ * spd;
       } else {
@@ -6655,8 +6882,8 @@ function updatePlayer(p, isActive, dtSec) {
       p.sprinting = !!wantSprint;
       const spdStat = statMul(p, 'speed');
       const accStat = statMul(p, 'accel');
-      const base = (p.role === 'GK' ? WALK * 0.95 : WALK) * spdStat;
-      const sprint = (p.role === 'GK' ? SPRINT * 0.88 : SPRINT) * spdStat;
+      const base = (p.role === 'GK' ? WALK * 0.95 : WALK) * spdStat * bodySpeedMul(p);
+      const sprint = (p.role === 'GK' ? SPRINT * 0.88 : SPRINT) * spdStat * bodySpeedMul(p);
       // 공을 몰고 있으면 드리블 스탯만큼 조금 느려짐
       const dribPenalty = ball.owner === p ? 0.9 + statMul(p, 'dribbling') * 0.08 : 1;
       const targetSpd = (wantSprint ? sprint * sprintMult(p) : base) * dribPenalty;
@@ -6667,10 +6894,12 @@ function updatePlayer(p, isActive, dtSec) {
         const next = (dx || dz) ? lerp(cur, targetSpd, 0.2) : cur * 0.75;
         p.vx = p.faceX * next; p.vz = p.faceZ * next;
       } else if (dx || dz) {
-        const turnRate = 1 - Math.pow(0.9, dtSec * 60 * (0.85 + accStat * 0.3));
+        const T = STAT_FX.turn;
+        const agi = (T.lo + sm(p, 'agility') * T.agi + sm(p, 'balance') * T.bal) * (ball.owner === p ? 0.85 + sm(p, 'dribbling') * T.drib : 1); // 민첩성 · 밸런스 (공을 몰면 드리블)
+        const turnRate = 1 - Math.pow(0.9, dtSec * 60 * agi);
         [p.faceX, p.faceZ] = turnToward(p.faceX || dx, p.faceZ || dz, dx, dz, turnRate);
         const cur = Math.hypot(p.vx, p.vz);
-        const blend = clamp(0.2 + accStat * 0.55, 0.25, 0.85);
+        const blend = targetSpd > cur ? STAT_FX.accel.lo + accStat * STAT_FX.accel.k : 0.35; // 가속력: 최고 속력까지 걸리는 시간
         const next = lerp(cur, targetSpd, blend);
         p.vx = p.faceX * next;
         p.vz = p.faceZ * next;
@@ -6799,11 +7028,13 @@ function releaseOpponentGk() {
   }
   tx = clamp(tx, -FIELD_W / 2 + 6, FIELD_W / 2 - 6);
   tz = clamp(tz, -FIELD_H / 2 + 3, FIELD_H / 2 - 3);
-  const kickStat = statMul(gk, 'gkKicking');
+  const kickStat = gkm(gk, 'gkKicking');
   if (best) {
     aiExecutePass(gk, best, loft);
   } else {
-    const L = loftedLaunch(Math.hypot(tx - gk.x, tz - gk.z) * (0.9 + kickStat * 0.1), 0.6);
+    const KF = STAT_FX.gkKick, kq = KF.lo + kickStat * KF.k;               // GK 킥: 멀리 · 정확하게
+    tz += gauss() * Math.max(0, 1.05 - kickStat * 1.4) * 4;
+    const L = loftedLaunch(Math.hypot(tx - gk.x, tz - gk.z) * kq, 0.6);
     kickFrom(gk, L.spd, tx, tz, { lift: 0.05, vy: L.vy });
     stats.passes[1]++;
   }
@@ -7766,7 +7997,7 @@ function updateBallFree() {
   if (ball.owner || ball.holdByGk) return;
   if (phase !== 'play' && phase !== 'goal_pause' && phase !== 'fk_wait' && phase !== 'pen_celebrate') return;
 
-  const px = ball.x, py = ball.y, pz = ball.z;
+  const px = ball.x, py = ball.y, pz = ball.z, pvx = ball.vx, pvz = ball.vz;
   const hitFrame = stepBallPhysics(ball);
   // 승부차기: 이번 프레임 동안 공이 지나간 '선분' 전체로 키퍼 몸에 닿았는지 검사
   // (공이 빨라서 한 프레임 사이에 키퍼를 통과해 버리는 문제 방지)
@@ -7803,6 +8034,8 @@ function updateBallFree() {
     }
   }
 
+  // 공이 갑자기 꺾이거나 튕김(블록 · 선방 · 골대 · 태클) → AI는 반응 속도만큼 늦게 움직임 (steerOutfield)
+  if (!ball.owner && !ball.holdByGk && Math.hypot(ball.vx - pvx * BS_AIR, ball.vz - pvz * BS_AIR) > 0.2) ball.joltF = simFrame;
   if (phase === 'play') checkOutOfPlay();
 }
 
@@ -7945,7 +8178,7 @@ function endMatch(forceWinner = null) {
 
 // ===== 승부차기 =====
 /** 페널티 실력 (페널티 킥 65% + 골 결정력 35%, 체력 반영) */
-function penRating(p) { return statMul(p, 'penalty') * 0.65 + statMul(p, 'finishing') * 0.35; }
+function penRating(p) { return statMul(p, 'penalty') * 0.6 + statMul(p, 'finishing') * 0.25 + statMul(p, 'composure') * 0.15; }
 function penOrder(team) {
   // 페널티 실력 순, 키퍼는 마지막
   const rank = { ST: 0, WG: 1, MF: 2, FB: 3, CB: 4, GK: 5 }; // 실력이 같으면 공격수부터
@@ -7997,7 +8230,7 @@ function renderPenOrder() {
   const rows = u.order.map((p, i) => `
     <div class="po-row ${i === u.cur ? 'cur' : ''} ${i === u.sel ? 'sel' : ''} ${i < 5 ? 'first5' : ''}" data-i="${i}">
       <span class="po-n">${i + 1}</span>
-      <span class="po-name">${faceImg('sm')}<b class="po-pos">${escapeHtml(p.label)}</b>${p.num}번 ${p.role === 'GK' ? '골키퍼' : escapeHtml(p.position || p.label)}</span>
+      <span class="po-name">${faceImg('sm', p.tpl)}<b class="po-pos">${escapeHtml(p.label)}</b>${p.num}번 ${p.role === 'GK' ? '골키퍼' : escapeHtml(p.position || p.label)}</span>
       <span>${v(p, 'penalty')}</span><span>${v(p, 'finishing')}</span><span>${v(p, 'shotPower')}</span><span>${bars(p)}</span>
     </div>`).join('');
   el.innerHTML = `
@@ -8008,7 +8241,7 @@ function renderPenOrder() {
       </div>
       <div class="po-sub">승부차기 키커 선택</div>
       <div class="po-top">
-        <div class="po-face">${faceImg()}</div>
+        <div class="po-face">${faceImg('', top.tpl)}</div>
         <div class="po-topname"><b class="po-pos">${escapeHtml(top.label)}</b> ${top.num}번 선수</div>
         <div class="po-stat"><small>페널티 킥</small><b>${v(top, 'penalty')}</b></div>
         <div class="po-stat"><small>골 결정력</small><b>${v(top, 'finishing')}</b></div>
@@ -8755,7 +8988,8 @@ function syncMeshes() {
   if (carrier) { const h = updateHandMid(carrier); if (h) { ballMesh.position.set(h.x, h.y, h.z); ballShadow.position.set(h.x, 0.03, h.z); } }
   const h = Math.max(0, byr - BALL_R);
   ballShadow.scale.setScalar(1 + h * 0.18);
-  ballShadow.material.opacity = clamp(0.38 - h * 0.035, 0.1, 0.38);
+  ballShadow.material.opacity = ball.lastShot && !ball.owner ? SHOT_TRAIL.shadow : clamp(0.38 - h * 0.035, 0.1, 0.38); // 슛 중엔 그림자를 진하게
+  updateShotTrail(bxr, byr, bzr);
 
   // 로비: 선수는 3인칭 화면 기준으로 움직이므로 화살표도 실제 움직이는 방향 (경기용 getInputDir은 경기장 기준이라 어긋났음)
   const [inX, inZ] = phase === 'menu' ? (lobby.dir && lobbyCtlOn() ? lobby.dir : [0, 0]) : getInputDir();
@@ -9032,6 +9266,7 @@ function loop(now) {
   updateBgm();
   updateHud();
   updatePowerShotUi();
+  updateCurlTag();
   // 카메라도 보간된 위치를 따라가게 (잠시 바꿨다가 되돌림)
   const sv = [ball.x, ball.y, ball.z];
   ball.x = ix(ball, 'x', 'px'); ball.y = ix(ball, 'y', 'py'); ball.z = ix(ball, 'z', 'pz');
@@ -9931,7 +10166,7 @@ function renderLineup() {
     const order = [...team].sort((a, b) => (a.role === 'GK' ? -1 : 0) - (b.role === 'GK' ? -1 : 0));
     return `<div class="lu-team" style="--tc:${c.css}">
       <div class="lu-h"><svg viewBox="0 0 64 72">${crestSvg(c.css, escapeHtml(teamName(blue).slice(0, 1)))}</svg><div><b>${escapeHtml(teamName(blue))}</b><small>${escapeHtml(blue ? activeFormation : userSetup.cpuFormation || activeFormation)} · 능력치 ${blue ? teamOvr() : oppBase()}</small></div></div>
-      ${order.map((p, i) => `<div class="lu-row" style="animation-delay:${0.15 + i * 0.09}s">${faceImg('sm')}<span class="no">${p.num}</span><span class="po">${escapeHtml(p.label)}</span><span class="nm">${p.num}번 ${p.role === 'GK' ? '골키퍼' : escapeHtml(p.label)}</span><span class="ov">${ovr(p)}</span></div>`).join('')}
+      ${order.map((p, i) => `<div class="lu-row" style="animation-delay:${0.15 + i * 0.09}s">${faceImg('sm', p.tpl)}<span class="no">${p.num}</span><span class="po">${escapeHtml(p.label)}</span><span class="nm">${p.num}번 ${p.role === 'GK' ? '골키퍼' : escapeHtml(p.label)}</span><span class="ov">${ovr(p)}</span></div>`).join('')}
     </div>`;
   };
   const cupL = apcOpp?.kind === 'apc', lgL = apcOpp?.kind === 'league' ? currentLeague() : null;
@@ -10138,8 +10373,8 @@ const TUT_STEPS = {
     { sel: '#btn-apc-go', h: '결산', t: '대회가 끝나면 <b>결산하기</b>로 성적(8강 탈락 · 4강 탈락 · 준우승 · 우승)에 맞는 보상을 받아요.' },
   ],
   market: [
-    { sel: ['.dx-top', '#market-body .mk-bar'], h: '검색 · 필터', t: '<b>이름 · 국적 · 포지션</b>으로 검색하고, 구단 · 포지션별로 골라 볼 수 있어요.' },
-    { sel: ['.dx-own', '.dx-prog'], h: '보유한 선수', t: '<b>보유한 선수만</b>을 켜면 내가 가진 선수만 보여요. 가진 선수에는 <b>보유 N</b> 표시가 붙고, 옆에 도감 수집 수가 보여요.' },
+    { sel: ['.dx-top', '#market-body .mk-bar'], h: '검색 · 필터', t: '<b>이름 · 국적 · 포지션</b>으로 검색하고, <b>상세 검색</b>으로 카드 종류 · 시즌 · 포지션 · 구단 · 국적 · 오버롤 · 주발 조건을 같이 걸 수 있어요. 걸린 조건은 태그로 보이고, 태그를 누르면 그 조건만 풀려요.' },
+    { sel: ['.dx-own', '.dx-prog'], h: '보유한 선수', t: '<b>보유 · 미보유</b>로 내가 가진 카드만(또는 안 가진 카드만) 볼 수 있어요. 가진 선수에는 <b>보유 N</b> 표시가 붙고, 옆에 도감 수집 수(BS · SD 따로)가 보여요.' },
   ],
   club: [
     { sel: '.ci-top', h: '구단 레벨', t: '경기를 하면 <b>구단 EXP</b>가 쌓여 구단 레벨이 올라요.' },
@@ -10269,10 +10504,30 @@ function tutReplay() {
 }
 
 // ===== 이적시장 (선수 정보 · 능력치 보기) =====
-// ----- 이적시장 = 선수 도감: 모든 선수(8구단 160명 + 이적시장 30명) 검색 · 정보 보기 -----
-let mktUi = { f: 'all', club: 'all', q: '', sort: 'ovr', own: false };
+// ----- 이적시장 = 선수 도감: 모든 선수(BS 190명 + SD 카드) 검색 · 정보 보기 -----
+// 같은 선수라도 카드 종류(BS · SD)가 다르면 별도 카드 (tid가 다름: SD = SD_TID0 + sid)
+const CARD_KINDS = { BS: 'BS (Basic Start)', SD: 'SD (Sports Day)' }; // 카드 종류 이름
 const MKT_GROUPS = { all: ['전체', null], fw: ['공격', ['ST', 'LW', 'RW']], mf: ['미드필더', ['CAM', 'CM', 'CDM']], df: ['수비', ['CB', 'LB', 'RB']], gk: ['골키퍼', ['GK']] };
+const MKT_POS_GRP = [['fw', 'FW'], ['mf', 'MF'], ['df', 'DF'], ['gk', 'GK']];     // 포지션 그룹 (검색 화면 이름)
+const MKT_POS = ['ST', 'LW', 'RW', 'CAM', 'CM', 'CDM', 'LB', 'CB', 'RB', 'GK'];   // 세부 포지션
+const MKT_FOOT = { right: '오른발', left: '왼발', both: '양발' };                  // 오른발/왼발 = 주발 기준(양발잡이 포함) · 양발 = 약발 5
+const MKT_SORT = { ovr: '오버롤', name: '이름', age: '나이', height: '키' };
+const MKT_SORT_DIR = { ovr: 'desc', name: 'asc', age: 'asc', height: 'desc' };          // 정렬을 고를 때 기본 방향 (▲▼ 버튼으로 바꿈)
+const MKT_OVR = { min: 1, max: 150 };                                              // 오버롤 범위 입력 한계
+const emptyMktFilter = () => ({ q: '', kinds: [], seasons: [], grps: [], pos: [], clubs: [], nations: [], ovrMin: null, ovrMax: null, feet: [], own: 'all' });
+let mktUi = { ...emptyMktFilter(), sort: 'ovr', dir: 'desc', open: false };
 const ownedCount = tid => (ensureRoster(), userSetup.roster.filter(c => c.tid === tid).length);
+const dexKind = T => T.type || CARD_TYPE;
+const dexSeasonOf = T => (dexKind(T) === 'SD' ? '' : CARD_SEASON);
+const dexAll = () => [...playerDb(), ...sdPlayers()];
+/** 도감 수집 기록: 한 번이라도 얻은 선수 카드(tid) — 계정 저장 · 예전 계정은 지금 가진 카드부터 */
+function dexSeen() {
+  const s = new Set(Array.isArray(userSetup.dexSeen) ? userSetup.dexSeen : []);
+  let ch = !Array.isArray(userSetup.dexSeen);
+  for (const c of ensureRoster()) if (!s.has(c.tid)) { s.add(c.tid); ch = true; }
+  if (ch) userSetup.dexSeen = [...s];
+  return s;
+}
 function openMarket() {
   ensureInv();
   phase = 'market';
@@ -10286,57 +10541,131 @@ function nameFit(name) {
   const k = clamp(NAME_FIT.room / Math.max(em, 0.1), NAME_FIT.min, NAME_FIT.max);
   return k < NAME_FIT.max ? ` style="font-size:calc(var(--w) * ${k.toFixed(3)})"` : '';
 }
-function dexCard(T, cls = '') {
+function dexCard(T, cls = '', enh = 1, ovr = T.ovr) {
   const sd = T.type === 'SD';
-  return `<div class="fc ${sd ? 'sd ' : ''}${cls}"><span class="fc-glow"></span><span class="fc-ovr">${T.ovr}</span><span class="fc-pos">${T.pos}</span>
-    <img class="fc-face" src="${FACE_CARD}" alt=""><span class="fc-no e1">1</span>
+  return `<div class="fc ${sd ? 'sd ' : ''}${cls}"><span class="fc-glow"></span><span class="fc-ovr">${ovr}</span><span class="fc-pos">${T.pos}</span>
+    ${cardFace(T)}<span class="fc-no e${enh}">${enh}</span>
     <span class="fc-bot"><span class="fc-bs">${sd ? 'SD' : 'BS'}</span><span class="fc-nm"${nameFit(T.name)}>${escapeHtml(T.name)}</span></span></div>`;
 }
+const dexClubText = T => (dexKind(T) === 'SD' ? 'SD 카드' : clubName(T.club));
+/** 걸려 있는 조건 목록 [키, 값, 태그 글자] — 태그를 누르면 그 조건만 해제 */
+function mktTags() {
+  const f = mktUi, out = [];
+  if (f.q.trim()) out.push(['q', null, `검색: ${f.q.trim()}`]);
+  for (const v of f.kinds) out.push(['kinds', v, CARD_KINDS[v] || v]);
+  for (const v of f.seasons) out.push(['seasons', v, v ? `시즌 ${v}` : '시즌 없음']);
+  for (const v of f.grps) out.push(['grps', v, MKT_POS_GRP.find(g => g[0] === v)?.[1] || v]);
+  for (const v of f.pos) out.push(['pos', v, v]);
+  for (const v of f.clubs) out.push(['clubs', v, v === 'fa' ? '자유계약' : clubName(v)]);
+  for (const v of f.nations) out.push(['nations', v, v]);
+  if (f.ovrMin != null || f.ovrMax != null) out.push(['ovr', null, f.ovrMax == null ? `오버롤 ${f.ovrMin} 이상` : f.ovrMin == null ? `오버롤 ${f.ovrMax} 이하` : `오버롤 ${f.ovrMin}~${f.ovrMax}`]);
+  for (const v of f.feet) out.push(['feet', v, MKT_FOOT[v]]);
+  if (f.own !== 'all') out.push(['own', null, f.own === 'own' ? '보유한 카드만' : '안 가진 카드만']);
+  return out;
+}
+function mktClearTag(k, v) {
+  if (k === 'q') mktUi.q = '';
+  else if (k === 'ovr') { mktUi.ovrMin = null; mktUi.ovrMax = null; }
+  else if (k === 'own') mktUi.own = 'all';
+  else mktUi[k] = mktUi[k].filter(x => x !== v);
+}
+/** 모든 조건을 만족하는 선수만 (같은 칸 안에서 여러 개 고르면 그중 하나만 맞아도 됨) */
 function marketList() {
-  const g = MKT_GROUPS[mktUi.f][1], q = mktUi.q.trim().toLowerCase();
-  return playerDb().filter(T => (!g || g.includes(T.pos)) && (mktUi.club === 'all' || (mktUi.club === 'fa' ? !T.club : T.club === mktUi.club))
-      && (!q || T.name.toLowerCase().includes(q) || T.nation.includes(q) || T.pos.toLowerCase() === q) && (!mktUi.own || ownedCount(T.tid)))
-    .sort((a, b) => mktUi.sort === 'age' ? a.age - b.age : mktUi.sort === 'name' ? a.name.localeCompare(b.name, 'ko') : b.ovr - a.ovr || a.tid - b.tid);
+  const f = mktUi, q = f.q.trim().toLowerCase();
+  const posSet = new Set([...f.grps.flatMap(g => MKT_GROUPS[g]?.[1] || []), ...f.pos]);
+  const lo = f.ovrMin ?? -Infinity, hi = f.ovrMax ?? Infinity;
+  const dir = f.dir === 'asc' ? 1 : -1;
+  const key = { ovr: T => T.ovr, name: T => T.name, age: T => T.age || 0, height: T => T.height || 0 }[f.sort] || (T => T.ovr);
+  return dexAll().filter(T => {
+    const kind = dexKind(T);
+    if (q && !(T.name.toLowerCase().includes(q) || String(T.nation || '').includes(q) || T.pos.toLowerCase() === q)) return false;
+    if (f.kinds.length && !f.kinds.includes(kind)) return false;
+    if (f.seasons.length && !f.seasons.includes(dexSeasonOf(T))) return false;
+    if (posSet.size && !posSet.has(T.pos)) return false;
+    if (f.clubs.length && !(kind === 'BS' && f.clubs.includes(T.club || 'fa'))) return false; // SD 카드는 구단 없음
+    if (f.nations.length && !f.nations.includes(T.nation)) return false;
+    if (T.ovr < lo || T.ovr > hi) return false;
+    if (f.feet.length && !f.feet.some(ft => (ft === 'both' ? T.weakFoot >= 5 : (T.foot || 'right') === ft))) return false;
+    if (f.own !== 'all' && (f.own === 'own') !== (ownedCount(T.tid) > 0)) return false;
+    return true;
+  }).sort((a, b) => { const x = key(a), y = key(b); const c = typeof x === 'string' ? x.localeCompare(y, 'ko') : x - y; return (c * dir) || (b.ovr - a.ovr) || a.tid - b.tid; });
 }
 function renderMarket(keepFocus = false) {
   const el = $('market-body');
   if (!el) return;
-  const list = marketList();
-  const total = playerDb().length, ownKinds = new Set(ensureRoster().map(c => c.tid)).size;
-  const clubs = [['all', '전체 구단'], ...TEAM_COLORS.map(c => [c.id, clubName(c.id)]), ['fa', '자유계약(이적시장)']];
+  const list = marketList(), all = dexAll(), seen = dexSeen();
+  const prog = k => { const L = k ? all.filter(T => dexKind(T) === k) : all; return [L.filter(T => seen.has(T.tid)).length, L.length]; };
+  const [pa, ta] = prog(), [pb, tb] = prog('BS'), [ps, ts] = prog('SD');
+  const f = mktUi;
+  const nations = [...new Set(all.map(T => T.nation).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'ko'));
+  const seasons = [...new Set(all.map(dexSeasonOf))];
+  const chips = (k, items) => items.map(([v, n]) => `<button type="button" class="chip ${f[k].includes(v) ? 'active' : ''}" data-fk="${k}" data-fv="${escapeHtml(v)}">${escapeHtml(n)}</button>`).join('');
+  const tags = mktTags();
   el.innerHTML = `<div class="dx-top">
-      <div class="dx-search"><input id="dx-q" type="search" placeholder="선수 이름 · 국적 · 포지션 검색" value="${escapeHtml(mktUi.q)}"></div>
-      <select id="dx-club">${clubs.map(([k, n]) => `<option value="${k}" ${mktUi.club === k ? 'selected' : ''}>${n}</option>`).join('')}</select>
-      <label class="dx-own"><input type="checkbox" id="dx-own" ${mktUi.own ? 'checked' : ''}> 보유한 선수만</label>
-      <span class="dx-prog">도감 수집 <b>${ownKinds}</b> / ${total}</span>
+      <div class="dx-search"><input id="dx-q" type="search" placeholder="선수 이름 · 국적 · 포지션 검색" value="${escapeHtml(f.q)}"></div>
+      <button type="button" class="chip dx-fbtn ${f.open ? 'active' : ''}" id="dx-fbtn">🔍 상세 검색${tags.length ? ` <b>${tags.length}</b>` : ''}</button>
+      <span class="dx-own">${[['all', '전체'], ['own', '보유'], ['not', '미보유']].map(([k, n]) => `<button type="button" class="chip ${f.own === k ? 'active' : ''}" data-own="${k}">${n}</button>`).join('')}</span>
+      <span class="dx-prog" title="한 번이라도 얻은 카드">도감 수집 <b>${pa}</b> / ${ta} <small>BS ${pb}/${tb} · SD ${ps}/${ts}</small></span>
     </div>
-    <div class="mk-bar">${Object.entries(MKT_GROUPS).map(([k, [n]]) => `<button type="button" class="chip ${mktUi.f === k ? 'active' : ''}" data-f="${k}">${n}</button>`).join('')}
-      <span class="mk-sp"></span><span class="mk-sl">${list.length}명 · 정렬</span>${[['ovr', '오버롤'], ['age', '나이'], ['name', '이름']].map(([k, n]) => `<button type="button" class="chip ${mktUi.sort === k ? 'active' : ''}" data-s="${k}">${n}</button>`).join('')}</div>
-    <div class="dx-grid">${list.map(T => { const n = ownedCount(T.tid); return `<button type="button" class="dx-item ${n ? 'own' : 'none'}" data-id="${T.tid}">${dexCard(T)}<span class="dx-meta"><b>${escapeHtml(T.name)}</b><small>${T.nation} · ${clubName(T.club)}</small></span>${n ? `<span class="dx-own-b">보유 ${n}</span>` : ''}</button>`; }).join('') || '<div class="dx-empty">검색 결과가 없어요</div>'}</div>`;
+    <div class="dx-filter ${f.open ? 'show' : ''}">
+      <div class="dxf-row"><span>카드 종류</span><div>${chips('kinds', Object.entries(CARD_KINDS))}</div></div>
+      <div class="dxf-row"><span>카드 시즌</span><div>${chips('seasons', seasons.map(s => [s, s || '시즌 없음 (SD)']))}</div></div>
+      <div class="dxf-row"><span>포지션</span><div>${chips('grps', MKT_POS_GRP)}<i class="dxf-sep"></i>${chips('pos', MKT_POS.map(p => [p, p]))}</div></div>
+      <div class="dxf-row"><span>소속 구단</span><div>${chips('clubs', [...TEAM_COLORS.map(c => [c.id, clubName(c.id)]), ['fa', '자유계약']])}</div></div>
+      <div class="dxf-row"><span>국적</span><div>${chips('nations', nations.map(n => [n, n]))}</div></div>
+      <div class="dxf-row"><span>오버롤</span><div><input type="number" id="dx-omin" min="${MKT_OVR.min}" max="${MKT_OVR.max}" placeholder="최소" value="${f.ovrMin ?? ''}"> ~ <input type="number" id="dx-omax" min="${MKT_OVR.min}" max="${MKT_OVR.max}" placeholder="최대" value="${f.ovrMax ?? ''}"></div></div>
+      <div class="dxf-row"><span>주발</span><div>${chips('feet', Object.entries(MKT_FOOT))}<small class="dxf-note">오른발 · 왼발 = 주발 기준(양발잡이 포함) · 양발 = 약발 5</small></div></div>
+    </div>
+    <div class="mk-bar"><div class="dx-tags">${tags.map(([k, v, n]) => `<button type="button" class="dx-tag" data-tk="${k}" data-tv="${escapeHtml(v ?? '')}">${escapeHtml(n)} <i>✕</i></button>`).join('') || '<small class="dx-notag">걸린 조건 없음</small>'}${tags.length ? '<button type="button" class="chip dx-reset" id="dx-reset">필터 초기화</button>' : ''}</div>
+      <span class="mk-sp"></span><span class="mk-sl">${list.length}명 · 정렬</span>${Object.entries(MKT_SORT).map(([k, n]) => `<button type="button" class="chip ${f.sort === k ? 'active' : ''}" data-s="${k}">${n}</button>`).join('')}<button type="button" class="chip" id="dx-dir" title="정렬 방향">${f.dir === 'asc' ? '▲ 오름차순' : '▼ 내림차순'}</button></div>
+    <div class="dx-grid">${list.map(T => { const n = ownedCount(T.tid); return `<button type="button" class="dx-item ${n ? 'own' : 'none'}" data-id="${T.tid}">${dexCard(T)}<span class="dx-meta"><b>${escapeHtml(T.name)}</b><small>${T.nation} · ${dexClubText(T)}</small></span>${n ? `<span class="dx-own-b">보유 ${n}</span>` : ''}</button>`; }).join('') || '<div class="dx-empty">검색 결과가 없어요</div>'}</div>`;
   const qi = $('dx-q');
   qi?.addEventListener('input', () => { mktUi.q = qi.value; renderMarket(true); });
   if (keepFocus && qi) { qi.focus(); qi.setSelectionRange(qi.value.length, qi.value.length); }
-  $('dx-club')?.addEventListener('change', e => { mktUi.club = e.target.value; renderMarket(); });
-  $('dx-own')?.addEventListener('change', e => { mktUi.own = e.target.checked; renderMarket(); });
-  el.querySelectorAll('[data-f]').forEach(b => b.addEventListener('click', () => { mktUi.f = b.dataset.f; renderMarket(); }));
-  el.querySelectorAll('[data-s]').forEach(b => b.addEventListener('click', () => { mktUi.sort = b.dataset.s; renderMarket(); }));
-  el.querySelectorAll('.dx-item').forEach(b => b.addEventListener('click', () => openMarketInfo(Number(b.dataset.id))));
+  $('dx-fbtn')?.addEventListener('click', () => { mktUi.open = !mktUi.open; renderMarket(); });
+  el.querySelectorAll('[data-own]').forEach(b => b.addEventListener('click', () => { mktUi.own = b.dataset.own; renderMarket(); }));
+  el.querySelectorAll('[data-fk]').forEach(b => b.addEventListener('click', () => {
+    const k = b.dataset.fk, v = b.dataset.fv, arr = mktUi[k];
+    mktUi[k] = arr.includes(v) ? arr.filter(x => x !== v) : [...arr, v];
+    renderMarket();
+  }));
+  const num = v => (v === '' ? null : clamp(Math.round(Number(v)), MKT_OVR.min, MKT_OVR.max));
+  $('dx-omin')?.addEventListener('change', e => { mktUi.ovrMin = num(e.target.value); renderMarket(); });
+  $('dx-omax')?.addEventListener('change', e => { mktUi.ovrMax = num(e.target.value); renderMarket(); });
+  el.querySelectorAll('.dx-tag').forEach(b => b.addEventListener('click', () => { mktClearTag(b.dataset.tk, b.dataset.tv); renderMarket(); }));
+  $('dx-reset')?.addEventListener('click', () => { Object.assign(mktUi, emptyMktFilter()); renderMarket(); });
+  el.querySelectorAll('[data-s]').forEach(b => b.addEventListener('click', () => { mktUi.sort = b.dataset.s; mktUi.dir = MKT_SORT_DIR[b.dataset.s] || 'desc'; renderMarket(); }));
+  $('dx-dir')?.addEventListener('click', () => { mktUi.dir = mktUi.dir === 'asc' ? 'desc' : 'asc'; renderMarket(); });
+  el.querySelectorAll('.dx-item').forEach(b => b.addEventListener('click', () => { mkPrevEnh = 1; openMarketInfo(Number(b.dataset.id)); }));
 }
+// ----- 강화 단계 미리보기 (실제 강화는 안 바뀜) -----
+let mkPrevEnh = 1; // 도감 상세에서 고른 강화 단계 (도감 = 훈련 없는 기본 카드 · 지금 단계 1강)
+/** 강화 단계 고르기 줄: cur = 지금 단계 · sel = 미리보기 단계 */
+const enhPicker = (cur, sel, id) => `<div class="enh-pv" id="${id}"><span class="enh-pv-h">강화 미리보기 <small>지금 ${cur}강</small>${sel !== cur ? '<em>미리보기</em>' : ''}</span>
+  <div class="enh-pv-b">${Array.from({ length: ENH_MAX }, (_, k) => k + 1).map(l => `<button type="button" data-enh="${l}" class="${l === sel ? 'on' : ''} ${l === cur ? 'cur' : ''}">${l}</button>`).join('')}</div></div>`;
+const upTxt = d => (d > 0 ? `<i class="up">+${d}</i>` : '');
 function openMarketInfo(id) {
   const el = $('pinfo');
   const m = tplOf(id);
   if (!el || !m) return;
+  const lv = clamp(mkPrevEnh, 1, ENH_MAX), add = ENH_BONUS[lv] - ENH_BONUS[1];
+  const fo = Object.fromEntries(FO_KEYS.map(k => [k, m.fo[k] + add]));
   const keySet = new Set(posKeys(m.pos));
+  const ovr = Math.round(posKeys(m.pos).reduce((a, k) => a + fo[k], 0) / keySet.size);
   const cols = FO_COLS.map(col => col.filter(k => pdTab === 'all' || keySet.has(k))).filter(c => c.length);
-  const statCols = cols.map(col => `<div class="pdc">${col.map(k => `<div class="pdc-r ${keySet.has(k) ? 'key' : ''}"><span>${FO_LABEL[k]}</span><b style="color:${statColor(m.fo[k])}">${m.fo[k]}</b></div>`).join('')}</div>`).join('');
-  const info = [['소속', clubName(m.club)], ['국적', m.nation], ['나이', `${m.age}세`], ['키', `${m.height}cm`], ['몸무게', `${m.weight}kg`], ['주발 · 약발', footText(m)], ['카드', `${CARD_TYPE} ${CARD_SEASON}`], ['보유', `${ownedCount(m.tid)}장`]];
+  const statCols = cols.map(col => `<div class="pdc">${col.map(k => `<div class="pdc-r ${keySet.has(k) ? 'key' : ''}"><span data-tip="${statTip(k)}" data-tipk="${k}">${FO_LABEL[k]}</span><b style="color:${statColor(fo[k])}">${fo[k]}${upTxt(fo[k] - m.fo[k])}</b></div>`).join('')}</div>`).join('');
+  const g0 = foGroups(m.fo, m.pos === 'GK'), g1 = foGroups(fo, m.pos === 'GK');
+  const sd = dexKind(m) === 'SD';
+  const info = [['소속', sd ? '없음 (SD 카드)' : clubName(m.club)], ['국적', m.nation], ['나이', `${m.age}세`], ['키', `${m.height}cm`], ['몸무게', `${m.weight}kg`], ['주발 · 약발', footText(m)], ['카드', sd ? CARD_KINDS.SD : `${CARD_KINDS.BS} ${CARD_SEASON}`], ['보유', `${ownedCount(m.tid)}장`]];
+  const no = sd ? `SD-${String(m.sid + 1).padStart(3, '0')}` : String(m.tid + 1).padStart(3, '0');
   el.innerHTML = `<div class="pd-box">
     <button type="button" class="pd-x" id="pd-x">✕</button>
-    <div class="pd-l">${dexCard(m, 'big')}<div class="mk-info">${info.map(([a, b]) => `<div><small>${a}</small><b>${b}</b></div>`).join('')}</div></div>
+    <div class="pd-l">${dexCard(m, 'big', lv, ovr)}<div class="mk-info">${info.map(([a, b]) => `<div><small>${a}</small><b>${b}</b></div>`).join('')}</div></div>
     <div class="pd-r">
-      <div class="pd-head">${badgeHtml(m.type || CARD_BADGE)}<span class="nm">${escapeHtml(m.name)}</span><span style="color:#94a3b8;font-weight:700">선수 도감 · No.${String(m.tid + 1).padStart(3, '0')}</span><span class="ps">${m.pos}</span></div>
-      <div class="pd-grp">${foGroups(m.fo, m.pos === 'GK').map(([n, v]) => `<div><small>${n}</small><b>${v}</b></div>`).join('')}</div>
-      <div class="pd-tabs"><button type="button" data-t="all" class="${pdTab === 'all' ? 'on' : ''}">총 능력치</button><button type="button" data-t="pos" class="${pdTab === 'pos' ? 'on' : ''}">${m.pos} · 오버롤 ${m.ovr}</button></div>
+      <div class="pd-head">${badgeHtml(dexKind(m))}<span class="nm">${escapeHtml(m.name)}</span><span style="color:#94a3b8;font-weight:700">선수 도감 · No.${no}</span><span class="ps">${m.pos}</span></div>
+      ${enhPicker(1, lv, 'mk-enh')}
+      <div class="pd-grp">${g1.map(([n, v], k) => `<div><small>${n}</small><b>${v}${upTxt(v - g0[k][1])}</b></div>`).join('')}</div>
+      <div class="pd-tabs"><button type="button" data-t="all" class="${pdTab === 'all' ? 'on' : ''}">총 능력치</button><button type="button" data-t="pos" class="${pdTab === 'pos' ? 'on' : ''}">${m.pos} · 오버롤 ${ovr}${upTxt(ovr - m.ovr)}</button></div>
       <div class="pd-stats"><div class="pdc-wrap">${statCols}</div></div>
       <div class="pd-btns"><button type="button" class="btn ghost" id="pd-close">닫기</button></div>
     </div></div>`;
@@ -10345,6 +10674,7 @@ function openMarketInfo(id) {
   $('pd-x')?.addEventListener('click', close);
   $('pd-close')?.addEventListener('click', close);
   el.querySelectorAll('.pd-tabs button').forEach(b => b.addEventListener('click', () => { pdTab = b.dataset.t; openMarketInfo(id); }));
+  el.querySelectorAll('#mk-enh [data-enh]').forEach(b => b.addEventListener('click', () => { mkPrevEnh = Number(b.dataset.enh); openMarketInfo(id); }));
 }
 
 // ----- 보관함: 라인업(선발 · 교체 · 후보) 밖의 선수 카드 + 아이템 -----
@@ -10926,19 +11256,25 @@ function renderStatEditor() {
   ensureInv();
   const L = userSetup.lineup;
   const i = squadUi.selR;
-  const s = statsOf(i);
+  const s0 = statsOf(i), cur = enhLv(s0.t);
+  // 강화 미리보기: 고른 선수가 바뀌면 지금 단계로 돌아옴 · 훈련 · 특훈 보너스는 그대로 포함
+  if (squadUi.prev?.r !== i) squadUi.prev = { r: i, lv: cur };
+  const pv = squadUi.prev.lv, pl0 = placeOf(i);
+  const s = pv === cur ? s0 : rStats(i, pl0.kind === 'xi' ? getFormationSlots(userSetup.formation)[pl0.idx] : null, pv);
+  const g0 = foGroups(s0.fo, s0.isGk);
   const row = (r, place, label) => {
     const x = statsOf(r);
-    return `<button type="button" class="sq-row ${squadUi.swapFrom != null && squadUi.swapFrom !== r && !gkSwapOk(placeKey(squadUi.swapFrom), squadUi.swapFrom, place, r) ? 'no' : ''} ${r === i ? 'on' : ''} ${squadUi.swapFrom === r ? 'swap-from' : ''}" data-r="${r}" data-place="${place}"><span class="pos">${label}</span><span class="nm">${faceImg('sm')}${badgeHtml(cardTypeOf(r))}${pname(r)}</span><span class="nat">${x.nat}</span><b>${x.ovr}</b></button>`;
+    return `<button type="button" class="sq-row ${squadUi.swapFrom != null && squadUi.swapFrom !== r && !gkSwapOk(placeKey(squadUi.swapFrom), squadUi.swapFrom, place, r) ? 'no' : ''} ${r === i ? 'on' : ''} ${squadUi.swapFrom === r ? 'swap-from' : ''}" data-r="${r}" data-place="${place}"><span class="pos">${label}</span><span class="nm">${faceImg('sm', cardTpl(r))}${badgeHtml(cardTypeOf(r))}${pname(r)}</span><span class="nat">${x.nat}</span><b>${x.ovr}</b></button>`;
   };
   const slots = getFormationSlots(userSetup.formation);
   const grp = (title, kind, arr, labelFn) => `<div class="sq-grp"><span>${title}</span><small>${arr.length}명</small></div>${arr.map((r, k) => row(r, `${kind}:${k}`, labelFn(r, k))).join('')}`;
   el.innerHTML = `
     <div class="sq-head">
-      <div><div class="sq-hn">${badgeHtml(cardTypeOf(i))} ${pname(i)}</div><div class="sq-ho"><span>${labelOf(i)}</span> <b>${s.ovr}</b> <small class="sq-pl">${PLACE_NAME[placeOf(i).kind]} · 주 포지션 ${s.nat}</small></div><div class="sq-hm">${escapeHtml(teamName(true))} · ${footText(s.slot)}</div></div>
-      <div class="sq-hface">${faceImg()}</div>
+      <div><div class="sq-hn">${badgeHtml(cardTypeOf(i))} ${pname(i)}</div><div class="sq-ho"><span>${labelOf(i)}</span> <b>${s.ovr}</b>${upTxt(s.ovr - s0.ovr)} <small class="sq-pl">${PLACE_NAME[placeOf(i).kind]} · 주 포지션 ${s.nat}</small></div><div class="sq-hm">${escapeHtml(teamName(true))} · ${footText(s.slot)}</div></div>
+      <div class="sq-hface">${faceImg('', cardTpl(i))}</div>
     </div>
-    <div class="sq-groups">${foGroups(s.fo, s.isGk).map(([n, v]) => `<div><small>${n}</small><b style="color:${statColor(v)}">${v}</b></div>`).join('')}</div>
+    <div class="sq-groups">${foGroups(s.fo, s.isGk).map(([n, v], k) => `<div><small>${n}</small><b style="color:${statColor(v)}">${v}</b>${upTxt(v - g0[k][1])}</div>`).join('')}</div>
+    ${enhPicker(cur, pv, 'sq-enh')}
     <div class="sq-acts">
       <button type="button" class="btn" id="sq-info">상세 정보</button>
       <button type="button" class="btn" id="sq-pm">선수 관리</button>
@@ -10957,6 +11293,7 @@ function renderStatEditor() {
     b.addEventListener('dblclick', () => { if (squadUi.swapFrom == null) openPlayerInfo(Number(b.dataset.r)); });
   });
   bindDrag(el);
+  el.querySelectorAll('#sq-enh [data-enh]').forEach(b => b.addEventListener('click', () => { squadUi.prev = { r: i, lv: Number(b.dataset.enh) }; renderStatEditor(); }));
   $('sq-info')?.addEventListener('click', () => openPlayerInfo(i));
   $('sq-pm')?.addEventListener('click', () => openPlayerMenu(i));
   $('sq-swap')?.addEventListener('click', () => { squadUi.swapFrom = squadUi.swapFrom != null ? null : i; renderPlayerList(); renderStatEditor(); });
@@ -11066,7 +11403,34 @@ const tplOf = tid => (isSdTid(tid) ? sdDb().get(tid) : playerDb()[tid]) || playe
 const footText = t => { const w = clamp(Math.round(t?.weakFoot ?? 3), 1, 5); return t?.foot === 'left' ? `왼발 5 · 오른발 ${w}` : `오른발 5 · 왼발 ${w}`; };
 // 선수 사진: players.json의 "photo" 칸(photos 폴더 안 파일 이름)을 실제 주소로 바꿔 줌. 빈 칸이면 null
 const PHOTO_DIR = './photos/';
-const playerPhotoUrl = tid => { const f = tplOf(tid).photo; return f ? new URL(PHOTO_DIR + f, import.meta.url).href : null; };
+/** 선수 사진 주소: "photo" 칸이 경로(img/faces/SD/…)면 그대로, 파일 이름만 있으면 photos 폴더 · 없으면 null */
+const photoUrlOf = T => (T?.photo ? new URL(T.photo.includes('/') ? T.photo : PHOTO_DIR + T.photo, import.meta.url).href : null);
+const playerPhotoUrl = tid => photoUrlOf(tplOf(tid));
+// ===================== SD 선수 겉모습 (사진을 보고 정함 · 판정과 무관) =====================
+// face: 정면 사진의 얼굴 부분 [x0, y0, x1, y1] (400×500 사진 기준) → 3D 머리 앞면에 입힘 · 옆모습 사진은 null(머리 · 안경만 맞춤)
+// hair: 머리색 · style: short 짧은 머리 · buzz 아주 짧게 깎은 머리 · bangs 앞머리 내림 · medium 조금 긴 머리 · hood 후드 모자 · glasses: 안경
+const SD_LOOK = {
+  고재훈: { face: [100, 98, 282, 306], hair: 0x141414, style: 'hood' },
+  곽무성: { face: [112, 108, 330, 342], hair: 0x151210, style: 'medium' },
+  김건우: { face: [96, 80, 300, 342], hair: 0x231d1a, style: 'buzz' },
+  김우빈: { face: [72, 120, 330, 342], hair: 0x121212, style: 'bangs' },
+  김은우: { face: [82, 118, 302, 352], hair: 0x3a2619, style: 'bangs' },
+  윤희건: { face: [100, 82, 300, 332], hair: 0x151515, style: 'short' },
+  주영광: { face: [92, 100, 300, 342], hair: 0x161616, style: 'short', glasses: 0xc9b98a },
+  김광현: { face: null, hair: 0x121212, style: 'bangs', glasses: 0xb8b8b8 },  // 옆으로 돌린 사진
+  문찬주: { face: null, hair: 0x141414, style: 'short' },                    // 옆 · 아래를 보는 사진
+  이준영: { face: null, hair: 0x131313, style: 'bangs', glasses: 0xa8a8a8 },  // 옆으로 돌린 사진
+  정유찬: { face: null, hair: 0x121212, style: 'medium', glasses: 0x3a3a3a }, // 옆모습 사진
+};
+/** 3D 모델용 겉모습 (SD 선수만 · 사진 없으면 null) */
+function lookOf(T) {
+  if (!T || T.type !== 'SD') return null;
+  const L = SD_LOOK[T.name];
+  if (!L) return null;
+  return { ...L, photo: L.face ? photoUrlOf(T) : null };
+}
+/** 카드 얼굴: 사진이 있으면 사진, 없으면 회색 얼굴 그림 */
+const cardFace = T => { const u = photoUrlOf(T); return u ? `<img class="fc-face ph" src="${u}" alt="" loading="lazy">` : `<img class="fc-face" src="${FACE_CARD}" alt="">`; };
 const clubPlayers = colorId => playerDb().filter(t => t.club === colorId);
 
 // ----- 내 선수 카드: roster[r] = { uid, tid, season, type } · 훈련/강화/한계돌파는 train[r] -----
@@ -11100,7 +11464,7 @@ function ensureRoster() {
 const inSquad = r => { const L = (ensureRoster(), userSetup.lineup); return L.xi.includes(r) || L.subs.includes(r) || L.res.includes(r); };
 const storageList = () => { ensureRoster(); return userSetup.roster.map((_, r) => r).filter(r => !inSquad(r)); };
 /** 카드 추가 (보관함으로) → r */
-function addCard(tid) { ensureRoster(); userSetup.roster.push(newCard(tid)); userSetup.train.push(emptyTrain()); return userSetup.roster.length - 1; }
+function addCard(tid) { ensureRoster(); userSetup.roster.push(newCard(tid)); userSetup.train.push(emptyTrain()); dexSeen(); return userSetup.roster.length - 1; } // 도감 수집 기록도 남김
 /** 카드 삭제 (한계 돌파 재료 등) — 라인업 번호도 맞춰서 당김 */
 function removeCards(rs) {
   ensureRoster();
@@ -11166,16 +11530,18 @@ function migrateFo(obj) {
   for (const [k, n] of Object.entries(obj || {})) { const nk = FO_LABEL[k] ? k : OLD2FO[k]; if (nk && n > 0) o[nk] = (o[nk] || 0) + Math.floor(n); }
   return o;
 }
-/** 34개 능력치 → 실제 경기 계산용 능력치 */
-function gameStats(f, isGk) {
+/** 34개 능력치 → 경기 계산용 능력치: 34개 모두 그대로(상한 STAT_MAX) + 예전 이름(별칭) 몇 개
+ *  · 능력치마다 따로 쓰임 (예: 태클 = 스탠딩 태클만, 슬라이딩 = 슬라이딩 태클만, 헤딩 정확도 = 헤더, 높이 = 점프) */
+function gameStats(f0, isGk) {
+  const f = {};
+  for (const k of FO_KEYS) f[k] = clamp(Math.round(f0[k] ?? STAT_BASE), 1, STAT_MAX);
   const r = (...v) => Math.round(v.reduce((a, b) => a + b, 0) / v.length);
   return {
-    speed: f.sprint, accel: f.accel, staminaRegen: f.stamina,
-    pass: r(f.shortPass, f.shortPass, f.longPass), shortPass: f.shortPass, longPass: f.longPass, crossing: f.crossing, vision: f.vision, shotPower: f.shotPower,
-    finishing: r(f.finishing, f.finishing, f.longShots), penalty: f.penalty, freekick: f.freekick, curve: f.curve,
-    dribbling: r(f.dribbling, f.dribbling, f.ballControl, f.agility), defense: r(f.marking, f.standTackle, f.interceptions, f.slideTackle),
-    positioning: f.positioning, heading: r(f.heading, f.heading, f.jump), volleys: f.volleys,
-    reaction: isGk ? r(f.gkReflex, f.reactions) : f.reactions, gkPositioning: f.gkPos, diving: f.gkDiving, handling: f.gkHandling, gkKicking: f.gkKick,
+    ...f,
+    speed: f.sprint, staminaRegen: f.stamina,
+    pass: r(f.shortPass, f.shortPass, f.longPass), defense: r(f.marking, f.standTackle, f.interceptions, f.slideTackle),
+    // 키퍼 반응 = GK 반응속도 70% + 반응 속도 30% · 필드 선수 반응 = 반응 속도
+    reaction: isGk ? r(f.gkReflex, f.gkReflex, f.reactions) : f.reactions, gkPositioning: f.gkPos, diving: f.gkDiving, handling: f.gkHandling, gkKicking: f.gkKick,
   };
 }
 function foGroups(f, isGk) {
@@ -11187,15 +11553,15 @@ function foGroups(f, isGk) {
 }
 /** 선수 i(라인업 자리)의 능력치: 기본 + 훈련 + 특훈 · 오버롤 = 자기 포지션 주요 능력치 평균 */
 /** 선수 r의 능력치. slot을 주면 그 자리(포지션)의 주요 능력치로 오버롤 — 능력치 자체는 선수 원래 포지션 기준 */
-function rStats(r, slot = null) {
+function rStats(r, slot = null, enhOver = null) { // enhOver: 강화 미리보기 단계 (실제 강화는 안 바뀜)
   ensureRoster();
   const me = cardTpl(r);
   const nat = me.pos;
   const pos = slot?.position || nat;
   const t = userSetup.train?.[r] || emptyTrain();
   const base = me.fo, fo = {};
-  const enh = ENH_BONUS[enhLv(t)]; // 강화: 전체 능력치 +
-  for (const k of FO_KEYS) fo[k] = base[k] + (t.bonus?.[k] || 0) + (t.sp?.[k] || 0) + enh;
+  const enh = ENH_BONUS[enhOver ? clamp(enhOver, 1, ENH_MAX) : enhLv(t)]; // 강화: 전체 능력치 +
+  for (const k of FO_KEYS) fo[k] = Math.min(STAT_MAX, base[k] + (t.bonus?.[k] || 0) + (t.sp?.[k] || 0) + enh); // 한계치 200
   const keys = posKeys(pos);
   const ovr = Math.round(keys.reduce((a, k) => a + fo[k], 0) / keys.length);
   const isGk = pos === 'GK';
@@ -11213,7 +11579,7 @@ function fcCard(i, s = slotStats(i), cls = '') {
   i = s.r;
   const ty = cardTypeOf(i); // 카드 종류 (BS · SD) — SD는 같은 틀에 테두리 · 안쪽 판 · 종류 글자색만 다름
   return `<div class="fc ${ty === 'SD' ? 'sd ' : ''}${cls}"><span class="fc-glow"></span><span class="fc-ovr">${s.ovr}</span><span class="fc-pos">${s.slot.label}</span>
-    <img class="fc-face" src="${FACE_CARD}" alt=""><span class="fc-no e${enhLv(s.t)}">${enhLv(s.t)}</span>
+    ${cardFace(cardTpl(i))}<span class="fc-no e${enhLv(s.t)}">${enhLv(s.t)}</span>
     <span class="fc-bot"><span class="fc-bs">${ty}</span><span class="fc-nm"${nameFit(pname(i))}>${pname(i)}</span></span></div>`;
 }
 
@@ -11327,7 +11693,7 @@ function renderTraining() {
       const s = statsOf(r), g = placeOf(r).kind;
       const head = trainUi.sort === 'group' && g !== lastG ? `<div class="tr-grp">${grpName[g]}</div>` : '';
       lastG = g;
-      return `${head}<button type="button" class="tr-pl ${trainUi.sel === r ? 'on' : ''}" data-i="${r}"><span class="pos">${labelOf(r)}</span><span class="nm">${faceImg('sm')}${badgeHtml(cardTypeOf(r))}${pname(r)}</span>${lvBadge(s.t)}<b>${s.ovr}</b></button>`;
+      return `${head}<button type="button" class="tr-pl ${trainUi.sel === r ? 'on' : ''}" data-i="${r}"><span class="pos">${labelOf(r)}</span><span class="nm">${faceImg('sm', cardTpl(r))}${badgeHtml(cardTypeOf(r))}${pname(r)}</span>${lvBadge(s.t)}<b>${s.ovr}</b></button>`;
     }).join('');
     const hidden = rosterOrder().length - shown.length;
     const sorts = TR_SORTS.map(([k, n]) => `<button type="button" class="tr-sort ${trainUi.sort === k ? 'on' : ''}" data-sort="${k}">${n}</button>`).join('');
@@ -11366,7 +11732,7 @@ function renderTraining() {
     const add = pickedExp();
     const pv = trainPreview(t, add);
     const need = t.lv < trainMax(t) ? trainNeed(t.lv + 1) : null;
-    const stats = s.keys.map(k => `<div class="ts"><span>${statLabel(k)}</span><b>${s.fo[k]}</b>${t.bonus[k] ? `<em>+${t.bonus[k]}</em>` : ''}</div>`).join('');
+    const stats = s.keys.map(k => `<div class="ts"><span data-tip="${statTip(k)}" data-tipk="${k}">${statLabel(k)}</span><b>${s.fo[k]}</b>${t.bonus[k] ? `<em>+${t.bonus[k]}</em>` : ''}</div>`).join('');
     const pct = need ? Math.min(100, (Math.min(need.exp, t.exp + add) / need.exp) * 100) : 100;
     main = `
       <div class="tr-top">
@@ -11630,7 +11996,7 @@ function renderRedist() {
   } else {
     const keys = R.stats.filter(k => (t.bonus[k] || 0) || R.result[k]);
     const col = (title, src, cmp) => `<div class="rd-col ${cmp ? 'new' : ''}" data-pick="${cmp ? 'new' : 'keep'}"><div class="rd-h">${title}</div>
-      ${keys.map(k => { const a = src[k] || 0, b = t.bonus[k] || 0; const c = !cmp ? '' : a > b ? 'up' : a < b ? 'down' : ''; return `<div class="rd-row"><span>${statLabel(k)}</span><b class="${c}">${a}</b></div>`; }).join('')}</div>`;
+      ${keys.map(k => { const a = src[k] || 0, b = t.bonus[k] || 0; const c = !cmp ? '' : a > b ? 'up' : a < b ? 'down' : ''; return `<div class="rd-row"><span data-tip="${statTip(k)}" data-tipk="${k}">${statLabel(k)}</span><b class="${c}">${a}</b></div>`; }).join('')}</div>`;
     el.innerHTML = `<div class="rd-box"><div class="rd-title">/ 훈련 재분배 /</div><p>기존 훈련 능력치와 재분배된 훈련 능력치 중 선택하세요.</p>
       <div class="rd-cmp">${col('훈련 능력치 유지', t.bonus, false)}${col('훈련 능력치 재분배', R.result, true)}</div></div>`;
     el.querySelectorAll('.rd-col').forEach(c => c.addEventListener('click', () => {
@@ -12051,17 +12417,17 @@ function spPage(s, card, mode = 'sp') {
   let right;
   const hasSp = Object.keys(t.sp || {}).length > 0;
   if (mode === 'sp' && hasSp && !spUi.res) {
-    right = `<div class="spt-p">이 선수는 특훈을 마쳤어요. 결과를 다시 뽑으려면 <b>특훈 재분배</b>를 이용하세요.</div><div class="spt-done">${Object.entries(t.sp).map(([k, n]) => `<div><span>${statLabel(k)}</span><b>+${n}</b></div>`).join('')}</div><button type="button" class="btn brk-go" id="sp-to-rd">특훈 재분배로</button>`;
+    right = `<div class="spt-p">이 선수는 특훈을 마쳤어요. 결과를 다시 뽑으려면 <b>특훈 재분배</b>를 이용하세요.</div><div class="spt-done">${Object.entries(t.sp).map(([k, n]) => `<div><span data-tip="${statTip(k)}" data-tipk="${k}">${statLabel(k)}</span><b>+${n}</b></div>`).join('')}</div><button type="button" class="btn brk-go" id="sp-to-rd">특훈 재분배로</button>`;
   } else if (mode === 'sprd' && !hasSp) {
     right = `<div class="spt-lock">특훈을 한 선수만 특훈 재분배를 할 수 있어요</div>`;
   } else if (t.lv < full) {
     right = `<div class="spt-lock">🔒 특훈은 훈련 레벨 ${full}을 달성하면 열려요<br><small>현재 훈련 LV ${t.lv} / ${trainMax(t)} · 훈련 돌파로 최대 레벨을 ${full}까지 올리세요</small></div>`;
   } else if (spUi.res) {
-    const col = (title, sp, pk) => `<div class="spt-col" data-pick="${pk}"><div class="h">${title}</div>${Object.entries(sp).map(([k, n]) => `<div class="r"><span>${statLabel(k)}</span><b>${val(k, n)}</b></div>`).join('') || '<div class="r">없음</div>'}</div>`;
+    const col = (title, sp, pk) => `<div class="spt-col" data-pick="${pk}"><div class="h">${title}</div>${Object.entries(sp).map(([k, n]) => `<div class="r"><span data-tip="${statTip(k)}" data-tipk="${k}">${statLabel(k)}</span><b>${val(k, n)}</b></div>`).join('') || '<div class="r">없음</div>'}</div>`;
     right = `<div class="spt-p">기존 특훈과 새 특훈 결과 중 하나를 고르세요.</div><div class="spt-res">${col('기존 특훈 유지', t.sp, 'keep')}${col('새 특훈 적용', spUi.res, 'new')}</div>`;
   } else {
     right = `<div class="spt-p">올리고 싶은 능력치 <b>1개</b>를 고르세요. 고른 능력치는 <b>+1~3</b>, 고르지 않은 능력치 중 <b>2개</b>가 각각 <b>+1~2</b> 랜덤으로 올라요.<br>다시 특훈하면 기존 결과와 새 결과 중 고를 수 있어요.</div>
-      <div class="spt-grid">${stats.map(k => `<button type="button" class="spt-st ${spUi.k === k ? 'on' : ''}" data-k="${k}"><span>${statLabel(k)}</span><small>${raw(k)}${t.sp?.[k] ? `<em>+${t.sp[k]}</em>` : ''}</small></button>`).join('')}</div>
+      <div class="spt-grid">${stats.map(k => `<button type="button" class="spt-st ${spUi.k === k ? 'on' : ''}" data-k="${k}"><span data-tip="${statTip(k)}" data-tipk="${k}">${statLabel(k)}</span><small>${raw(k)}${t.sp?.[k] ? `<em>+${t.sp[k]}</em>` : ''}</small></button>`).join('')}</div>
       <div class="spt-cost">${Object.keys(t.sp || {}).length ? `<span>✦ 특훈 재분배권 1개 사용</span><span>보유 ${ensureInv().spTk}개</span>` : '<span>첫 특훈은 무료예요</span>'}</div>
       <button type="button" class="btn brk-go" id="sp-go" ${spUi.k ? '' : 'disabled'}>${Object.keys(t.sp || {}).length ? '특훈 재분배' : '특훈'}</button>`;
   }
@@ -12071,7 +12437,7 @@ function redistPage(s, card, v) {
   const t = s.t;
   return `<div class="rdt"><div class="rdt-l">${card}</div><div class="rdt-r"><div class="rdt-h">훈련 재분배</div>
     <div class="rdt-p">훈련으로 오른 능력치 <b>+${trainSum(t)}</b>를 ${s.pos} 주요 능력치 중 고른 ${Math.min(7, s.keys.length)}개 능력치에 다시 랜덤으로 나눠요. 결과를 보고 기존/재분배 중 고를 수 있어요.</div>
-    <div class="rdt-grid">${s.keys.map(k => `<div class="rdt-st"><span>${statLabel(k)}</span><b>+${t.bonus[k] || 0}</b></div>`).join('')}</div>
+    <div class="rdt-grid">${s.keys.map(k => `<div class="rdt-st"><span data-tip="${statTip(k)}" data-tipk="${k}">${statLabel(k)}</span><b>+${t.bonus[k] || 0}</b></div>`).join('')}</div>
     <div class="spt-cost"><span>🔄 훈련 재분배권 <b>${v.redist}</b>개 보유</span></div>
     <button type="button" class="btn brk-go" id="tr-redist">훈련 재분배</button></div></div>`;
 }
@@ -12096,6 +12462,22 @@ const STAT_DESC = {
   gkHandling: '공을 쳐내기보다 손으로 잡아내는 데 영향을 줍니다.', gkKick: '골킥 · 펀트가 얼마나 멀리 가는지 결정합니다.',
   gkPos: '여러 슈팅을 막을 수 있는 위치를 정확하게 잡는 데 영향을 줍니다.', gkReflex: '슛에 반응하는 속도에 영향을 줍니다.',
 };
+/** 능력치에 마우스를 올리면 나오는 설명 (말풍선: 이름 + 설명) */
+(() => {
+  const tip = document.createElement('div'); tip.id = 'stat-tip'; document.body.appendChild(tip);
+  document.addEventListener('mouseover', e => {
+    const el = e.target.closest?.('[data-tip]');
+    if (!el || !el.dataset.tip) { tip.classList.remove('show'); return; }
+    tip.innerHTML = `<b>${FO_LABEL[el.dataset.tipk] || ''}</b>${el.dataset.tip}`;
+    const r = el.getBoundingClientRect();
+    tip.classList.add('show');
+    const w = tip.offsetWidth, h = tip.offsetHeight;
+    tip.style.left = `${clamp(r.left, 6, innerWidth - w - 6)}px`;
+    tip.style.top = `${r.top - h - 6 < 6 ? r.bottom + 6 : r.top - h - 6}px`;
+  });
+})();
+/** 능력치에 마우스를 올리면 나오는 설명 */
+const statTip = k => (STAT_DESC[k] || '').replace(/"/g, '&quot;');
 let pdTab = 'all';
 function openPlayerInfo(i, showBd = false) {
   const el = $('pinfo');
@@ -12107,10 +12489,10 @@ function openPlayerInfo(i, showBd = false) {
   const add = k => (t.bonus?.[k] || 0) + (t.sp?.[k] || 0) + s.enh;
   const keySet = new Set(s.keys);
   const cols = FO_COLS.map(col => col.filter(k => pdTab === 'all' || keySet.has(k))).filter(c => c.length);
-  const statCols = cols.map(col => `<div class="pdc">${col.map(k => `<div class="pdc-r"><span>${FO_LABEL[k]}</span><b class="${add(k) ? 'up' : ''}">${s.fo[k]}</b></div>`).join('')}</div>`).join('');
+  const statCols = cols.map(col => `<div class="pdc">${col.map(k => `<div class="pdc-r"><span data-tip="${statTip(k)}" data-tipk="${k}">${FO_LABEL[k]}</span><b class="${add(k) ? 'up' : ''}">${s.fo[k]}</b></div>`).join('')}</div>`).join('');
   const spSum = Object.values(t.sp || {}).reduce((a, b) => a + b, 0);
   const row = (lab, val, cell) => `<div class="pd-row"><div class="k"><span>${lab}</span>${cell}</div><div class="v">${val}</div></div>`;
-  const bdRow = k => `<div class="bd-r" data-k="${k}"><span>${FO_LABEL[k]}</span><i>${s.base[k]}</i><i class="${t.bonus?.[k] ? 'plus' : 'z'}">${t.bonus?.[k] || 0}</i><i class="${t.sp?.[k] ? 'plus' : 'z'}">${t.sp?.[k] || 0}</i><i class="${s.enh ? 'plus' : 'z'}">${s.enh}</i><b>${s.fo[k]}</b></div>`;
+  const bdRow = k => `<div class="bd-r" data-k="${k}"><span data-tip="${statTip(k)}" data-tipk="${k}">${FO_LABEL[k]}</span><i>${s.base[k]}</i><i class="${t.bonus?.[k] ? 'plus' : 'z'}">${t.bonus?.[k] || 0}</i><i class="${t.sp?.[k] ? 'plus' : 'z'}">${t.sp?.[k] || 0}</i><i class="${s.enh ? 'plus' : 'z'}">${s.enh}</i><b>${s.fo[k]}</b></div>`;
   const bdHead = '<div class="bd-r bd-h"><span>능력치</span><i>기본</i><i>훈련</i><i>특훈</i><i>강화</i><b>종합</b></div>';
   const third = Math.ceil(FO_KEYS.length / 3);
   const bd = `<div class="pd-bd"><div class="pd-bd-h"><span>능력치 상세 <small>기본 + 훈련 + 특훈 + 강화 = 종합</small></span><button type="button" id="pd-bd-x">✕</button></div>
@@ -12249,7 +12631,7 @@ function devTap() {
 
 // ===== 미니 페이스 (회색 사람 일러스트 · 전체 공통) =====
 const FACE_URL = 'data:image/svg+xml;utf8,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><defs><linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#cbd5e1"/><stop offset="1" stop-color="#94a3b8"/></linearGradient><linearGradient id="sk" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f1f5f9"/><stop offset="1" stop-color="#cbd5e1"/></linearGradient></defs><rect width="64" height="64" rx="10" fill="url(#bg)"/><path d="M8 64c2-13 11-19 24-19s22 6 24 19z" fill="#64748b"/><path d="M26 41h12v7c0 3-12 3-12 0z" fill="#b6c2d1"/><ellipse cx="32" cy="28" rx="12" ry="14" fill="url(#sk)"/><path d="M19 25c0-10 6-15 13-15s13 5 13 15c-3-5-8-7-13-7s-10 2-13 7z" fill="#475569"/></svg>`);
-const faceImg = (cls = '') => `<img class="face ${cls}" src="${FACE_URL}" alt="">`;
+const faceImg = (cls = '', T = null) => { const u = photoUrlOf(T); return u ? `<img class="face ph ${cls}" src="${u}" alt="" loading="lazy">` : `<img class="face ${cls}" src="${FACE_URL}" alt="">`; };
 
 // ===== 상점 (상품 카드 + 구매 창) =====
 // ===== 아이템 그림: 흰 상자 · 흰 카드에 기능 아이콘 (훈련=꼬깔 · 훈련 돌파=축구공 · 강화=보석 · 한계 돌파=자물쇠) =====
@@ -12548,7 +12930,7 @@ function startPack3d(T, tier) {
   const club = TEAM_COLORS.find(c => c.id === T.club);
   const isGk = T.pos === 'GK';
   const color = isGk ? 0x84cc16 : club ? club.hex : 0xe2e8f0; // 이적시장 선수(소속 없음)는 흰 유니폼
-  const mesh = createPlayerMesh(color, T.num || 10, T.pos, isGk, { height: T.height, weight: T.weight });
+  const mesh = createPlayerMesh(color, T.num || 10, T.pos, isGk, { height: T.height, weight: T.weight, look: lookOf(T) });
   mesh.userData.sprite.visible = false;
   const hidden = [];
   for (const o of [...allPlayers().map(p => p.mesh), referee.mesh, ballMesh, ballShadow]) if (o.visible) { o.visible = false; hidden.push(o); }
