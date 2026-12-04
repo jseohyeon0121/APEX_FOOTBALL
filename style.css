@@ -1444,3 +1444,35 @@ table.st .pts { font-weight: 900; color: #fff; }
 /* 선수 사진 (SD 선수 등 · 배경 투명 400×500) */
 .fc-face.ph { width: 58%; right: 5%; bottom: 25%; }
 .face.ph { background: linear-gradient(180deg, #cbd5e1, #94a3b8); object-fit: cover; object-position: 50% 18%; }
+
+/* ===== 조작 튜토리얼 ===== */
+#ctut-ask { position: absolute; inset: 0; z-index: 8000; display: none; align-items: center; justify-content: center; background: rgba(4, 8, 22, 0.62); }
+#ctut-ask.show { display: flex; }
+.cta-box, .ct-fin { width: min(440px, 88%); background: var(--panel, #111a33); border: 1px solid var(--line, #2a3a66); border-radius: 18px; padding: 26px 26px 20px; text-align: center; color: #fff; box-shadow: 0 20px 60px rgba(0,0,0,.5); }
+.cta-ic { font-size: 42px; line-height: 1; margin-bottom: 8px; }
+.cta-h { font-size: 22px; font-weight: 800; margin-bottom: 10px; }
+.cta-t { font-size: 15px; line-height: 1.6; color: #dbe4ff; }
+.cta-t small { color: var(--muted, #94a3b8); font-size: 13px; }
+.cta-b { display: flex; gap: 10px; justify-content: center; margin-top: 18px; }
+.cta-b .btn { min-width: 110px; }
+#ctut { position: absolute; inset: 0; z-index: 60; display: none; pointer-events: none; color: #fff; }
+#ctut.show { display: block; }
+#ctut .ct-top { position: absolute; top: 58px; left: 50%; transform: translateX(-50%); width: min(720px, 92%); background: rgba(9, 15, 34, 0.86); border: 1px solid rgba(120, 150, 255, 0.35); border-radius: 14px; padding: 10px 16px 12px; pointer-events: auto; }
+#ctut .ct-steps { display: flex; gap: 6px; justify-content: center; flex-wrap: wrap; font-size: 13px; font-weight: 700; color: #7c8db8; }
+#ctut .ct-steps span { padding: 3px 10px; border-radius: 99px; background: rgba(255,255,255,.05); }
+#ctut .ct-steps span.on { background: #3b5bff; color: #fff; }
+#ctut .ct-steps span.ok { color: #4ade80; }
+#ctut .ct-mis { margin-top: 8px; font-size: 19px; font-weight: 700; text-align: center; line-height: 1.45; }
+#ctut .ct-mis b { color: #facc15; }
+#ctut .ct-n { font-size: 13px; color: #9fb3ff; margin-right: 6px; }
+#ctut .ct-ok { color: #4ade80; font-size: 24px; font-weight: 800; }
+#ctut .ct-bar { margin-top: 8px; height: 5px; border-radius: 9px; background: rgba(255,255,255,.12); overflow: hidden; }
+#ctut .ct-bar i { display: block; height: 100%; background: linear-gradient(90deg, #3b82f6, #4ade80); }
+#ctut .ct-skip { position: absolute; right: 10px; top: 8px; background: none; border: 0; color: #93a4c8; font: inherit; font-size: 12px; cursor: pointer; }
+#ctut .ct-keys { position: absolute; left: 18px; bottom: 96px; display: flex; flex-direction: column; gap: 10px; }
+#ctut .ct-k { display: flex; align-items: center; gap: 12px; background: rgba(9, 15, 34, 0.8); border-radius: 12px; padding: 8px 14px 8px 10px; }
+#ctut .ct-caps { display: flex; gap: 5px; }
+#ctut .ct-k kbd { min-width: 44px; height: 44px; padding: 0 8px; display: inline-flex; align-items: center; justify-content: center; border-radius: 9px; background: #1e293b; border: 2px solid #3b4a6b; border-bottom-width: 5px; font: 800 18px Pretendard, sans-serif; color: #cbd5e1; transition: background .08s, transform .08s; }
+#ctut .ct-k kbd.on { background: #facc15; border-color: #fde68a; color: #1a1300; transform: translateY(2px); box-shadow: 0 0 18px rgba(250, 204, 21, .75); }
+#ctut .ct-k span { font-size: 16px; font-weight: 700; }
+#ctut .ct-fin { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); pointer-events: auto; }
