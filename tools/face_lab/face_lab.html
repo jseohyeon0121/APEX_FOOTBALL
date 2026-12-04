@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>얼굴 시험 페이지</title>
+<script type="importmap">{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js" } }</script>
+<style>
+  body { margin: 0; font: 15px/1.5 Pretendard, system-ui, sans-serif; background: #0b1226; color: #e6ecff; }
+  main { max-width: 1200px; margin: 0 auto; padding: 18px 16px; }
+  h1 { font-size: 22px; margin: 0 0 4px; } p { color: #9fb0d6; margin: 2px 0 12px; }
+  .row { display: flex; gap: 12px; flex-wrap: wrap; }
+  .cell { background: #131d3a; border: 1px solid #2a3a66; border-radius: 12px; padding: 8px; text-align: center; }
+  .cell b { display: block; font-size: 13px; color: #c9d5ff; margin-bottom: 6px; }
+  .cell img, .cell canvas { width: 260px; height: 260px; object-fit: cover; border-radius: 8px; display: block; }
+  select, button { font: inherit; }
+</style></head>
+<body><main>
+<h1>사진 기반 3D 얼굴 — 시험 페이지 (게임과 분리)</h1>
+<p>왼쪽 원본 사진과 같은 각도로 3D 얼굴을 비교합니다. 3D 칸을 끌면 돌려 볼 수 있어요. <select id="who"></select></p>
+<div class="row" id="grid"></div>
+</main>
+<script type="module">
+import * as THREE from 'three';
+import { buildPhotoHead } from './facehead.js';
+const PLAYERS = ['윤희건']; // data/<이름>.json · data/<이름>_face.jpg · input/<이름>/<이름>_01.jpg
+const $ = id => document.getElementById(id);
+$('who').innerHTML = PLAYERS.map(n => `<option>${n}</option>`).join('');
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.setSize(520, 520); renderer.outputColorSpace = THREE.SRGBColorSpace;
+const scene = new THREE.Scene(); scene.background = new THREE.Color(0x2c5a3a);
+// 게임과 같은 조명: 반구광 + 태양
+scene.add(new THREE.HemisphereLight(0xffffff, 0x3a5a2a, 0.9));
+const sun = new THREE.DirectionalLight(0xfff2d6, 1.15); sun.position.set(-30, 60, 40); scene.add(sun);
+const cam = new THREE.PerspectiveCamera(26, 1, 0.05, 50);
+// 목 · 어깨 (게임과 비슷한 크기 · 색) — 머리 뼈는 y = 1.62
+const root = new THREE.Group(); scene.add(root);
+const headBone = new THREE.Group(); headBone.position.y = 1.62; root.add(headBone);
+let head = null, skinMat = null;
+const shirt = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.2, 0.42, 24), new THREE.MeshStandardMaterial({ color: 0x2563eb, roughness: 0.7 }));
+shirt.scale.z = 0.68; shirt.position.y = 1.31; root.add(shirt);
+const VIEWS = { front: [[0, 1.75, 0.78], 0], q34: [[0.46, 1.77, 0.64], 0], side: [[0.8, 1.75, 0.0], 0], far: [[0.7, 6, 14], 1] };
+async function load(name) {
+  const data = await (await fetch(`data/${name}.json`)).json();
+  const canon = await (await fetch('data/canonical_face.json')).json();
+  const tex = await new THREE.TextureLoader().loadAsync(`data/${name}_face.jpg`);
+  if (head) headBone.remove(head);
+  skinMat = new THREE.MeshStandardMaterial({ color: data.skin, roughness: 0.72 });
+  head = buildPhotoHead(THREE, data, tex, canon.f, { skinMat });
+  headBone.add(head);
+  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.058, 0.16, 16), skinMat); neck.position.y = 1.55; root.add(neck);
+  return data;
+}
+function shot(view, w = 520, h = 520) {
+  const [p, far] = VIEWS[view];
+  renderer.setSize(w, h); cam.aspect = w / h; cam.fov = far ? 12 : 26; cam.updateProjectionMatrix();
+  cam.position.set(...p); cam.lookAt(0, far ? 1.2 : 1.73, 0); renderer.render(scene, cam);
+  return renderer.domElement.toDataURL('image/jpeg', 0.92);
+}
+window.__shots = async (name) => { await load(name); return Object.fromEntries(Object.keys(VIEWS).map(v => [v, shot(v)])); };
+async function show(name) {
+  const data = await load(name);
+  const cells = [['원본 사진', `<img src="input/${name}/${name}_01.jpg">`]];
+  for (const [v, t] of [['front', '3D 정면'], ['q34', '3D 비스듬히'], ['side', '3D 옆'], ['far', '경기 화면 거리(약 15m)']]) cells.push([t, `<img src="${shot(v)}">`]);
+  $('grid').innerHTML = cells.map(([t, h]) => `<div class="cell"><b>${t}</b>${h}</div>`).join('') +
+    `<div class="cell" style="text-align:left;max-width:260px"><b>데이터</b><small>사진 각도: 좌우 ${data.source?.yaw}° · 위아래 ${data.source?.pitch}°<br>피부색 ${data.skin} · 머리색 ${data.hair}<br>얼굴 점 468개 · 삼각형 898개 · 텍스처 1024px</small></div>`;
+  // 끌어서 돌려 보기 (3D 정면 칸)
+  const live = document.createElement('div'); live.className = 'cell'; live.innerHTML = '<b>끌어서 돌리기</b>';
+  const c = renderer.domElement; c.style.width = '260px'; c.style.height = '260px'; live.appendChild(c); $('grid').appendChild(live);
+  let yaw = 0, drag = null;
+  const draw = () => { renderer.setSize(520, 520); cam.aspect = 1; cam.fov = 26; cam.updateProjectionMatrix(); cam.position.set(Math.sin(yaw) * 1.15, 1.76, Math.cos(yaw) * 1.15); cam.lookAt(0, 1.74, 0); renderer.render(scene, cam); };
+  c.onpointerdown = e => { drag = e.clientX; c.setPointerCapture(e.pointerId); };
+  c.onpointermove = e => { if (drag == null) return; yaw -= (e.clientX - drag) * 0.01; drag = e.clientX; draw(); };
+  c.onpointerup = () => { drag = null; };
+  draw();
+}
+$('who').onchange = () => show($('who').value);
+if (!location.hash.includes('auto')) show(PLAYERS[0]);
+window.__ready = true;
+</script>
+</body></html>

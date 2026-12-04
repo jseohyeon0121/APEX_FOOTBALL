@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>얼굴 데이터 만들기 (시험)</title>
+<style>
+  body { margin: 0; font: 15px/1.5 Pretendard, system-ui, sans-serif; background: #0b1226; color: #e6ecff; }
+  main { max-width: 980px; margin: 0 auto; padding: 20px 16px; }
+  h1 { font-size: 22px; margin: 0 0 6px; } p { color: #9fb0d6; margin: 4px 0 14px; }
+  .row { display: flex; gap: 16px; flex-wrap: wrap; align-items: flex-start; }
+  .box { background: #131d3a; border: 1px solid #2a3a66; border-radius: 12px; padding: 12px; }
+  canvas, img { max-width: 100%; border-radius: 8px; display: block; }
+  button, input { font: inherit; } button { background: #3b5bff; color: #fff; border: 0; border-radius: 8px; padding: 8px 14px; cursor: pointer; }
+  #log { white-space: pre-wrap; font-size: 13px; color: #b8c6ee; }
+</style></head>
+<body><main>
+<h1>사진 → 3D 얼굴 데이터 (시험 도구)</h1>
+<p>정면 사진을 고르면 얼굴 점을 찾아 <b>얼굴 데이터(JSON)</b>와 <b>얼굴 텍스처(JPG)</b>를 만듭니다. 원본 사진은 바뀌지 않습니다. 인터넷 없이 동작합니다(로컬 서버로 열기).</p>
+<div class="row">
+  <div class="box"><input type="file" id="file" accept="image/*"> <input id="name" placeholder="선수 이름" size="8"> <button id="go">만들기</button>
+    <div id="log"></div></div>
+</div>
+<div class="row" style="margin-top:14px">
+  <div class="box" style="width:300px"><b>사진 + 얼굴 점</b><canvas id="dots"></canvas></div>
+  <div class="box" style="width:300px"><b>얼굴 텍스처</b><div id="texbox"></div><div id="dl" style="margin-top:8px"></div></div>
+</div>
+</main>
+<script type="module">
+import { FaceLandmarker, FilesetResolver } from './mediapipe/vision_bundle.mjs';
+import { buildFaceData } from './facebuild.js';
+const $ = id => document.getElementById(id), log = t => { $('log').textContent += t + '\n'; };
+let fl = null, canon = null;
+async function init() {
+  if (fl) return;
+  canon = await (await fetch('data/canonical_face.json')).json();
+  const fs = await FilesetResolver.forVisionTasks('./mediapipe/wasm');
+  fl = await FaceLandmarker.createFromOptions(fs, { baseOptions: { modelAssetPath: './mediapipe/face_landmarker.task', delegate: 'CPU' }, runningMode: 'IMAGE', numFaces: 1, outputFaceBlendshapes: true, outputFacialTransformationMatrixes: true });
+}
+/** 사진 1장 → { data, texURL, report } */
+async function build(img, name) {
+  await init();
+  const r = fl.detect(img);
+  if (!r.faceLandmarks.length) throw new Error('얼굴을 찾지 못했어요');
+  const lm = r.faceLandmarks[0].map(p => [p.x, p.y, p.z]);
+  const M = r.facialTransformationMatrixes[0].data, B = Object.fromEntries(r.faceBlendshapes[0].categories.map(c => [c.categoryName, c.score]));
+  const yaw = Math.atan2(-M[2], Math.hypot(M[0], M[1])) * 57.3, pitch = Math.atan2(M[6], M[10]) * 57.3;
+  const { data, canvas } = buildFaceData(lm, img, canon);
+  data.name = name;
+  data.source = { yaw: +yaw.toFixed(1), pitch: +pitch.toFixed(1), blink: +((B.eyeBlinkLeft + B.eyeBlinkRight) / 2).toFixed(2), jawOpen: +B.jawOpen.toFixed(2), smile: +((B.mouthSmileLeft + B.mouthSmileRight) / 2).toFixed(2) };
+  // 미리보기: 사진 위 얼굴 점
+  const d = $('dots'), s = 300 / img.naturalWidth; d.width = 300; d.height = img.naturalHeight * s;
+  const g = d.getContext('2d'); g.drawImage(img, 0, 0, d.width, d.height); g.fillStyle = '#facc15';
+  for (const [x, y] of lm) g.fillRect(x * d.width - 1, y * d.height - 1, 2, 2);
+  return { data, texURL: canvas.toDataURL('image/jpeg', 0.92) };
+}
+window.__build = async (src, name) => { const img = new Image(); img.src = src; await img.decode(); return build(img, name); }; // 자동 실행용
+$('go').onclick = async () => {
+  const f = $('file').files[0]; if (!f) return log('사진을 골라 주세요');
+  const name = $('name').value.trim() || 'player';
+  try {
+    const img = new Image(); img.src = URL.createObjectURL(f); await img.decode();
+    const { data, texURL } = await build(img, name);
+    log(`완료: 고개 좌우 ${data.source.yaw}° · 위아래 ${data.source.pitch}° · 눈 감음 ${data.source.blink} · 입 벌림 ${data.source.jawOpen}`);
+    if (Math.abs(data.source.yaw) > 15 || Math.abs(data.source.pitch) > 20) log('⚠ 정면이 아니에요 — 정면 사진이 좋아요');
+    if (data.source.blink > 0.4) log('⚠ 눈을 감은 사진이에요');
+    $('texbox').innerHTML = `<img src="${texURL}">`;
+    const j = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' }));
+    $('dl').innerHTML = `<a download="${name}.json" href="${j}"><button>${name}.json 저장</button></a> <a download="${name}_face.jpg" href="${texURL}"><button>${name}_face.jpg 저장</button></a><br><small>두 파일을 tools/face_lab/data/ 에 넣으면 시험 페이지에서 보입니다.</small>`;
+  } catch (e) { log('실패: ' + e.message); }
+};
+</script>
+</body></html>
