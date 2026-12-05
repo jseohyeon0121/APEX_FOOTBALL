@@ -1104,6 +1104,12 @@ table.st .pts { font-weight: 900; color: #fff; }
 .tc-mini { display: grid; grid-template-columns: 40px 1fr auto; gap: 6px; align-items: center; padding: 5px 9px; border-radius: 7px; background: rgba(255,255,255,0.04); border: 1px solid var(--line); color: #e2e8f0; cursor: pointer; text-align: left; font-size: 0.8rem; }
 .tc-mini .pos { color: #f87171; font-weight: 900; } .tc-mini .nm { font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .tc-mini b { color: #fde047; font-size: 0.74rem; }
 .tc-mini.on { border-color: #4cc9ff; background: rgba(76,201,255,0.14); }
+/* 전술 오른쪽 칸 탭: 역할 부여 · 전담 역할 */
+.tc-tabs { display: flex; gap: 6px; margin-bottom: 2px; }
+.tc-tab { flex: 1; padding: 7px 0; border-radius: 8px; border: 1px solid var(--line); background: rgba(255,255,255,0.04); color: var(--muted); font: inherit; font-weight: 800; font-size: 0.86rem; cursor: pointer; }
+.tc-tab.on { background: #4cc9ff; border-color: #4cc9ff; color: #06122e; }
+.tc-duty b { display: flex; justify-content: space-between; gap: 8px; } .tc-duty b em { font-style: normal; color: #fde047; font-size: 0.78rem; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tc-rb.duty { color: #a7f3d0; border-color: rgba(167,243,208,0.45); }
 .dx-top { display: flex; gap: 10px; align-items: center; margin-bottom: 8px; }
 .dx-search { flex: 1; } .dx-search input { width: 100%; padding: 9px 14px; border-radius: 8px; border: 1px solid var(--line); background: #0b1430; color: #fff; font-size: 0.95rem; }
 #dx-club { padding: 8px 10px; border-radius: 8px; background: #0b1430; color: #fff; border: 1px solid var(--line); font-weight: 700; }

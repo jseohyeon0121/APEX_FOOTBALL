@@ -2492,6 +2492,7 @@ function makeTeam(isHome, side, opts = {}) {
       aiTimer: 0, tackleCd: 0, dispossessCd: 0,
       height: opts.bodies?.[i]?.height ?? 181, weight: opts.bodies?.[i]?.weight ?? 76, tpl: opts.bodies?.[i]?.tpl || null, // tpl: 사진 표시용
       tacRole: opts.roles?.[i] || null,
+      uid: opts.uids?.[i] ?? null, // 내 카드 uid (전담 역할 · 주장 찾기용)
       stamina: 100,
       sprinting: false,
       yellowCards: 0,
@@ -3191,6 +3192,7 @@ function rebuildTeamsFromSetup() {
     pids: ensurePids(),
     bodies: Array.from({ length: 11 }, (_, i) => { const t = cardTpl(xiR(i)); return { height: t.height, weight: t.weight, foot: t.foot, weakFoot: t.weakFoot, tpl: t, look: lookOf(t) }; }),
     roles: Array.from({ length: 11 }, (_, i) => tacRoleOf(i)),
+    uids: Array.from({ length: 11 }, (_, i) => userSetup.roster?.[xiR(i)]?.uid ?? null),
   });
   teamB = makeTeam(false, 'right', {
     color: awayHex,
@@ -4994,7 +4996,7 @@ function knockOn(p) {
   const K = KNOCK, drib = clamp(statMul(p, 'dribbling'), 0, 1.2);
   const d = lerp(K.dist[0], K.dist[1], keys.KeyE ? 1 : 0) * (1 + (Math.random() * 2 - 1) * K.wobble * clamp(1.1 - drib, 0, 1));
   // 찬 뒤에도 선수는 그대로 사람이 조작 (자동 질주 없음) → 지금처럼 계속 달린다고 보고 세기를 계산: E를 누르고 있으면 질주 속도, 아니면 보통 달리기
-  const vNow = Math.hypot(p.vx, p.vz), vr = (keys.KeyE && p.stamina > 1 ? SPRINT * sprintMult(p) : WALK) * statMul(p, 'speed') * bodySpeedMul(p);
+  const vNow = Math.hypot(p.vx, p.vz), vr = (keys.KeyE && p.stamina > 1 ? SPRINT * sprintMult(p) : WALK) * statMul(p, 'speed') * bodySpeedMul(p) * dribSpeedMul(p, keys.KeyE && p.stamina > 1); // 쫓는 속도 = 드리블 속도 (humanTopSpeed)
   const v0 = knockV0(d, vr, vNow, STAT_FX.accel.lo + sm(p, 'accel') * STAT_FX.accel.k, Math.max(0, (ball.x - p.x) * dx + (ball.z - p.z) * dz)); // 지금 속도에서 가속하며 쫓아감 · 공이 이미 앞에 있는 거리 포함 // 찬 선수는 공이 자기보다 느려진 뒤에야 잡음 (tryPossess)
   p.faceX = dx; p.faceZ = dz;
   kickFrom(p, v0, ball.x + dx * 10, ball.z + dz * 10, {});
@@ -5622,7 +5624,41 @@ function ensureTactics() {
   if (!DEF_STYLES.some(x => x.id === T.def)) T.def = 'balance';
   if (!ATK_STYLES.some(x => x.id === T.atk)) T.atk = 'balance';
   if (!T.roles || typeof T.roles !== 'object') T.roles = {};
+  if (!T.duties || typeof T.duties !== 'object') T.duties = {};
+  for (const d of DUTIES) if (T.duties[d.id] === undefined) T.duties[d.id] = null; // null = 자동
   return T;
+}
+// ===================== 전담 역할 (주장 · 키커) — 전술 화면 「전담 역할」 탭 =====================
+// 카드 uid로 저장 → 라인업 자리를 바꿔도 그 선수를 따라감. 지정한 선수가 선발 11명에 없으면(또는 퇴장) 자동
+const DUTIES = [
+  { id: 'cap', short: 'C', name: '주장', desc: '로비에서 조종하는 선수 · 우승 세리머니에서 트로피를 들고 입장', auto: '오버롤이 가장 높은 선수', stat: r => statsOf(r).ovr, statName: '오버롤' },
+  { id: 'fk', short: 'FK', name: '프리키커', desc: '상대 골문 가까이(직접 프리킥)에서 차는 선수', auto: '공에서 가장 가까운 선수', stat: r => statsOf(r).o?.freekick, statName: '프리킥' },
+  { id: 'pk', short: 'PK', name: '페널티킥 키커', desc: '경기 중 페널티킥을 차는 선수 (승부차기 순서는 따로)', auto: '공에서 가장 가까운 선수', stat: r => statsOf(r).o?.penalty, statName: '페널티' },
+  { id: 'cl', short: '좌CK', name: '좌측 코너킥 키커', desc: '공격 방향 기준 왼쪽 코너킥', auto: '공에서 가장 가까운 선수', stat: r => statsOf(r).o?.crossing, statName: '크로스' },
+  { id: 'cr', short: '우CK', name: '우측 코너킥 키커', desc: '공격 방향 기준 오른쪽 코너킥', auto: '공에서 가장 가까운 선수', stat: r => statsOf(r).o?.crossing, statName: '크로스' },
+];
+const DUTY_FK_RANGE = 35; // 프리키커가 차는 프리킥: 상대 골문에서 이 거리(m) 안 · 간접 프리킥 아님 (더 먼 프리킥은 예전처럼 가장 가까운 선수)
+/** 전담 역할로 지정한 선수의 roster 인덱스 (선발 11명 안에 있을 때만, 아니면 -1) */
+function dutyR(id) {
+  const uid = ensureTactics().duties[id];
+  if (uid == null) return -1;
+  const L = (ensureRoster(), userSetup.lineup);
+  return L.xi.find(r => userSetup.roster[r]?.uid === uid) ?? -1;
+}
+/** 주장 roster 인덱스: 지정한 선수 · 없으면 선발 중 오버롤 최고 */
+function captainR() {
+  const r = dutyR('cap');
+  if (r >= 0) return r;
+  const L = (ensureRoster(), userSetup.lineup);
+  let cap = L.xi[0], best = -1;
+  for (const x of L.xi) { const o = statsOf(x).ovr; if (o > best) { best = o; cap = x; } }
+  return cap;
+}
+/** 경기 중 우리 팀(teamA) 전담 키커 (지정 안 했거나 뛸 수 없으면 null = 자동) */
+function dutyTaker(id) {
+  const uid = ensureTactics().duties[id];
+  if (uid == null) return null;
+  return teamA.find(p => p.uid === uid && !p.sentOff && !p.redCard) || null;
 }
 /** 선발 i번 자리의 역할 (그 자리 포지션에 맞는 것만, 없으면 기본 첫 번째) */
 function tacRoleOf(i) {
@@ -6509,7 +6545,7 @@ function aiCarrier(p) {
   p.dribAim = { x: dx, z: dz, f: simFrame }; // 터치할 때 공을 보낼 방향
   const spdStat = statMul(p, 'speed');
   const accStat = statMul(p, 'accel');
-  const drib = 0.9 + statMul(p, 'dribbling') * 0.08;
+  const drib = dribSpeedMul(p, wantSprint); // 사람과 같은 드리블 속도 배율 (DRIB_SPEED)
   const spd = (wantSprint
     ? SPRINT * sprintMult(p) * (0.72 + (p.playerAttributes?.speed || 0.7) * 0.2) * spdStat * (0.92 + accStat * 0.1)
     : WALK * (1.0 + (p.playerAttributes?.accel || 0.7) * 0.12) * spdStat * (0.9 + accStat * 0.12)) * drib;
@@ -6935,7 +6971,7 @@ function updateDribble() {
   const close = dr.close > 0, rev = turnCos < -0.35; // rev: 거의 반대 방향 = 발바닥으로 끌어 돌림
   const reachT = close ? (rev ? D.touchRRev : D.touchRClose) : D.touchR;
   if ((gap <= reachT || (along <= D.touchR && along > -D.touchBack && lat <= D.touchSide)) && dr.cd <= 0) { // 발 앞 · 옆 · 바로 뒤에 있는 공에 닿음
-    const sk = clamp((spd - WALK) / (SPRINT - WALK), 0, 1); // 0 = 천천히 · 1 = 전력 질주
+    const [vw, vs] = ownRunSpeeds(owner), sk = clamp((spd - vw) / Math.max(0.01, vs - vw), 0, 1); // 0 = 천천히(방향키) · 1 = 전력 질주(E) — 이 선수 자신의 걷기 · 질주 속도 기준 (예전: 모든 선수 공통 기준이라 질주 중에도 거의 0)
     const far = close ? D.farClose : lerp(D.farSlow, D.farSprint, sk) * clamp(1.25 - statMul(owner, 'dribbling') * STAT_FX.dribble.far, 0.75, 1.15);
     let u = dribTouchSpeed(spd, Math.max(0, along), far);
     if (close) u = Math.min(u, spd + D.closeAdd); // 붙여서 몰 땐 몸보다 많이 빠르게 보내지 않음
@@ -6959,7 +6995,7 @@ const dribReach = p => ball.owner !== p || phase === 'setpiece' || Math.hypot(ba
 // ===================== 드리블 설정값 (숫자는 여기서 바꾸면 됨) =====================
 const DRIBBLE = {
   near: 0.5,         // 막 받은 공을 내려놓는 자리 · 터치 직전 공과 몸 사이 거리(m)
-  farSlow: 0.95,     // 천천히 몰 때 공이 가장 멀리 나가는 거리(m)
+  farSlow: 0.7,      // 천천히(방향키만) 몰 때 공이 가장 멀리 나가는 거리(m) (예전 0.95 — 발에 더 가깝게 · 사용자 요청)
   farSprint: 1.6,    // 전력 질주 때 공이 가장 멀리 나가는 거리(m)
   side: 0.12,        // 공이 주발 쪽으로 치우친 거리(m)
   standAhead: 0.6,   // 서 있을 때 공 위치(m)
@@ -6990,6 +7026,20 @@ const DRIBBLE = {
   turnSlowCos: 0.3,  // 몸 방향과 누른 방향 사이가 이보다 벌어지면(약 73° 이상) 공을 몰며 감속
   turnSlow: 0.55,    // 그때 목표 속도 배율
 };
+// ===================== 드리블 속도 3단계 (사용자 결정 · 숫자는 여기서 바꾸면 됨) =====================
+// ① 방향키만 = 걷는 정도의 가벼운 드리블(공을 발 가까이) ② E = 공 없이 뛸 때와 거의 같은 속도로 몰고 감 ③ E 도중 Shift = 공을 길게 차 두고 쫓아감 (쫓는 속도 = ②와 같음)
+// 속도 배율 = base + 드리블 능력치(statMul) × drib (최대 1) — 능력치 · 속력 · 가속력 차이는 그대로 반영
+const DRIB_SPEED = {
+  walkBase: 0.9, walkDrib: 0.08,     // 방향키만: 공 없이 걸을 때의 약 95% (예전 그대로)
+  sprintBase: 0.97, sprintDrib: 0.03, // E 질주 · 치고 달리기 쫓기: 공 없이 뛸 때의 약 99% (예전 = 방향키와 같은 약 95%)
+};
+/** 공을 몰 때 속도 배율 (sprint = E 질주 중) — 사람 · AI · 로비 공통 */
+function dribSpeedMul(p, sprint) {
+  const D = DRIB_SPEED, d = statMul(p, 'dribbling');
+  return Math.min(1, sprint ? D.sprintBase + d * D.sprintDrib : D.walkBase + d * D.walkDrib);
+}
+/** 이 선수의 걷기 · 질주 최고 속도 (드리블 터치 세기 계산용 — 능력치로 느린 선수도 질주 중이면 질주 터치) */
+function ownRunSpeeds(p) { const k = statMul(p, 'speed') * bodySpeedMul(p); return [WALK * k, SPRINT * sprintMult(p) * k]; }
 
 // 체력에 따른 저하는 statMul(스탯 감소)에서 처리하므로 여기서는 추가 감속 없음
 function sprintMult(p) { return 1; }
@@ -7120,6 +7170,37 @@ function checkFouls() {
   }
 }
 
+/** 사람이 조작하는 선수의 목표 속도 (경기 · 로비 공통). 공을 몰거나 치고 달리기로 쫓는 중이면 드리블 배율(DRIB_SPEED) */
+function humanTopSpeed(p, sprint) {
+  const spdStat = statMul(p, 'speed'), body = bodySpeedMul(p);
+  const v = sprint ? (p.role === 'GK' ? SPRINT * 0.88 : SPRINT) * sprintMult(p) * spdStat * body : (p.role === 'GK' ? WALK * 0.95 : WALK) * spdStat * body;
+  const dribbling = ball.owner === p || (ball.knockBy === p && !ball.owner && !ball.holdByGk) || (phase === 'menu' && p === lobby.star && lobby.knock);
+  return v * (dribbling ? dribSpeedMul(p, sprint) : 1);
+}
+/** 방향키 쪽으로 몸을 돌리며 targetSpd까지 가속 (경기 · 로비 공통). drib = 공을 몰고 있음 → 공이 굴러갈 자리(공 뒤)로 가서 새 방향으로 터치 */
+function steerHuman(p, dx, dz, targetSpd, dtSec, drib) {
+  const T = STAT_FX.turn;
+  const agi = (T.lo + sm(p, 'agility') * T.agi + sm(p, 'balance') * T.bal) * (drib ? 0.85 + sm(p, 'dribbling') * T.drib : 1); // 민첩성 · 밸런스 (공을 몰면 드리블)
+  const turnRate = 1 - Math.pow(0.9, dtSec * 60 * agi);
+  let [sx, sz] = [dx, dz];
+  if (drib) {
+    // 드리블: 공은 터치 때만 방향이 바뀜 → 방향키를 틀면 먼저 공이 굴러갈 자리로 가서(공 뒤쪽) 새 방향으로 터치
+    p.dribAim = { x: dx, z: dz, f: simFrame };
+    const gap = Math.hypot(ball.x - p.x, ball.z - p.z);
+    if (gap > DRIBBLE.touchR && gap <= DRIBBLE.reach) {
+      const lead = clamp(gap / Math.max(Math.hypot(p.vx, p.vz), 0.08), 0, 14);
+      [sx, sz] = norm2(ball.x + ball.vx * lead - dx * DRIBBLE.behind - p.x, ball.z + ball.vz * lead - dz * DRIBBLE.behind - p.z);
+    }
+  }
+  [p.faceX, p.faceZ] = turnToward(p.faceX || sx, p.faceZ || sz, sx, sz, turnRate);
+  const cur = Math.hypot(p.vx, p.vz);
+  const blend = targetSpd > cur ? STAT_FX.accel.lo + statMul(p, 'accel') * STAT_FX.accel.k : 0.35; // 가속력: 최고 속력까지 걸리는 시간
+  // 공을 몰며 크게 꺾으면(좌우 연타 · 반대로) 속도를 줄여 공을 발에 붙여 둠
+  const turnK = drib && (p.faceX * dx + p.faceZ * dz) < DRIBBLE.turnSlowCos ? DRIBBLE.turnSlow : 1;
+  const next = lerp(cur, targetSpd * turnK, blend);
+  p.vx = p.faceX * next;
+  p.vz = p.faceZ * next;
+}
 function updatePlayer(p, isActive, dtSec) {
   if (p.sentOff) {
     p.vx = 0; p.vz = 0;
@@ -7248,42 +7329,15 @@ function updatePlayer(p, isActive, dtSec) {
       const [dx, dz] = getInputDir();
       const wantSprint = keys.KeyE && p.stamina > 1 && (dx || dz); // 스프린트는 E만 (Shift = 치고 달리기)
       p.sprinting = !!wantSprint;
-      const spdStat = statMul(p, 'speed');
-      const accStat = statMul(p, 'accel');
-      const base = (p.role === 'GK' ? WALK * 0.95 : WALK) * spdStat * bodySpeedMul(p);
-      const sprint = (p.role === 'GK' ? SPRINT * 0.88 : SPRINT) * spdStat * bodySpeedMul(p);
-      // 공을 몰고 있으면 드리블 스탯만큼 조금 느려짐
-      const dribPenalty = ball.owner === p ? 0.9 + statMul(p, 'dribbling') * 0.08 : 1;
-      const targetSpd = (wantSprint ? sprint * sprintMult(p) : base) * dribPenalty;
+      const targetSpd = humanTopSpeed(p, wantSprint); // 드리블 3단계: 방향키 = 가벼운 드리블 · E = 거의 공 없이 뛰는 속도 · 치고 달리기 쫓기 = E 드리블과 같은 속도
       if (pshot && pshot.p === p && ball.owner === p) {
         // 파워 슛 게이지 중: 몸 방향 고정 (뒤돌 수 없음) · 방향키를 누르고 있으면 그 방향 그대로 계속 달림
         p.faceX = pshot.fx; p.faceZ = pshot.fz;
         const cur = Math.hypot(p.vx, p.vz);
         const next = (dx || dz) ? lerp(cur, targetSpd, 0.2) : cur * 0.75;
         p.vx = p.faceX * next; p.vz = p.faceZ * next;
-      } else if (dx || dz) {
-        const T = STAT_FX.turn;
-        const agi = (T.lo + sm(p, 'agility') * T.agi + sm(p, 'balance') * T.bal) * (ball.owner === p ? 0.85 + sm(p, 'dribbling') * T.drib : 1); // 민첩성 · 밸런스 (공을 몰면 드리블)
-        const turnRate = 1 - Math.pow(0.9, dtSec * 60 * agi);
-        let [sx, sz] = [dx, dz];
-        if (ball.owner === p && !ball.holdByGk) {
-          // 드리블: 공은 터치 때만 방향이 바뀜 → 방향키를 틀면 먼저 공이 굴러갈 자리로 가서(공 뒤쪽) 새 방향으로 터치
-          p.dribAim = { x: dx, z: dz, f: simFrame };
-          const gap = Math.hypot(ball.x - p.x, ball.z - p.z);
-          if (gap > DRIBBLE.touchR && gap <= DRIBBLE.reach) {
-            const lead = clamp(gap / Math.max(Math.hypot(p.vx, p.vz), 0.08), 0, 14);
-            [sx, sz] = norm2(ball.x + ball.vx * lead - dx * DRIBBLE.behind - p.x, ball.z + ball.vz * lead - dz * DRIBBLE.behind - p.z);
-          }
-        }
-        [p.faceX, p.faceZ] = turnToward(p.faceX || sx, p.faceZ || sz, sx, sz, turnRate);
-        const cur = Math.hypot(p.vx, p.vz);
-        const blend = targetSpd > cur ? STAT_FX.accel.lo + accStat * STAT_FX.accel.k : 0.35; // 가속력: 최고 속력까지 걸리는 시간
-        // 공을 몰며 크게 꺾으면(좌우 연타 · 반대로) 속도를 줄여 공을 발에 붙여 둠
-        const turnK = ball.owner === p && (p.faceX * dx + p.faceZ * dz) < DRIBBLE.turnSlowCos ? DRIBBLE.turnSlow : 1;
-        const next = lerp(cur, targetSpd * turnK, blend);
-        p.vx = p.faceX * next;
-        p.vz = p.faceZ * next;
-      } else { p.vx *= 0.75; p.vz *= 0.75; }
+      } else if (dx || dz) steerHuman(p, dx, dz, targetSpd, dtSec, ball.owner === p && !ball.holdByGk);
+      else { p.vx *= 0.75; p.vz *= 0.75; }
     }
   } else if (ctHold(p)) { /* 조작 튜토리얼: 표시된 자리에 서 있음 */ }
   else if (p.isBlue) aiTeammate(p);
@@ -7624,6 +7678,11 @@ function beginSetpiece(type, teamBlue, x, z, opts = {}) {
   const team = teamBlue ? teamA : teamB;
   let taker = opts.taker || null;
   if (!taker && type === 'goalkick') taker = team.find(p => p.role === 'GK' && !p.sentOff);
+  if (!taker && teamBlue && !fkMode && !ctMode && !pkOnly && !inPens && userSetup?.tactics) { // 우리 팀 전담 키커 (전술 「전담 역할」)
+    if (type === 'penalty') taker = dutyTaker('pk');
+    else if (type === 'corner') taker = dutyTaker(z < 0 ? 'cl' : 'cr'); // 우리 팀은 +x 골문을 공격 (후반엔 카메라만 돌아감) → 공격 방향을 보면 왼쪽 = -z
+    else if (type === 'freekick' && !opts.indirect && Math.hypot(FIELD_W / 2 - x, z) <= DUTY_FK_RANGE) taker = dutyTaker('fk');
+  }
   if (!taker) {
     let bestD = Infinity;
     for (const p of team) {
@@ -9678,9 +9737,15 @@ const playerListEl = $('player-list');
 const MENU_PHASES = new Set(['intro', 'login', 'club_setup', 'menu', 'league_select', 'squad_setup', 'apc', 'training', 'shop', 'items', 'pm', 'club_info']);
 function inMenus() { return MENU_PHASES.has(phase); }
 
-/** 로비 배경: 우리 팀 공격수 한 명만 센터서클에서 공 앞에 서 있음 */
+/** 로비 배경: 우리 팀 주장(전술 「전담 역할」 · 지정 안 하면 오버롤 최고) 한 명만 공 앞에 서 있음 — 방향키로 조종 */
 function setupLobbyScene() {
-  const star = teamA.find(p => p.role === 'ST') || teamA[9];
+  let star = null;
+  if (userSetup?.lineup?.xi?.length === 11 && userSetup.roster) {
+    // 라인업이 바뀐 뒤 아직 경기 선수를 다시 만들지 않았으면 다시 만듦 (주장 겉모습 · 능력치가 맞게)
+    if (teamA.length !== 11 || teamA.some((p, i) => p.uid !== (userSetup.roster[xiR(i)]?.uid ?? null))) rebuildTeamsFromSetup();
+    star = teamA[userSetup.lineup.xi.indexOf(captainR())] || null;
+  }
+  star = star || teamA.find(p => p.role === 'ST') || teamA[9];
   for (const p of allPlayers()) p.mesh.visible = p === star;
   referee.mesh.visible = false;
   if (star) { star.sentOff = false; star.kickAnim = 0; star.touchAnim = 0; }
@@ -9718,7 +9783,7 @@ function lobbyReset() {
   const p = lobby.star; if (!p) return;
   p.x = LOBBY.home.x; p.z = LOBBY.home.z; p.vx = p.vz = 0; p.drib = null;
   p.faceX = 1; p.faceZ = 0;
-  lobby.shot = null; lobby.ballT = 0; lobby.outT = 0; lobby.ch = null; lobby.keyD = false; if (pshot?.lobby) pshot = null;
+  lobby.shot = null; lobby.knock = false; lobby.ballT = 0; lobby.outT = 0; lobby.ch = null; lobby.keyD = false; if (pshot?.lobby) pshot = null;
   resetBall(p.x + 0.6, p.z + 0.12);
 }
 /** 3인칭 카메라 기준 앞(골대 쪽) 방향 */
@@ -9743,14 +9808,26 @@ function updateLobbyPlay() {
   const rx = -fz, rz = fx;
   const [dx, dz] = norm2(fx * iu + rx * ir, fz * iu + rz * ir);
   lobby.dir = (iu || ir) ? [dx, dz] : null; // 발밑 화살표 = 실제로 움직이는 방향
-  const top = keys.KeyE && on ? SPRINT : WALK;
-  const want = moving ? top : 0;
-  p.vx = lerp(p.vx, moving ? dx * want : 0, 0.18);
-  p.vz = lerp(p.vz, moving ? dz * want : 0, 0.18);
+  // 이동: 경기와 같은 규칙 (humanTopSpeed · steerHuman — 방향키 = 가벼운 드리블 · E = 질주 드리블 · 공이 굴러갈 자리로 가서 터치 · 가속력 · 민첩성)
+  const sprint = !!(on && moving && keys.KeyE);
+  const owns = !lobby.shot;
+  if (owns) { ball.owner = p; ball.holdByGk = null; }
+  p.sprinting = sprint && moving;
+  if (moving) steerHuman(p, dx, dz, humanTopSpeed(p, sprint), FIXED_DT, owns);
+  else { p.vx *= 0.75; p.vz *= 0.75; }
   const A = LOBBY.area;
-  p.x = clamp(p.x + p.vx, A.x0, A.x1); p.z = clamp(p.z + p.vz, -A.z, A.z); // 중앙선 · 골라인 · 터치라인에서 막힘
-  if (moving) [p.faceX, p.faceZ] = turnToward(p.faceX || dx, p.faceZ || dz, dx, dz, 0.25);
+  const nx = clamp(p.x + p.vx, A.x0, A.x1), nz = clamp(p.z + p.vz, -A.z, A.z); // 중앙선 · 골라인 · 터치라인에서 막힘
+  if (nx !== p.x + p.vx) p.vx = 0; if (nz !== p.z + p.vz) p.vz = 0; // 막힌 쪽 속도는 0 (공이 혼자 앞서 나가지 않게)
+  p.x = nx; p.z = nz;
   if (lobby.shot) {
+    ball.owner = null;
+    // 드리블하다 놓친 공(루즈볼): 굴러가다가 선수가 다시 닿으면 잡음 (경기와 같음)
+    const slowEnough = !lobby.knock || Math.hypot(ball.vx, ball.vz) * BALL_SPEED <= Math.max(Math.hypot(p.vx, p.vz), 0.05) * 1.02; // 치고 달리기: 공이 선수보다 느려진 뒤에 잡음 (경기 tryPossess와 같음)
+    if (lobby.shot === 'loose' && slowEnough && ball.y < 0.6 && Math.hypot(ball.x - p.x, ball.z - p.z) < DRIBBLE.touchR + 0.15) {
+      lobby.shot = null; lobby.knock = false; lobby.ballT = 0; lobby.outT = 0; p.drib = null;
+      ball.vy = 0; ball.y = BALL_R; ball.owner = p; updateDribble(); ball.owner = null;
+      return;
+    }
     // 슛한 공: 물리대로 날아감. 골문 안으로 들어가면 그물에서 멈춤 · 밖으로 나가거나 골이면 잠시 뒤 발밑으로
     const wasIn = ball.x <= FIELD_W / 2;
     stepBallPhysics(ball); // 골대 · 그물 충돌 포함 (그물이 출렁임 — updateNets)
@@ -9761,16 +9838,21 @@ function updateLobbyPlay() {
     if (out && !lobby.outT) lobby.outT = 1;
     if (lobby.outT) lobby.outT++;
     if (++lobby.ballT > LOBBY.ballBack || lobby.outT > LOBBY.outBack) {
-      lobby.shot = null; lobby.ballT = 0; lobby.outT = 0;
+      lobby.shot = null; lobby.knock = false; lobby.ballT = 0; lobby.outT = 0;
       ball.vx = ball.vz = ball.vy = 0; ball.y = BALL_R;
       ball.x = p.x + (p.faceX || 1) * 0.6; ball.z = p.z + (p.faceZ || 0) * 0.6; ball.trap = null;
     }
     return;
   }
-  // 드리블 (경기와 같은 툭툭 치기)
+  // 드리블 (경기와 같은 툭툭 치기) — 공이 너무 멀어지면(DRIBBLE.lose) 루즈볼로 굴러감
   ball.owner = p; ball.holdByGk = null;
   updateDribble();
+  if (!ball.owner) { lobby.shot = 'loose'; lobby.ballT = 0; return; }
   ball.owner = null;
+  // Shift = 치고 달리기 (경기와 같음: 달리는 도중에만 · 공이 최대 4m · E 질주 중 6m 앞섬 · 쫓는 속도 = E 드리블 속도)
+  const shNow = on && (keys.ShiftLeft || keys.ShiftRight), shEdge = shNow && !lobby.keyShift;
+  lobby.keyShift = shNow;
+  if (shEdge && moving && !pshot?.lobby && !lobby.ch && lobbyKnock(p, dx, dz)) return;
   // 슛 — 경기와 같은 키: D 누른 시간 = 높이 · Z+D 감아차기 · F+D 파워슛(게이지 도는 중 D 한 번 더). 구석은 ← → (화면 기준)
   const dNow = on && keys.KeyD, dEdge = dNow && !lobby.keyD;
   lobby.keyD = dNow;
@@ -9788,6 +9870,21 @@ function updateLobbyPlay() {
     else if (dNow) lobby.ch.power = Math.min(1, lobby.ch.power + 1 / TUNE.gauge.charge);
     else { const c = lobby.ch; lobby.ch = null; lobbyKick(c.action, c.power); }
   }
+}
+/** 로비 치고 달리기: knockOn과 같은 세기 계산 (공은 굴러가는 공 — 선수보다 느려진 뒤 다시 잡음) */
+function lobbyKnock(p, dx, dz) {
+  if ((p.knockCd || 0) > simFrame || Math.hypot(p.vx, p.vz) < KNOCK.minSpd || Math.hypot(ball.x - p.x, ball.z - p.z) > DRIBBLE.reach) return false;
+  const K = KNOCK, drib = clamp(statMul(p, 'dribbling'), 0, 1.2), sprint = !!keys.KeyE;
+  const d = lerp(K.dist[0], K.dist[1], sprint ? 1 : 0) * (1 + (Math.random() * 2 - 1) * K.wobble * clamp(1.1 - drib, 0, 1));
+  const [vw, vs] = ownRunSpeeds(p), vr = (sprint ? vs : vw) * dribSpeedMul(p, sprint); // 쫓는 속도 = 드리블 속도 (경기 knockOn과 같음)
+  const v0 = knockV0(d, vr, Math.hypot(p.vx, p.vz), STAT_FX.accel.lo + sm(p, 'accel') * STAT_FX.accel.k, Math.max(0, (ball.x - p.x) * dx + (ball.z - p.z) * dz));
+  p.faceX = dx; p.faceZ = dz;
+  Object.assign(ball, makeLaunch(ball.x, ball.z, BALL_R, dx, dz, v0, 0, null));
+  ball.owner = null; ball.trap = null; ball.knuckle = false; ball.curl = 0; ball.powerShot = false; ball.lastShot = false;
+  p.kickAnim = 12; p.kickLeft = p.preferredFoot === 'left'; p.drib = null; p.knockCd = simFrame + K.cd;
+  lobby.shot = 'loose'; lobby.knock = true; lobby.ballT = 0; lobby.outT = 0;
+  sndKick(0.5);
+  return true;
 }
 /** 로비 슛: 위쪽 골대(+x)를 향해 경기와 같은 계산으로 참 (키퍼 없음 · 기록 · 해설 없음) */
 function lobbyKick(kind, power) {
@@ -9835,7 +9932,7 @@ function lobbyKick(kind, power) {
   ball.owner = null; ball.holdByGk = null; ball.trap = null; ball.knuckle = false; ball.curl = curl; ball.powerShot = isPower;
   ball.lastShot = false; ball.kt = 0; ball.kph = Math.random() * Math.PI * 2;
   p.faceX = dx; p.faceZ = dz; p.kickAnim = 14; p.kickLeft = p.preferredFoot === 'left'; p.drib = null;
-  lobby.shot = true; lobby.ballT = 0; lobby.outT = 0;
+  lobby.shot = true; lobby.knock = false; lobby.ballT = 0; lobby.outT = 0;
   sndKick(Math.min(1.4, spd / 1.3));
 }
 // 로비에서는 방향키 · D로 페이지가 움직이거나 버튼이 눌리지 않게
@@ -10338,8 +10435,7 @@ function playTrophyCeremony({ comp, kind, lg, panel }) {
   const c = colorById(userSetup.colorId || 'blue');
   const L = ensureRoster() && userSetup.lineup;
   const ids = [...L.xi, ...L.subs.slice(0, 3)];
-  let cap = L.xi[0], best = -1;
-  for (const r of L.xi) { const o = statsOf(r).ovr; if (o > best) { best = o; cap = r; } }
+  const cap = captainR(); // 주장 (전술 「전담 역할」 · 지정 안 하면 오버롤 최고)
   const others = ids.filter(r => r !== cap);
   const gkC = c.id === 'orange' ? '#22c55e' : '#f97316';
   const dark = `color-mix(in srgb, ${c.css} 55%, #000)`;
@@ -10739,7 +10835,7 @@ const TUT_STEPS = {
   tactics: [
     { sel: '.tc-forms', h: '포메이션', t: '포메이션을 고르면 라인업 자리 배치가 바뀌어요.' },
     { sel: '#tactics-body .tc-col:first-child .tc-opts', h: '수비 · 공격 스타일', t: '<b>수비 스타일</b>(뒤로 물러서기 · 밸런스 · 강한 압박 · 지역 수비)과 <b>공격 스타일</b>(점유율 · 밸런스 · 빠른 역습 · 측면 공격 · 직선적 공격)을 골라요.' },
-    { sel: ['.tc-pitch', '#tactics-body .tc-col:last-child'], h: '선수별 역할', t: '선수 카드를 누르면 그 자리의 <b>역할</b>(예: 포처 · 침투형 · 윙어)을 정할 수 있어요. 바꾸면 바로 저장되고, 경기에서 AI 동료들이 그대로 움직여요.' },
+    { sel: ['.tc-pitch', '#tactics-body .tc-col:last-child'], h: '선수별 역할', t: '선수 카드를 누르면 그 자리의 <b>역할</b>(예: 포처 · 침투형 · 윙어)을 정할 수 있어요. 바꾸면 바로 저장되고, 경기에서 AI 동료들이 그대로 움직여요. 위 <b>전담 역할</b> 탭에서는 주장 · 프리키커 · 페널티킥 키커 · 좌측/우측 코너킥 키커를 정할 수 있어요 (로비에서 조종하는 선수 = 주장).' },
   ],
   shop: [
     { sel: '.shop-row', h: '상점', t: 'A코인으로 <b>훈련박스 · 훈련돌파박스 · 강화 박스 · 재분배권 · BS 랜덤 선수팩 · 보관함 확장권</b>을 살 수 있어요.' },
@@ -11193,7 +11289,7 @@ function pitchLayout(slots) {
   return slots.map(f => ({ x: 50 + f.oz * 42, y: 85 - rowOf(f.ox) * (70 / Math.max(1, rowsX.length - 1)) }));
 }
 const PITCH_LINES = '<div class="sq-lines"><i class="box"></i><i class="six"></i><i class="arc"></i><i class="half"></i></div>';
-const tacUi = { sel: 10 };
+const tacUi = { sel: 10, tab: 'role', duty: 'cap' }; // tab: 'role' = 역할 부여(포메이션 자리별) · 'duty' = 전담 역할(주장 · 키커)
 function renderTactics() {
   const el = $('tactics-body');
   if (!el) return;
@@ -11202,12 +11298,29 @@ function renderTactics() {
   if (tacUi.sel >= slots.length) tacUi.sel = 0;
   const opt = (list, cur, key) => list.map(x => `<button type="button" class="tc-opt ${cur === x.id ? 'on' : ''}" data-${key}="${x.id}"><b>${x.name}</b><small>${x.desc}</small></button>`).join('');
   const pos = pitchLayout(slots);
+  const dutyTab = tacUi.tab === 'duty', capR = captainR();
+  const dutyMarks = i => DUTIES.filter(d => d.id === 'cap' ? capR === xiR(i) : dutyR(d.id) === xiR(i)).map(d => d.short).join(' · ');
   const cards = slots.map((f, i) => {
     const s = slotStats(i), role = TAC_ROLE_BY_ID[tacRoleOf(i)] || {};
-    return `<button type="button" class="sq-card tc-card${tacUi.sel === i ? ' active' : ''}" data-i="${i}" style="left:${pos[i].x}%;top:${pos[i].y}%">${fcCard(i, s)}<span class="tc-rb">${role.name || '-'}</span></button>`;
+    const on = dutyTab ? dutyR(tacUi.duty) === xiR(i) || (tacUi.duty === 'cap' && capR === xiR(i)) : tacUi.sel === i;
+    const badge = dutyTab ? (dutyMarks(i) || '') : (role.name || '-');
+    return `<button type="button" class="sq-card tc-card${on ? ' active' : ''}" data-i="${i}" style="left:${pos[i].x}%;top:${pos[i].y}%">${fcCard(i, s)}${badge ? `<span class="tc-rb${dutyTab ? ' duty' : ''}">${badge}</span>` : ''}</button>`;
   }).join('');
   const si = tacUi.sel, sf = slots[si], list = TAC_ROLES[roleGroup(sf.position)] || [], cur = tacRoleOf(si);
   const roleList = slots.map((f, i) => `<button type="button" class="tc-mini ${i === si ? 'on' : ''}" data-i="${i}"><span class="pos">${f.label}</span><span class="nm">${escapeHtml(pname(xiR(i)))}</span><b>${(TAC_ROLE_BY_ID[tacRoleOf(i)] || {}).name || '-'}</b></button>`).join('');
+  const tabs = `<div class="tc-tabs"><button type="button" class="tc-tab ${dutyTab ? '' : 'on'}" data-tctab="role">역할 부여</button><button type="button" class="tc-tab ${dutyTab ? 'on' : ''}" data-tctab="duty">전담 역할</button></div>`;
+  const D = DUTIES.find(d => d.id === tacUi.duty) || DUTIES[0], dR = dutyR(D.id);
+  const dutyWho = d => { const r = dutyR(d.id); return r >= 0 ? escapeHtml(pname(r)) : d.id === 'cap' ? `자동 · ${escapeHtml(pname(capR))}` : '자동'; };
+  const roleCol = `
+      <div class="tc-h">${sf.label} · ${escapeHtml(pname(xiR(si)))} <small>역할 선택</small></div>
+      <div class="tc-opts one">${list.map(x => `<button type="button" class="tc-opt ${x.id === cur ? 'on' : ''}" data-role="${x.id}"><b>${x.name}</b><small>${x.desc}</small></button>`).join('')}</div>
+      <div class="tc-h">선발 11명 역할 <small>눌러서 선수 선택</small></div>
+      <div class="tc-minis">${roleList}</div>`;
+  const dutyCol = `
+      <div class="tc-h">전담 역할 <small>역할을 고른 뒤 선수를 누르세요 (축구판 카드도 됨)</small></div>
+      <div class="tc-opts one">${DUTIES.map(d => `<button type="button" class="tc-opt tc-duty ${d.id === D.id ? 'on' : ''}" data-duty="${d.id}"><b>${d.name}<em>${dutyWho(d)}</em></b><small>${d.desc}</small></button>`).join('')}</div>
+      <div class="tc-h">${D.name} <small>${D.statName} 높은 순</small></div>
+      <div class="tc-minis"><button type="button" class="tc-mini ${dR < 0 ? 'on' : ''}" data-dset="auto"><span class="pos">자동</span><span class="nm">${D.auto}</span><b></b></button>${slots.map((f, i) => ({ f, i, v: D.stat(xiR(i)) ?? 0 })).sort((a, b) => b.v - a.v).map(({ f, i, v }) => `<button type="button" class="tc-mini ${dR === xiR(i) ? 'on' : ''}" data-dset="${i}"><span class="pos">${f.label}</span><span class="nm">${escapeHtml(pname(xiR(i)))}</span><b>${v}</b></button>`).join('')}</div>`;
   el.innerHTML = `<div class="tc-wrap3">
     <div class="tc-col">
       <div class="tc-h">포메이션</div>
@@ -11216,17 +11329,21 @@ function renderTactics() {
       <div class="tc-h">공격 스타일</div><div class="tc-opts">${opt(ATK_STYLES, T.atk, 'atk')}</div>
     </div>
     <div class="tc-pitchwrap"><div class="sq-pitch tc-pitch">${PITCH_LINES}${cards}</div></div>
-    <div class="tc-col">
-      <div class="tc-h">${sf.label} · ${escapeHtml(pname(xiR(si)))} <small>역할 선택</small></div>
-      <div class="tc-opts one">${list.map(x => `<button type="button" class="tc-opt ${x.id === cur ? 'on' : ''}" data-role="${x.id}"><b>${x.name}</b><small>${x.desc}</small></button>`).join('')}</div>
-      <div class="tc-h">선발 11명 역할 <small>눌러서 선수 선택</small></div>
-      <div class="tc-minis">${roleList}</div>
+    <div class="tc-col">${tabs}${dutyTab ? dutyCol : roleCol}
     </div>
   </div>`;
   el.querySelectorAll('[data-fm]').forEach(b => b.addEventListener('click', () => { userSetup.formation = b.dataset.fm; activeFormation = userSetup.formation; saveSetup(); renderTactics(); toast(`포메이션 ${userSetup.formation}`); }));
   el.querySelectorAll('[data-def]').forEach(b => b.addEventListener('click', () => { T.def = b.dataset.def; saveSetup(); renderTactics(); }));
   el.querySelectorAll('[data-atk]').forEach(b => b.addEventListener('click', () => { T.atk = b.dataset.atk; saveSetup(); renderTactics(); }));
-  el.querySelectorAll('.tc-card, .tc-mini').forEach(b => b.addEventListener('click', () => { tacUi.sel = Number(b.dataset.i); renderTactics(); }));
+  const setDuty = i => { // 전담 역할 지정 (i = 선발 자리 · 'auto' = 자동)
+    T.duties[D.id] = i === 'auto' ? null : userSetup.roster[xiR(+i)]?.uid ?? null;
+    saveSetup(); renderTactics();
+    toast(i === 'auto' ? `${D.name}: 자동` : `${D.name}: ${pname(xiR(+i))}`);
+  };
+  el.querySelectorAll("[data-tctab]").forEach(b => b.addEventListener("click", () => { tacUi.tab = b.dataset.tctab; renderTactics(); }));
+  el.querySelectorAll('[data-duty]').forEach(b => b.addEventListener('click', () => { tacUi.duty = b.dataset.duty; renderTactics(); }));
+  el.querySelectorAll('[data-dset]').forEach(b => b.addEventListener('click', () => setDuty(b.dataset.dset)));
+  el.querySelectorAll('.tc-card, .tc-mini[data-i]').forEach(b => b.addEventListener('click', () => { if (dutyTab && b.classList.contains('tc-card')) { setDuty(b.dataset.i); return; } tacUi.sel = Number(b.dataset.i); renderTactics(); }));
   el.querySelectorAll('[data-role]').forEach(b => b.addEventListener('click', () => { T.roles[si] = b.dataset.role; saveSetup(); renderTactics(); }));
 }
 
