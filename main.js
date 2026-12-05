@@ -56,7 +56,7 @@ const STAT_REF = 80;
 const STAT_REF_OLD = 100;
 const WALK0 = 0.11475, SPRINT0 = 0.2023; // 예전 걷기(방향키) · 질주(E) 속도 — 경기 전 입장 · 세리머니 · 공 들고 걷기 같은 연출은 그대로 이 값
 // 평균 선수 실제 속도 기준: 방향키 = 예전 E 질주 속도 × walk · E = 예전 E 질주 속도 × sprint (능력치 효과가 오른 만큼 나눠서 맞춤)
-const SPEED_UP = { walk: 1.0, sprint: 1.65 };
+const SPEED_UP = { walk: 1.0, sprint: 1.65 * 0.88 }; // E: 1.65배의 88% (= 약 1.45배, 사용자 요청)
 const WALK = SPRINT0 * SPEED_UP.walk * STAT_REF / STAT_REF_OLD;
 const SPRINT = SPRINT0 * SPEED_UP.sprint * STAT_REF / STAT_REF_OLD;
 const THROW_CLEAR = 2;      // 규칙상 스로인 수비 거리 2m
@@ -127,7 +127,8 @@ function srgb(tex) {
   return tex;
 }
 
-scene.add(new THREE.HemisphereLight(0xffffff, 0x3a5a2a, 0.9));
+const hemiLight = new THREE.HemisphereLight(0xffffff, 0x3a5a2a, 0.9);
+scene.add(hemiLight);
 const sun = new THREE.DirectionalLight(0xfff2d6, 1.15);
 sun.position.set(30, 60, 20);
 sun.castShadow = true;
@@ -594,285 +595,7 @@ function makeStadium() {
   adBoard(-FIELD_W / 2 - 4.5, 0, FIELD_H + 4, Math.PI / 2);
   adBoard(FIELD_W / 2 + 4.5, 0, FIELD_H + 4, -Math.PI / 2);
 
-  // ===== 관중석: 1층(4면+코너 곡선) · 2층(본부석·양 끝·먼 쪽 코너) · 지붕 · 서포터즈석 · 전광판 =====
-  const crowdPts = [];
-  const crowdCols = [];
-  const crowdSec = [];  // 0 일반, 1 홈 서포터즈, 2 원정 서포터즈
-  const shirtPalette = [0xef4444, 0x3b82f6, 0xf59e0b, 0x22c55e, 0xa855f7, 0xf8fafc, 0x06b6d4, 0x1f2937, 0xf472b6, 0xe5e7eb];
-  // 관중석 묶음: common(양 끝) · far(본부석 쪽 -z) · near(카메라 쪽 +z) — 카메라를 가리는 쪽은 투명하게 사라짐
-  let SG = 'common';
-  const boxesBy = { common: [], far: [], near: [] };
-  const box = (x, y, z, sx, sy, sz, ry, color, rx = 0) => boxesBy[SG].push([x, y, z, sx, sy, sz, ry, rx, color]);
-  const fansBy = { common: { pts: [], cols: [] }, far: { pts: [], cols: [] }, near: { pts: [], cols: [] } };
-  const DEPTH = 0.95;
-  const SEAT_A = 0x1e3a8a, SEAT_B = 0x1e40af;       // 일반 좌석 (남색)
-  const SEAT_UA = 0x334155, SEAT_UB = 0x3b4a61;     // 2층 좌석
-  const CONC = 0x4b5563, CONC_D = 0x374151, ROOF = 0xe2e8f0, STEEL = 0x94a3b8;
-  const lineInfo = []; // 리본 LED 위치
-
-  /** 로컬 좌표(lx: 앞줄을 따라, lz: 피치 반대쪽)를 월드로 */
-  const toWorld = (cx, cz, ry, lx, lz) => [cx + lx * Math.cos(ry) + lz * Math.sin(ry), cz - lx * Math.sin(ry) + lz * Math.cos(ry)];
-  function addFan(wx, y, wz, sec) {
-    const col = shirtPalette[Math.floor(Math.random() * shirtPalette.length)];
-    if (SG !== 'common') { fansBy[SG].pts.push(wx, y, wz, Math.random() * Math.PI * 2); fansBy[SG].cols.push(col); return; }
-    crowdPts.push(wx, y, wz, Math.random() * Math.PI * 2);
-    crowdCols.push(col);
-    crowdSec.push(sec);
-  }
-  /** 직선 관중석 한 층. secFn(lx) → 서포터즈 구역 번호 */
-  function tier(cx, cz, len, ry, o) {
-    const { rows, rise, y0 = 0, dist0 = 0, seat = [SEAT_A, SEAT_B], fill = 0.88, secFn = () => 0, ground = y0 === 0 } = o;
-    for (let r = 0; r < rows; r++) {
-      const top = y0 + 0.6 + rise * r;
-      const h = ground ? top : rise + 0.9;
-      const [wx, wz] = toWorld(cx, cz, ry, 0, dist0 + r * DEPTH + DEPTH / 2);
-      box(wx, top - h / 2, wz, len, h, DEPTH, ry, r % 2 ? seat[0] : seat[1]);
-      for (let lx = -len / 2 + 0.45; lx < len / 2 - 0.4; lx += 0.72) {
-        const sec = secFn(lx, r);
-        if (Math.random() > (sec ? 0.98 : fill)) continue;
-        const [fx, fz] = toWorld(cx, cz, ry, lx, dist0 + r * DEPTH + DEPTH * 0.45 + (Math.random() - 0.5) * 0.1);
-        addFan(fx, top + 0.38, fz, sec);
-      }
-    }
-    const topY = y0 + 0.6 + rise * rows;
-    const backD = dist0 + rows * DEPTH;
-    // 뒷벽
-    const wallH = topY + 2.4 - (ground ? 0 : y0 - 1.5);
-    const [bx, bz] = toWorld(cx, cz, ry, 0, backD + 0.3);
-    box(bx, topY + 2.4 - wallH / 2, bz, len, wallH, 0.6, ry, CONC_D);
-    if (!ground) {
-      // 2층 아래 경사 받침 · 앞쪽 펜스(리본 LED 자리)
-      const slabLen = Math.hypot(rows * DEPTH, rise * rows);
-      const [sx, sz] = toWorld(cx, cz, ry, 0, dist0 + rows * DEPTH / 2);
-      box(sx, y0 + rise * rows / 2 - 0.2, sz, len, 0.5, slabLen, ry, CONC, -Math.atan2(rise * rows, rows * DEPTH));
-      lineInfo.push({ cx, cz, ry, len, dist0, y: y0 - 0.1, g: SG });
-    }
-    return { topY, backD };
-  }
-  /** 코너: 부채꼴 곡선 관중석 (θ: 바깥 방향 각도 범위) */
-  function cornerTier(cx, cz, th0, th1, o) {
-    const { rows, rise, y0 = 0, dist0 = 0, seat = [SEAT_A, SEAT_B], fill = 0.88, sec = 0, ground = y0 === 0 } = o;
-    for (let r = 0; r < rows; r++) {
-      const top = y0 + 0.6 + rise * r;
-      const h = ground ? top : rise + 0.9;
-      const R = dist0 + r * DEPTH + DEPTH / 2;
-      const seg = Math.max(3, Math.ceil(((th1 - th0) * R) / 1.6));
-      for (let i = 0; i < seg; i++) {
-        const th = th0 + (th1 - th0) * (i + 0.5) / seg;
-        const segLen = ((th1 - th0) * R) / seg + 0.12;
-        box(cx + Math.sin(th) * R, top - h / 2, cz + Math.cos(th) * R, segLen, h, DEPTH, th, r % 2 ? seat[0] : seat[1]);
-      }
-      const n = Math.floor(((th1 - th0) * R) / 0.72);
-      for (let i = 0; i < n; i++) {
-        if (Math.random() > (sec ? 0.98 : fill)) continue;
-        const th = th0 + (th1 - th0) * (i + 0.5) / n;
-        const rr = R - DEPTH * 0.05;
-        addFan(cx + Math.sin(th) * rr, top + 0.38, cz + Math.cos(th) * rr, sec);
-      }
-    }
-    const topY = y0 + 0.6 + rise * rows, backR = dist0 + rows * DEPTH + 0.3;
-    const seg = Math.ceil(((th1 - th0) * backR) / 2);
-    for (let i = 0; i < seg; i++) {
-      const th = th0 + (th1 - th0) * (i + 0.5) / seg;
-      const wallH = topY + 2.4 - (ground ? 0 : y0 - 1.5);
-      box(cx + Math.sin(th) * backR, topY + 2.4 - wallH / 2, cz + Math.cos(th) * backR, ((th1 - th0) * backR) / seg + 0.2, wallH, 0.6, th, CONC_D);
-    }
-    return { topY };
-  }
-  /** 지붕: 앞쪽 가장자리에 조명 줄 */
-  const roofLights = [];
-  function roofStraight(cx, cz, len, ry, y, d0, d1) {
-    const [rx, rz] = toWorld(cx, cz, ry, 0, (d0 + d1) / 2);
-    box(rx, y, rz, len, 0.35, d1 - d0, ry, ROOF, 0.06);
-    const [fx, fz] = toWorld(cx, cz, ry, 0, d0);
-    box(fx, y - 0.6, fz, len, 1.1, 0.5, ry, STEEL);        // 앞쪽 트러스
-    for (let lx = -len / 2 + 3; lx < len / 2 - 2; lx += 5.5) {
-      const [lx2, lz2] = toWorld(cx, cz, ry, lx, d0 + 0.2);
-      roofLights.push([lx2, y - 1.3, lz2, ry, SG]);
-    }
-    for (let lx = -len / 2 + 2; lx <= len / 2 - 2; lx += 16) { // 뒤쪽 기둥
-      const [px, pz] = toWorld(cx, cz, ry, lx, d1 - 0.3);
-      box(px, y / 2, pz, 0.8, y, 0.8, ry, STEEL);
-    }
-  }
-  function roofCorner(cx, cz, th0, th1, y, d0, d1) {
-    const seg = 7;
-    for (let i = 0; i < seg; i++) {
-      const th = th0 + (th1 - th0) * (i + 0.5) / seg;
-      const Rm = (d0 + d1) / 2;
-      box(cx + Math.sin(th) * Rm, y, cz + Math.cos(th) * Rm, ((th1 - th0) * d1) / seg + 0.4, 0.35, d1 - d0, th, ROOF, 0.06);
-      box(cx + Math.sin(th) * d0, y - 0.6, cz + Math.cos(th) * d0, ((th1 - th0) * d0) / seg + 0.3, 1.1, 0.5, th, STEEL);
-      if (i % 2 === 0) roofLights.push([cx + Math.sin(th) * (d0 + 0.2), y - 1.3, cz + Math.cos(th) * (d0 + 0.2), th, SG]);
-    }
-  }
-
-  const HW = FIELD_W / 2 + 7, HH = FIELD_H / 2 + 7; // 1층 앞줄 위치
-  const LOW = { rows: 13, rise: 0.6 };
-  const UP = { rows: 13, rise: 0.8, y0: 12.6, dist0: 9.2, seat: [SEAT_UA, SEAT_UB], fill: 0.8 };
-  const PI = Math.PI;
-  // 홈 서포터즈: 왼쪽(-x) 골대 뒤 1층 전체 · 원정 서포터즈: 오른쪽(+x) 골대 뒤 1층의 먼 쪽 절반
-  // 양 끝(골대 뒤): 항상 보임
-  SG = 'common';
-  tier(-HW, 0, FIELD_H + 14, -PI / 2, { ...LOW, secFn: () => 1 });      // 홈 서포터즈
-  tier(HW, 0, FIELD_H + 14, PI / 2, { ...LOW, secFn: lx => (lx > 6 ? 2 : 0) }); // 원정 서포터즈 (먼 쪽)
-  tier(-HW, 0, FIELD_H + 14, -PI / 2, UP);
-  const up = tier(HW, 0, FIELD_H + 14, PI / 2, UP);
-  const roofY = up.topY + 4.5;
-  for (const [cx, cz, len, ry] of [[-HW, 0, FIELD_H + 14, -PI / 2], [HW, 0, FIELD_H + 14, PI / 2]]) {
-    const [wx, wz] = toWorld(cx, cz, ry, 0, LOW.rows * DEPTH + 0.6);
-    box(wx, (0.6 + LOW.rise * LOW.rows + UP.y0) / 2, wz, len, UP.y0 - 0.6 - LOW.rise * LOW.rows + 2.5, 0.8, ry, CONC);
-  }
-  roofStraight(-HW, 0, FIELD_H + 14, -PI / 2, roofY, 3, up.backD + 1.5);
-  roofStraight(HW, 0, FIELD_H + 14, PI / 2, roofY, 3, up.backD + 1.5);
-  // 긴 쪽 관중석(본부석 -z · 카메라 쪽 +z): 1층 · 2층 · 코너 · 콘코스 벽 · 지붕 (두 쪽 모두 똑같이)
-  for (const [g, zs] of [['far', -1], ['near', 1]]) {
-    SG = g;
-    const ry = zs < 0 ? PI : 0;
-    tier(0, zs * HH, FIELD_W + 14, ry, LOW);
-    tier(0, zs * HH, FIELD_W + 14, ry, UP);
-    const cA = zs < 0 ? [[HW, PI / 2, PI], [-HW, PI, PI * 1.5]] : [[HW, 0, PI / 2], [-HW, PI * 1.5, PI * 2]];
-    for (const [cx, t0, t1] of cA) {
-      cornerTier(cx, zs * HH, t0, t1, cx < 0 && zs < 0 ? { ...LOW, sec: 1 } : LOW);
-      cornerTier(cx, zs * HH, t0, t1, UP);
-      roofCorner(cx, zs * HH, t0, t1, roofY, 3, up.backD + 1.5);
-    }
-    const [wx, wz] = toWorld(0, zs * HH, ry, 0, LOW.rows * DEPTH + 0.6);
-    box(wx, (0.6 + LOW.rise * LOW.rows + UP.y0) / 2, wz, FIELD_W + 14, UP.y0 - 0.6 - LOW.rise * LOW.rows + 2.5, 0.8, ry, CONC);
-    roofStraight(0, zs * HH, FIELD_W + 14, ry, roofY, 3, up.backD + 1.5);
-  }
-  SG = 'common';
-
-  // 박스들을 한 번에 그림 (묶음마다 하나씩)
-  const holder = g => (g === 'common' ? scene : standGroups[g]);
-  for (const g of ['common', 'far', 'near']) {
-    const boxes = boxesBy[g];
-    const m = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial({ roughness: 0.85 }), boxes.length);
-    const d = new THREE.Object3D();
-    d.rotation.order = 'YXZ';
-    const c = new THREE.Color();
-    boxes.forEach(([x, y, z, sx, sy, sz, ry, rx, color], i) => {
-      d.position.set(x, y, z);
-      d.rotation.set(rx, ry, 0);
-      d.scale.set(sx, sy, sz);
-      d.updateMatrix();
-      m.setMatrixAt(i, d.matrix);
-      m.setColorAt(i, c.setHex(color));
-    });
-    m.receiveShadow = true;
-    holder(g).add(m);
-  }
-  // 지붕 조명
-  for (const g of ['common', 'far', 'near']) {
-    const L = roofLights.filter(r => r[4] === g);
-    const lm = new THREE.InstancedMesh(new THREE.BoxGeometry(2.6, 0.9, 0.5), new THREE.MeshBasicMaterial({ color: 0xfffbe6 }), L.length);
-    const d = new THREE.Object3D();
-    L.forEach(([x, y, z, ry], i) => { d.position.set(x, y, z); d.rotation.set(-0.5, ry, 0, 'YXZ'); d.updateMatrix(); lm.setMatrixAt(i, d.matrix); });
-    holder(g).add(lm);
-  }
-  // 긴 쪽 관중 (본부석 · 카메라 쪽)
-  for (const g of ['far', 'near']) {
-    const F = fansBy[g], n = F.cols.length;
-    const fm = new THREE.InstancedMesh(new THREE.CapsuleGeometry(0.2, 0.32, 1, 6), new THREE.MeshStandardMaterial({ roughness: 0.8 }), n);
-    const col = new THREE.Color();
-    for (let i = 0; i < n; i++) {
-      crowdDummy.position.set(F.pts[i * 4], F.pts[i * 4 + 1], F.pts[i * 4 + 2]);
-      crowdDummy.updateMatrix();
-      fm.setMatrixAt(i, crowdDummy.matrix);
-      fm.setColorAt(i, col.setHex(F.cols[i]));
-    }
-    standGroups[g].add(fm);
-    crowdParts.push({ mesh: fm, base: new Float32Array(F.pts) });
-  }
-  // 2층 앞 펜스: 흐르는 LED 리본 광고
-  const ribbonCanvas = makeAdTexture();
-  for (const L of lineInfo) {
-    const t = srgb(new THREE.CanvasTexture(ribbonCanvas));
-    t.wrapS = THREE.RepeatWrapping;
-    t.repeat.set(L.len / 24, 1);
-    stadiumAnim.ribbons.push(t);
-    const rb = new THREE.Mesh(new THREE.PlaneGeometry(L.len, 1.3), new THREE.MeshBasicMaterial({ map: t }));
-    const [rx, rz] = toWorld(L.cx, L.cz, L.ry, 0, L.dist0 - 0.05);
-    rb.position.set(rx, L.y, rz);
-    rb.rotation.y = L.ry + Math.PI; // 피치 쪽을 바라봄
-    holder(L.g || 'common').add(rb);
-  }
-
-  // 관중
-  const n = crowdCols.length;
-  crowdBase = new Float32Array(crowdPts);
-  crowdSection = Uint8Array.from(crowdSec);
-  crowdMesh = new THREE.InstancedMesh(
-    new THREE.CapsuleGeometry(0.2, 0.32, 1, 6),
-    new THREE.MeshStandardMaterial({ roughness: 0.8 }),
-    n
-  );
-  const col = new THREE.Color();
-  for (let i = 0; i < n; i++) {
-    crowdDummy.position.set(crowdBase[i * 4], crowdBase[i * 4 + 1], crowdBase[i * 4 + 2]);
-    crowdDummy.updateMatrix();
-    crowdMesh.setMatrixAt(i, crowdDummy.matrix);
-    crowdMesh.setColorAt(i, col.setHex(crowdCols[i]));
-  }
-  crowdMesh.instanceMatrix.needsUpdate = true;
-  scene.add(crowdMesh);
-  crowdParts.unshift({ mesh: crowdMesh, base: crowdBase });
-
-  // 서포터즈 깃발 (홈: 왼쪽 골대 뒤 · 원정: 오른쪽 먼 쪽)
-  const flagGeoS = new THREE.PlaneGeometry(1.6, 1.0);
-  const poleGeo = new THREE.CylinderGeometry(0.025, 0.025, 2.4, 5);
-  const addFlag = (x, y, z, home) => {
-    const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, side: THREE.DoubleSide, roughness: 0.8 });
-    const pole = new THREE.Mesh(poleGeo, postMat);
-    pole.position.set(x, y + 1.2, z);
-    const f = new THREE.Mesh(flagGeoS, mat);
-    f.position.set(x, y + 1.9, z + 0.8);
-    scene.add(pole, f);
-    stadiumAnim.flags.push({ mesh: f, mat, home, ph: Math.random() * 6, x, z });
-  };
-  for (let i = 0; i < 16; i++) {
-    const z = -FIELD_H / 2 - 4 + i * ((FIELD_H + 8) / 15);
-    const r = 2 + (i % 3) * 3;
-    addFlag(-HW - r * DEPTH - 0.4, 0.6 + 0.6 * r + 0.5, z, true);
-  }
-  for (let i = 0; i < 6; i++) {
-    const z = -FIELD_H / 2 - 4 + i * 5.5;
-    const r = 2 + (i % 3) * 3;
-    addFlag(HW + r * DEPTH + 0.4, 0.6 + 0.6 * r + 0.5, z, false);
-  }
-  // 홈 서포터즈 대형 걸개(티포): 2층 펜스 아래
-  {
-    const c = document.createElement('canvas');
-    c.width = 1024; c.height = 160;
-    const t = srgb(new THREE.CanvasTexture(c));
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(40, 5.5), new THREE.MeshBasicMaterial({ map: t, side: THREE.DoubleSide }));
-    m.position.set(-HW - UP.dist0 + 0.2, UP.y0 - 3.2, 0);
-    m.rotation.y = Math.PI / 2;
-    scene.add(m);
-    stadiumAnim.tifo = { c, t };
-  }
-
-  // 전광판 2개: 먼 쪽 양 코너 지붕 위
-  for (const sx of [-1, 1]) {
-    const c = document.createElement('canvas');
-    c.width = 1024; c.height = 400;
-    const t = srgb(new THREE.CanvasTexture(c));
-    const grp = new THREE.Group();
-    const frame = new THREE.Mesh(new THREE.BoxGeometry(23, 10, 1.2), new THREE.MeshStandardMaterial({ color: 0x0b1120, roughness: 0.5 }));
-    const scr = new THREE.Mesh(new THREE.PlaneGeometry(21.6, 8.6), new THREE.MeshBasicMaterial({ map: t }));
-    scr.position.z = 0.62;
-    const legs = new THREE.Mesh(new THREE.BoxGeometry(14, 0.6, 0.6), new THREE.MeshStandardMaterial({ color: 0x64748b }));
-    legs.position.y = -5.4;
-    grp.add(frame, scr, legs);
-    for (const lx of [-6, 6]) {
-      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.6, 4, 0.6), new THREE.MeshStandardMaterial({ color: 0x64748b }));
-      leg.position.set(lx, -7, 0);
-      grp.add(leg);
-    }
-    grp.position.set(sx * (HW + 11), roofY + 6.5, -(HH + 11));
-    grp.lookAt(0, 6, 0);
-    scene.add(grp);
-    stadiumAnim.boards.push({ c, t });
-  }
+  const HW = FIELD_W / 2 + 7, HH = FIELD_H / 2 + 7; // 1층 앞줄 위치 (관중석은 buildStands — 구장마다 다시 지음)
 
   // 선수 입장 터널: 본부석 가운데, 반원 지붕 + 안쪽은 어둡게
   {
@@ -928,8 +651,392 @@ function makeStadium() {
 }
 makeStadium();
 
+// ===================== 홈구장 8곳 (구단 = 팀 컬러마다 하나 · 겉모습만, 경기장 크기 · 판정은 모두 같음 — 사용자 요청) =====================
+// up: 2층이 있는 면 'all' 네 면 · 'sides' 긴 쪽 두 면 · 'main' 본부석(먼 쪽)만 · 'ends' 골대 뒤 두 면 · 'none' 없음
+// roof: 지붕이 있는 면 'full' · 'sides' · 'main' · 'none' (관중석이 있는 면에만) · corners: 'curved' 코너도 관중석 · 'open' 코너 비움(조명탑)
+// lights: 'roof' 지붕 조명 · 'towers' 코너 조명탑 4개 · time: 'day' 낮 · 'dusk' 해질녘 · 'night' 밤 (하늘 · 빛 색만)
+// low/upRows: 1층 · 2층 줄 수, lowRise/upRise: 한 줄 오를 때 높이(m), roofCol: 지붕 색, conc: 콘크리트 색
+const STADIUMS = {
+  blue:   { name: '블루 아레나',     low: 13, lowRise: 0.6,  up: 'all',   upRows: 13, upRise: 0.8,  corners: 'curved', roof: 'full',  lights: 'roof',   time: 'day',   roofCol: 0xe2e8f0, conc: 0x4b5563 },
+  red:    { name: '레드 파크',       low: 16, lowRise: 0.62, up: 'sides', upRows: 10, upRise: 0.85, corners: 'open',   roof: 'sides', lights: 'towers', time: 'night', roofCol: 0x7f1d1d, conc: 0x3f3f46 },
+  white:  { name: '화이트 스타디움', low: 12, lowRise: 0.6,  up: 'all',   upRows: 17, upRise: 0.85, corners: 'curved', roof: 'full',  lights: 'roof',   time: 'day',   roofCol: 0xf8fafc, conc: 0x6b7280 },
+  black:  { name: '블랙 포트리스',   low: 20, lowRise: 0.72, up: 'none',  upRows: 0,  upRise: 0.8,  corners: 'curved', roof: 'full',  lights: 'roof',   time: 'night', roofCol: 0x111827, conc: 0x27272a },
+  green:  { name: '그린 필드',       low: 9,  lowRise: 0.5,  up: 'none',  upRows: 0,  upRise: 0.8,  corners: 'open',   roof: 'none',  lights: 'towers', time: 'day',   roofCol: 0xd1d5db, conc: 0x57534e },
+  orange: { name: '오렌지 볼',       low: 14, lowRise: 0.6,  up: 'main',  upRows: 14, upRise: 0.85, corners: 'open',   roof: 'main',  lights: 'towers', time: 'dusk',  roofCol: 0x9a3412, conc: 0x52525b },
+  yellow: { name: '옐로 돔',         low: 13, lowRise: 0.6,  up: 'all',   upRows: 11, upRise: 0.8,  corners: 'curved', roof: 'full',  lights: 'roof',   time: 'dusk',  roofCol: 0xfde68a, conc: 0x4b5563, roofUp: 9 },
+  cyan:   { name: '시안 베이',       low: 12, lowRise: 0.6,  up: 'ends',  upRows: 14, upRise: 0.85, corners: 'curved', roof: 'sides', lights: 'towers', time: 'night', roofCol: 0x155e75, conc: 0x475569 },
+};
+const STADIUM_SKY = { // 하늘 · 안개 · 빛 (겉모습만)
+  day:   { bg: 0x7fb2dc, hemi: [0xffffff, 0x3a5a2a, 0.9],  sun: [0xfff2d6, 1.15] },
+  dusk:  { bg: 0xc98b6b, hemi: [0xffe0c2, 0x3a4a2a, 0.8],  sun: [0xffc58f, 1.05] },
+  night: { bg: 0x0b1426, hemi: [0xc7d7ff, 0x24341f, 0.8],  sun: [0xf1f5ff, 1.1] },
+};
+const stadiumRoot = new THREE.Group(); scene.add(stadiumRoot);
+let stadiumId = null;
+const stadiumOf = id => STADIUMS[id] || STADIUMS.blue;
+/** 지금 경기의 구장: 리그 원정 경기면 상대(홈팀) 구장, 그 밖(리그 홈 · 에펙컵 · 승부차기 · 프리킥 연습 · 로비)은 내 구장 */
+function matchStadiumId() {
+  if (apcOpp?.kind === 'league' && apcOpp.away) return apcOpp.colorId;
+  return userSetup?.colorId || 'blue';
+}
+/** 구장이 바뀌었으면 관중석 · 지붕 · 조명을 다시 지음 */
+function ensureStadium(id) {
+  if (!STADIUMS[id]) id = 'blue';
+  if (id === stadiumId) return;
+  stadiumId = id;
+  disposeStands();
+  buildStands(STADIUMS[id], id);
+}
+function disposeStands() {
+  const kill = o => {
+    o.traverse(c => {
+      if (c.geometry) c.geometry.dispose();
+      const ms = c.material ? (Array.isArray(c.material) ? c.material : [c.material]) : [];
+      for (const m of ms) { if (m.map) m.map.dispose(); m.dispose(); }
+    });
+    while (o.children.length) o.remove(o.children[0]);
+  };
+  kill(stadiumRoot); kill(standGroups.far); kill(standGroups.near);
+  for (const g of Object.values(standGroups)) { g.userData.op = 1; g.userData.done = false; g.visible = true; }
+  crowdParts.length = 0; crowdMesh = null; crowdBase = null; crowdSection = null;
+  stadiumAnim.ribbons.length = 0; stadiumAnim.flags.length = 0; stadiumAnim.boards.length = 0; stadiumAnim.tifo = null; stadiumAnim.lastBoard = '';
+}
+/** 팀 색에서 좌석 색 두 가지 (어둡게 섞음) */
+function seatShades(hex, k0, k1) {
+  const c = new THREE.Color(hex), d = new THREE.Color(0x0b1120);
+  return [c.clone().lerp(d, k0).getHex(), c.clone().lerp(d, k1).getHex()];
+}
+function buildStands(cfg, id) {
+  const S = STADIUM_SKY[cfg.time] || STADIUM_SKY.day;
+  scene.background = new THREE.Color(S.bg);
+  scene.fog.color.setHex(S.bg);
+  hemiLight.color.setHex(S.hemi[0]); hemiLight.groundColor.setHex(S.hemi[1]); hemiLight.intensity = S.hemi[2];
+  sun.color.setHex(S.sun[0]); sun.intensity = S.sun[1];
+  const club = colorById(id);
+  const postMat = new THREE.MeshStandardMaterial({ color: 0xffffff, metalness: 0.2, roughness: 0.35 });
+
+  const crowdPts = [];
+  const crowdCols = [];
+  const crowdSec = [];  // 0 일반, 1 홈 서포터즈, 2 원정 서포터즈
+  const shirtPalette = [0xef4444, 0x3b82f6, 0xf59e0b, 0x22c55e, 0xa855f7, 0xf8fafc, 0x06b6d4, 0x1f2937, 0xf472b6, 0xe5e7eb];
+  let SG = 'common';
+  const boxesBy = { common: [], far: [], near: [] };
+  const box = (x, y, z, sx, sy, sz, ry, color, rx = 0) => boxesBy[SG].push([x, y, z, sx, sy, sz, ry, rx, color]);
+  const fansBy = { common: { pts: [], cols: [] }, far: { pts: [], cols: [] }, near: { pts: [], cols: [] } };
+  const DEPTH = 0.95;
+  // 좌석 = 홈 구단 색 (흰색 · 검정 구단은 밝은 회색 · 짙은 회색)
+  const [SEAT_A, SEAT_B] = id === 'white' ? [0xcbd5e1, 0xe2e8f0] : id === 'black' ? [0x1f2937, 0x2b3544] : seatShades(club.hex, 0.35, 0.45);
+  const [SEAT_UA, SEAT_UB] = id === 'white' ? [0x94a3b8, 0xa3b1c4] : id === 'black' ? [0x18202c, 0x222b38] : seatShades(club.hex, 0.55, 0.62);
+  const CONC = cfg.conc, CONC_D = new THREE.Color(cfg.conc).lerp(new THREE.Color(0), 0.3).getHex(), ROOF = cfg.roofCol, STEEL = 0x94a3b8;
+  const lineInfo = [];
+
+  const toWorld = (cx, cz, ry, lx, lz) => [cx + lx * Math.cos(ry) + lz * Math.sin(ry), cz - lx * Math.sin(ry) + lz * Math.cos(ry)];
+  function addFan(wx, y, wz, sec) {
+    const col = shirtPalette[Math.floor(Math.random() * shirtPalette.length)];
+    if (SG !== 'common') { fansBy[SG].pts.push(wx, y, wz, Math.random() * Math.PI * 2); fansBy[SG].cols.push(col); return; }
+    crowdPts.push(wx, y, wz, Math.random() * Math.PI * 2);
+    crowdCols.push(col);
+    crowdSec.push(sec);
+  }
+  function tier(cx, cz, len, ry, o) {
+    const { rows, rise, y0 = 0, dist0 = 0, seat = [SEAT_A, SEAT_B], fill = 0.88, secFn = () => 0, ground = y0 === 0 } = o;
+    for (let r = 0; r < rows; r++) {
+      const top = y0 + 0.6 + rise * r;
+      const h = ground ? top : rise + 0.9;
+      const [wx, wz] = toWorld(cx, cz, ry, 0, dist0 + r * DEPTH + DEPTH / 2);
+      box(wx, top - h / 2, wz, len, h, DEPTH, ry, r % 2 ? seat[0] : seat[1]);
+      for (let lx = -len / 2 + 0.45; lx < len / 2 - 0.4; lx += 0.72) {
+        const sec = secFn(lx, r);
+        if (Math.random() > (sec ? 0.98 : fill)) continue;
+        const [fx, fz] = toWorld(cx, cz, ry, lx, dist0 + r * DEPTH + DEPTH * 0.45 + (Math.random() - 0.5) * 0.1);
+        addFan(fx, top + 0.38, fz, sec);
+      }
+    }
+    const topY = y0 + 0.6 + rise * rows;
+    const backD = dist0 + rows * DEPTH;
+    const wallH = topY + 2.4 - (ground ? 0 : y0 - 1.5);
+    const [bx, bz] = toWorld(cx, cz, ry, 0, backD + 0.3);
+    box(bx, topY + 2.4 - wallH / 2, bz, len, wallH, 0.6, ry, CONC_D);
+    if (!ground) {
+      const slabLen = Math.hypot(rows * DEPTH, rise * rows);
+      const [sx, sz] = toWorld(cx, cz, ry, 0, dist0 + rows * DEPTH / 2);
+      box(sx, y0 + rise * rows / 2 - 0.2, sz, len, 0.5, slabLen, ry, CONC, -Math.atan2(rise * rows, rows * DEPTH));
+      lineInfo.push({ cx, cz, ry, len, dist0, y: y0 - 0.1, g: SG });
+    }
+    return { topY, backD };
+  }
+  function cornerTier(cx, cz, th0, th1, o) {
+    const { rows, rise, y0 = 0, dist0 = 0, seat = [SEAT_A, SEAT_B], fill = 0.88, sec = 0, ground = y0 === 0 } = o;
+    for (let r = 0; r < rows; r++) {
+      const top = y0 + 0.6 + rise * r;
+      const h = ground ? top : rise + 0.9;
+      const R = dist0 + r * DEPTH + DEPTH / 2;
+      const seg = Math.max(3, Math.ceil(((th1 - th0) * R) / 1.6));
+      for (let i = 0; i < seg; i++) {
+        const th = th0 + (th1 - th0) * (i + 0.5) / seg;
+        const segLen = ((th1 - th0) * R) / seg + 0.12;
+        box(cx + Math.sin(th) * R, top - h / 2, cz + Math.cos(th) * R, segLen, h, DEPTH, th, r % 2 ? seat[0] : seat[1]);
+      }
+      const n = Math.floor(((th1 - th0) * R) / 0.72);
+      for (let i = 0; i < n; i++) {
+        if (Math.random() > (sec ? 0.98 : fill)) continue;
+        const th = th0 + (th1 - th0) * (i + 0.5) / n;
+        const rr = R - DEPTH * 0.05;
+        addFan(cx + Math.sin(th) * rr, top + 0.38, cz + Math.cos(th) * rr, sec);
+      }
+    }
+    const topY = y0 + 0.6 + rise * rows, backR = dist0 + rows * DEPTH + 0.3;
+    const seg = Math.ceil(((th1 - th0) * backR) / 2);
+    for (let i = 0; i < seg; i++) {
+      const th = th0 + (th1 - th0) * (i + 0.5) / seg;
+      const wallH = topY + 2.4 - (ground ? 0 : y0 - 1.5);
+      box(cx + Math.sin(th) * backR, topY + 2.4 - wallH / 2, cz + Math.cos(th) * backR, ((th1 - th0) * backR) / seg + 0.2, wallH, 0.6, th, CONC_D);
+    }
+    return { topY };
+  }
+  const roofLights = [];
+  const lamps = cfg.lights === 'roof';
+  function roofStraight(cx, cz, len, ry, y, d0, d1) {
+    const [rx, rz] = toWorld(cx, cz, ry, 0, (d0 + d1) / 2);
+    box(rx, y, rz, len, 0.35, d1 - d0, ry, ROOF, 0.06);
+    const [fx, fz] = toWorld(cx, cz, ry, 0, d0);
+    box(fx, y - 0.6, fz, len, 1.1, 0.5, ry, STEEL);
+    if (lamps) for (let lx = -len / 2 + 3; lx < len / 2 - 2; lx += 5.5) {
+      const [lx2, lz2] = toWorld(cx, cz, ry, lx, d0 + 0.2);
+      roofLights.push([lx2, y - 1.3, lz2, ry, SG]);
+    }
+    for (let lx = -len / 2 + 2; lx <= len / 2 - 2; lx += 16) {
+      const [px, pz] = toWorld(cx, cz, ry, lx, d1 - 0.3);
+      box(px, y / 2, pz, 0.8, y, 0.8, ry, STEEL);
+    }
+  }
+  function roofCorner(cx, cz, th0, th1, y, d0, d1) {
+    const seg = 7;
+    for (let i = 0; i < seg; i++) {
+      const th = th0 + (th1 - th0) * (i + 0.5) / seg;
+      const Rm = (d0 + d1) / 2;
+      box(cx + Math.sin(th) * Rm, y, cz + Math.cos(th) * Rm, ((th1 - th0) * d1) / seg + 0.4, 0.35, d1 - d0, th, ROOF, 0.06);
+      box(cx + Math.sin(th) * d0, y - 0.6, cz + Math.cos(th) * d0, ((th1 - th0) * d0) / seg + 0.3, 1.1, 0.5, th, STEEL);
+      if (lamps && i % 2 === 0) roofLights.push([cx + Math.sin(th) * (d0 + 0.2), y - 1.3, cz + Math.cos(th) * (d0 + 0.2), th, SG]);
+    }
+  }
+
+  const HW = FIELD_W / 2 + 7, HH = FIELD_H / 2 + 7; // 1층 앞줄 위치 (모든 구장 같음)
+  const PI = Math.PI;
+  const LOW = { rows: cfg.low, rise: cfg.lowRise };
+  const lowTop = 0.6 + LOW.rise * LOW.rows, lowBack = LOW.rows * DEPTH;
+  // 2층: 1층 위에 4.2m 띄우고 1층 뒤쪽 3.2m를 덮음 (예전 구장과 같은 비율)
+  const UP = { rows: cfg.upRows, rise: cfg.upRise, y0: lowTop + 4.2, dist0: Math.max(4, lowBack - 3.2), seat: [SEAT_UA, SEAT_UB], fill: 0.8 };
+  const upTop = UP.y0 + 0.6 + UP.rise * UP.rows, upBack = UP.dist0 + UP.rows * DEPTH;
+  const SIDES = [
+    { key: 'endL', cx: -HW, cz: 0, len: FIELD_H + 14, ry: -PI / 2, g: 'common', end: true, sec: () => 1 },          // 홈 서포터즈 (왼쪽 골대 뒤)
+    { key: 'endR', cx: HW, cz: 0, len: FIELD_H + 14, ry: PI / 2, g: 'common', end: true, sec: lx => (lx > 6 ? 2 : 0) }, // 원정 서포터즈 (오른쪽 먼 쪽 절반)
+    { key: 'far', cx: 0, cz: -HH, len: FIELD_W + 14, ry: PI, g: 'far', end: false, sec: () => 0 },
+    { key: 'near', cx: 0, cz: HH, len: FIELD_W + 14, ry: 0, g: 'near', end: false, sec: () => 0 },
+  ];
+  const hasUp = sd => cfg.upRows > 0 && (cfg.up === 'all' || (cfg.up === 'sides' && !sd.end) || (cfg.up === 'main' && sd.key === 'far') || (cfg.up === 'ends' && sd.end));
+  const hasRoof = sd => cfg.roof === 'full' || (cfg.roof === 'sides' && !sd.end) || (cfg.roof === 'main' && sd.key === 'far');
+  const roofYOf = sd => (hasUp(sd) ? upTop : lowTop) + 4.5 + (cfg.roofUp || 0);
+  const roofDOf = sd => (hasUp(sd) ? upBack : lowBack) + 1.5;
+  let maxTop = 0;
+  for (const sd of SIDES) {
+    SG = sd.g;
+    tier(sd.cx, sd.cz, sd.len, sd.ry, { ...LOW, secFn: sd.sec });
+    if (hasUp(sd)) {
+      tier(sd.cx, sd.cz, sd.len, sd.ry, UP);
+      const [wx, wz] = toWorld(sd.cx, sd.cz, sd.ry, 0, lowBack + 0.6); // 1층 · 2층 사이 콘코스 벽
+      box(wx, (lowTop + UP.y0) / 2, wz, sd.len, UP.y0 - lowTop + 2.5, 0.8, sd.ry, CONC);
+    }
+    const ry = roofYOf(sd);
+    if (hasRoof(sd)) roofStraight(sd.cx, sd.cz, sd.len, sd.ry, ry, 3, roofDOf(sd));
+    maxTop = Math.max(maxTop, hasRoof(sd) ? ry : (hasUp(sd) ? upTop : lowTop) + 2.4);
+  }
+  // 코너
+  if (cfg.corners === 'curved') {
+    for (const sd of SIDES.filter(x => !x.end)) {
+      SG = sd.g;
+      const zs = Math.sign(sd.cz);
+      const cA = zs < 0 ? [[HW, PI / 2, PI], [-HW, PI, PI * 1.5]] : [[HW, 0, PI / 2], [-HW, PI * 1.5, PI * 2]];
+      for (const [cx, t0, t1] of cA) {
+        cornerTier(cx, sd.cz, t0, t1, cx < 0 && zs < 0 ? { ...LOW, sec: 1 } : LOW);
+        if (hasUp(sd)) cornerTier(cx, sd.cz, t0, t1, UP);
+        if (hasRoof(sd)) roofCorner(cx, sd.cz, t0, t1, roofYOf(sd), 3, roofDOf(sd));
+      }
+    }
+  }
+  SG = 'common';
+  // 조명탑: 코너 4곳 (lights 'towers' 이거나 코너가 비었을 때) — 카메라 쪽 2개는 그쪽 관중석과 같이 투명해짐
+  const towers = [];
+  if (cfg.lights === 'towers' || cfg.corners === 'open') {
+    const TH = Math.max(34, maxTop + 12);
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+      SG = sz < 0 ? 'far' : 'near';
+      const tx = sx * (HW + 9), tz = sz * (HH + 9);
+      box(tx, TH / 2, tz, 1.4, TH, 1.4, 0, STEEL);
+      const ang = Math.atan2(-tx, -tz); // 경기장 가운데를 봄
+      box(tx - Math.sin(ang) * 0.8, TH + 1.6, tz - Math.cos(ang) * 0.8, 7.5, 4.2, 0.6, ang, 0x334155, -0.35);
+      towers.push([tx, TH + 1.6, tz, ang, SG]);
+    }
+    SG = 'common';
+  }
+
+  const holder = g => (g === 'common' ? stadiumRoot : standGroups[g]);
+  for (const g of ['common', 'far', 'near']) {
+    const boxes = boxesBy[g];
+    if (!boxes.length) continue;
+    const m = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial({ roughness: 0.85 }), boxes.length);
+    const d = new THREE.Object3D();
+    d.rotation.order = 'YXZ';
+    const c = new THREE.Color();
+    boxes.forEach(([x, y, z, sx, sy, sz, ry, rx, color], i) => {
+      d.position.set(x, y, z);
+      d.rotation.set(rx, ry, 0);
+      d.scale.set(sx, sy, sz);
+      d.updateMatrix();
+      m.setMatrixAt(i, d.matrix);
+      m.setColorAt(i, c.setHex(color));
+    });
+    m.receiveShadow = true;
+    holder(g).add(m);
+  }
+  // 지붕 조명 · 조명탑 램프 (빛나는 판)
+  for (const g of ['common', 'far', 'near']) {
+    const L = roofLights.filter(r => r[4] === g);
+    if (L.length) {
+      const lm = new THREE.InstancedMesh(new THREE.BoxGeometry(2.6, 0.9, 0.5), new THREE.MeshBasicMaterial({ color: 0xfffbe6 }), L.length);
+      const d = new THREE.Object3D();
+      L.forEach(([x, y, z, ry], i) => { d.position.set(x, y, z); d.rotation.set(-0.5, ry, 0, 'YXZ'); d.updateMatrix(); lm.setMatrixAt(i, d.matrix); });
+      holder(g).add(lm);
+    }
+    const T = towers.filter(t => t[4] === g);
+    for (const [x, y, z, ang] of T) {
+      const lamp = new THREE.Mesh(new THREE.PlaneGeometry(6.8, 3.6), new THREE.MeshBasicMaterial({ color: 0xfffbe6, side: THREE.DoubleSide }));
+      lamp.position.set(x - Math.sin(ang) * 1.15, y, z - Math.cos(ang) * 1.15);
+      lamp.rotation.set(-0.35, ang, 0, 'YXZ');
+      holder(g).add(lamp);
+    }
+  }
+  for (const g of ['far', 'near']) {
+    const F = fansBy[g], n = F.cols.length;
+    if (!n) continue;
+    const fm = new THREE.InstancedMesh(new THREE.CapsuleGeometry(0.2, 0.32, 1, 6), new THREE.MeshStandardMaterial({ roughness: 0.8 }), n);
+    const col = new THREE.Color();
+    for (let i = 0; i < n; i++) {
+      crowdDummy.position.set(F.pts[i * 4], F.pts[i * 4 + 1], F.pts[i * 4 + 2]);
+      crowdDummy.updateMatrix();
+      fm.setMatrixAt(i, crowdDummy.matrix);
+      fm.setColorAt(i, col.setHex(F.cols[i]));
+    }
+    standGroups[g].add(fm);
+    crowdParts.push({ mesh: fm, base: new Float32Array(F.pts) });
+  }
+  const ribbonCanvas = makeAdTexture();
+  for (const L of lineInfo) {
+    const t = srgb(new THREE.CanvasTexture(ribbonCanvas));
+    t.wrapS = THREE.RepeatWrapping;
+    t.repeat.set(L.len / 24, 1);
+    stadiumAnim.ribbons.push(t);
+    const rb = new THREE.Mesh(new THREE.PlaneGeometry(L.len, 1.3), new THREE.MeshBasicMaterial({ map: t }));
+    const [rx, rz] = toWorld(L.cx, L.cz, L.ry, 0, L.dist0 - 0.05);
+    rb.position.set(rx, L.y, rz);
+    rb.rotation.y = L.ry + Math.PI;
+    holder(L.g || 'common').add(rb);
+  }
+
+  const n = crowdCols.length;
+  crowdBase = new Float32Array(crowdPts);
+  crowdSection = Uint8Array.from(crowdSec);
+  crowdMesh = new THREE.InstancedMesh(new THREE.CapsuleGeometry(0.2, 0.32, 1, 6), new THREE.MeshStandardMaterial({ roughness: 0.8 }), n);
+  const col = new THREE.Color();
+  for (let i = 0; i < n; i++) {
+    crowdDummy.position.set(crowdBase[i * 4], crowdBase[i * 4 + 1], crowdBase[i * 4 + 2]);
+    crowdDummy.updateMatrix();
+    crowdMesh.setMatrixAt(i, crowdDummy.matrix);
+    crowdMesh.setColorAt(i, col.setHex(crowdCols[i]));
+  }
+  crowdMesh.instanceMatrix.needsUpdate = true;
+  stadiumRoot.add(crowdMesh);
+  crowdParts.unshift({ mesh: crowdMesh, base: crowdBase });
+
+  // 서포터즈 깃발 (홈: 왼쪽 골대 뒤 · 원정: 오른쪽 먼 쪽)
+  const flagGeoS = new THREE.PlaneGeometry(1.6, 1.0);
+  const poleGeo = new THREE.CylinderGeometry(0.025, 0.025, 2.4, 5);
+  const addFlag = (x, y, z, home) => {
+    const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, side: THREE.DoubleSide, roughness: 0.8 });
+    const pole = new THREE.Mesh(poleGeo, postMat);
+    pole.position.set(x, y + 1.2, z);
+    const f = new THREE.Mesh(flagGeoS, mat);
+    f.position.set(x, y + 1.9, z + 0.8);
+    stadiumRoot.add(pole, f);
+    stadiumAnim.flags.push({ mesh: f, mat, home, ph: Math.random() * 6, x, z });
+  };
+  const maxR = Math.min(8, LOW.rows - 2);
+  for (let i = 0; i < 16; i++) {
+    const z = -FIELD_H / 2 - 4 + i * ((FIELD_H + 8) / 15);
+    const r = 2 + (i % 3) * Math.floor(maxR / 2 - 1);
+    addFlag(-HW - r * DEPTH - 0.4, 0.6 + LOW.rise * r + 0.5, z, true);
+  }
+  for (let i = 0; i < 6; i++) {
+    const z = -FIELD_H / 2 - 4 + i * 5.5;
+    const r = 2 + (i % 3) * Math.floor(maxR / 2 - 1);
+    addFlag(HW + r * DEPTH + 0.4, 0.6 + LOW.rise * r + 0.5, z, false);
+  }
+  // 홈 서포터즈 대형 걸개(티포): 2층이 있으면 2층 펜스 아래, 없으면 1층 뒷벽
+  {
+    const c = document.createElement('canvas');
+    c.width = 1024; c.height = 160;
+    const t = srgb(new THREE.CanvasTexture(c));
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(40, 5.5), new THREE.MeshBasicMaterial({ map: t, side: THREE.DoubleSide }));
+    if (hasUp(SIDES[0])) m.position.set(-HW - UP.dist0 + 0.2, UP.y0 - 3.2, 0);
+    else m.position.set(-HW - lowBack + 0.05, lowTop - 0.35, 0);
+    m.rotation.y = Math.PI / 2;
+    stadiumRoot.add(m);
+    stadiumAnim.tifo = { c, t };
+  }
+  // 전광판 2개: 먼 쪽 양 코너 위 (지붕이 없으면 긴 다리로 섬)
+  const far = SIDES[2], boardY = (hasRoof(far) ? roofYOf(far) : maxTop) + 6.5;
+  for (const sx of [-1, 1]) {
+    const c = document.createElement('canvas');
+    c.width = 1024; c.height = 400;
+    const t = srgb(new THREE.CanvasTexture(c));
+    const grp = new THREE.Group();
+    const frame = new THREE.Mesh(new THREE.BoxGeometry(23, 10, 1.2), new THREE.MeshStandardMaterial({ color: 0x0b1120, roughness: 0.5 }));
+    const scr = new THREE.Mesh(new THREE.PlaneGeometry(21.6, 8.6), new THREE.MeshBasicMaterial({ map: t }));
+    scr.position.z = 0.62;
+    const legs = new THREE.Mesh(new THREE.BoxGeometry(14, 0.6, 0.6), new THREE.MeshStandardMaterial({ color: 0x64748b }));
+    legs.position.y = -5.4;
+    grp.add(frame, scr, legs);
+    const legH = hasRoof(far) ? 4 : boardY - 5;
+    for (const lx of [-6, 6]) {
+      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.6, legH, 0.6), new THREE.MeshStandardMaterial({ color: 0x64748b }));
+      leg.position.set(lx, -5 - legH / 2, 0);
+      grp.add(leg);
+    }
+    grp.position.set(sx * (HW + 11), boardY, -(HH + 11));
+    grp.lookAt(0, 6, 0);
+    stadiumRoot.add(grp);
+    stadiumAnim.boards.push({ c, t });
+  }
+  // 구장 이름 간판: 본부석(먼 쪽) 뒤 위
+  {
+    const c = document.createElement('canvas'); c.width = 1024; c.height = 128;
+    const g = c.getContext && c.getContext('2d');
+    if (g) {
+      g.fillStyle = '#0b1120'; g.fillRect(0, 0, 1024, 128);
+      g.fillStyle = club.css; g.fillRect(0, 112, 1024, 16); g.fillRect(0, 0, 1024, 8);
+      g.fillStyle = '#fff'; g.font = '900 78px Pretendard, "Segoe UI", "Malgun Gothic", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.fillText(cfg.name, 512, 62);
+    }
+    const signY = (hasRoof(far) ? roofYOf(far) + 4.4 : (hasUp(far) ? upTop : lowTop) + 4.4);
+    const sign = new THREE.Mesh(new THREE.PlaneGeometry(36, 4.5), new THREE.MeshBasicMaterial({ map: srgb(new THREE.CanvasTexture(c)), side: THREE.DoubleSide }));
+    sign.position.set(0, signY, -HH - (hasUp(far) ? upBack : lowBack) * 0.55);
+    standGroups.far.add(sign);
+  }
+}
+
+
 /** 경기 시작 때: 서포터즈석·깃발·걸개를 두 팀 색으로 */
-function paintStadium(homeHex, awayHex) {
+function paintStadium(homeHex, awayHex, ownerMine = true) {
   if (crowdMesh && crowdSection) {
     const c = new THREE.Color();
     for (let i = 0; i < crowdSection.length; i++) {
@@ -952,7 +1059,7 @@ function paintStadium(homeHex, awayHex) {
       g.fillStyle = '#fff';
       g.font = '900 72px Pretendard, "Segoe UI", "Malgun Gothic", sans-serif';
       g.textAlign = 'center'; g.textBaseline = 'middle';
-      g.fillText(`${teamName(true)} ULTRAS`, 512, 82);
+      g.fillText(`${teamName(ownerMine).replace(/ \(.*\)$/, '')} ULTRAS`, 512, 82);
       T.t.needsUpdate = true;
     }
   }
@@ -989,7 +1096,7 @@ function updateStadium(now) {
     g.fillStyle = '#facc15'; g.fillRect(0, 0, W, 54);
     g.fillStyle = '#0b1120'; g.font = '900 34px Pretendard, "Segoe UI", "Malgun Gothic", sans-serif';
     g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.fillText(menus ? 'APEX FOOTBALL' : `APEX FOOTBALL · ${compName()}`, W / 2, 28);
+    g.fillText(menus ? `APEX FOOTBALL · ${stadiumOf(stadiumId).name}` : `${compName()} · ${stadiumOf(stadiumId).name}`, W / 2, 28);
     if (goalFlash) {
       g.fillStyle = '#facc15'; g.font = '900 170px Pretendard, "Segoe UI", sans-serif';
       g.fillText('GOAL!', W / 2, 200);
@@ -3212,7 +3319,9 @@ function rebuildTeamsFromSetup() {
   // 심판 유니폼이 팀과 겹치면 형광색으로
   const dark = c => luminance(c) < 0.2;
   referee.shirt.color.setHex(0xfacc15); // 심판은 항상 노란 상의
-  paintStadium(homeHex, awayHex);
+  ensureStadium(matchStadiumId());
+  const ownerMine = !(apcOpp?.kind === 'league' && apcOpp.away); // 원정 경기 = 상대 구장: 홈 서포터즈석 · 깃발 · 걸개는 상대 색
+  paintStadium(ownerMine ? homeHex : awayHex, ownerMine ? awayHex : homeHex, ownerMine);
   applyScoreboardColors();
 }
 
@@ -8492,6 +8601,50 @@ function updateBallFree() {
   if (phase === 'play') checkOutOfPlay();
 }
 
+// ===================== 동전 던지기 (킥오프 · 승부차기 선공 랜덤 — 사용자 결정) =====================
+const COIN_TOSS = { flipMs: 1500, showMs: 1000, spins: 5 }; // 동전이 도는 시간 · 결과를 보여 주는 시간(ms, 실제 시간) · 회전 수
+let firstKickBlue = true, etFirstBlue = true, coinState = null;
+/** 동전을 던져 우리 팀(blue) 선공 여부를 정하고 연출 뒤 done(blue) — Space · Enter로 건너뛰기 */
+function coinToss(kind, done, pre = null) {
+  const blue = Math.random() < 0.5;
+  if (pre) pre(blue); // 던지는 동안 보일 자리 (킥오프: 선수들을 먼저 킥오프 자리에)
+  const el = $('coin-toss');
+  if (!el || globalThis.__skipPreMatch) { done(blue); return; }
+  const prevPhase = phase;
+  phase = 'coin'; clockPaused = true;
+  setpieceHint.style.display = 'none';
+  const hc = colorById(userSetup.colorId || 'blue').css, ac = colorById(userSetup.oppColorId || 'red').css;
+  const nm = b => escapeHtml(teamName(b).replace(/ \(.*\)$/, ''));
+  const what = kind === 'pens' ? '먼저 차요' : '킥오프';
+  el.innerHTML = `<div class="cn-box"><div class="cn-title">${kind === 'pens' ? '승부차기 선공' : '킥오프'} · 동전 던지기</div>
+    <div class="cn-coin" style="--end:${COIN_TOSS.spins * 360 + (blue ? 0 : 180)}deg;--ms:${COIN_TOSS.flipMs}ms">
+      <div class="cn-face a" style="background:${hc}"><span>${nm(true).slice(0, 1)}</span></div>
+      <div class="cn-face b" style="background:${ac}"><span>${nm(false).slice(0, 1)}</span></div></div>
+    <div class="cn-teams"><span><i style="background:${hc}"></i>${nm(true)}</span><span><i style="background:${ac}"></i>${nm(false)}</span></div>
+    <div class="cn-res"><b style="color:${blue ? hc : ac}">${nm(blue)}</b> ${what}!</div>
+    <div class="cn-skip">Space 건너뛰기</div></div>`;
+  el.classList.remove('done'); el.classList.add('show');
+  sndKick(0.3);
+  const st = coinState = { done: false, t1: 0, t2: 0 };
+  const finish = () => {
+    if (st.done || coinState !== st) return;
+    st.done = true; coinState = null;
+    clearTimeout(st.t1); clearTimeout(st.t2);
+    el.classList.remove('show', 'done');
+    if (phase !== 'coin') return; // 그사이 메뉴로 나감
+    phase = prevPhase === 'coin' ? 'play' : prevPhase;
+    done(blue);
+  };
+  st.finish = finish;
+  st.t1 = setTimeout(() => { if (coinState === st) { el.classList.add('done'); sndWhistle('short'); } }, COIN_TOSS.flipMs);
+  st.t2 = setTimeout(finish, COIN_TOSS.flipMs + COIN_TOSS.showMs);
+}
+window.addEventListener('keydown', e => {
+  if (!coinState || (e.code !== 'Space' && e.code !== 'Enter')) return;
+  e.preventDefault(); e.stopImmediatePropagation();
+  coinState.finish();
+}, true);
+
 // ===== 경기 진행 =====
 function recoverStamina(amount) {
   for (const p of allPlayers()) p.stamina = Math.min(100, p.stamina + amount);
@@ -8503,7 +8656,7 @@ function startSecondHalf() {
   matchMinute = 45;
   recoverStamina(35);
   overlay.classList.remove('show');
-  beginKickoff(false);
+  beginKickoff(!firstKickBlue); // 후반: 전반에 킥오프하지 않은 팀
   showMsg('후반전 시작!');
   comm.second();
   updateHud();
@@ -8514,8 +8667,8 @@ function startExtraTime() {
   matchMinute = 90;
   recoverStamina(25);
   overlay.classList.remove('show');
-  beginKickoff(true);
   showMsg('연장전 전반!');
+  coinToss('kickoff', blue => { etFirstBlue = blue; beginKickoff(blue); }, placeForKickoff); // 연장전은 동전을 다시 던짐 (규칙)
   updateHud();
 }
 
@@ -8524,7 +8677,7 @@ function startEtSecond() {
   matchMinute = 105;
   recoverStamina(15);
   overlay.classList.remove('show');
-  beginKickoff(false);
+  beginKickoff(!etFirstBlue);
   showMsg('연장전 후반!');
   updateHud();
 }
@@ -8727,8 +8880,7 @@ function confirmPenOrder() {
   penOrderUi = null;
   $('pen-order')?.classList.remove('show');
   setMatchHudVisible(true);
-  showMsg('승부차기!', 2000);
-  setupPenKick();
+  coinToss('pens', blue => { penState.kickerBlue = blue; showMsg('승부차기!', 2000); setupPenKick(); }); // 동전 던지기로 먼저 차는 팀
 }
 
 function startPenaltyShootout() {
@@ -9605,6 +9757,7 @@ function update() {
   updateLandMarker();
   if (phase === 'replay') { updateReplay(); return; }
   if (phase === 'prematch') { updatePreMatch(); return; }
+  if (phase === 'coin') return; // 동전 던지기 중: 모두 멈춤
   if (phase === 'sp_intro') { updateSpIntro(); return; }
   if (phase === 'pen_celebrate') {
     const recTail = celeb && celeb.t < 75;
@@ -9757,6 +9910,7 @@ function setupLobbyScene() {
     star = teamA[userSetup.lineup.xi.indexOf(captainR())] || null;
   }
   star = star || teamA.find(p => p.role === 'ST') || teamA[9];
+  ensureStadium(userSetup?.colorId || 'blue'); // 로비 = 내 홈구장
   for (const p of allPlayers()) p.mesh.visible = p === star;
   referee.mesh.visible = false;
   if (star) { star.sentOff = false; star.kickAnim = 0; star.touchAnim = 0; }
@@ -10397,7 +10551,7 @@ function seasonPlay() {
   if (!um) return;
   const o = S.teams[um.opp];
   const lg = currentLeague();
-  apcOpp = { kind: 'league', name: o.name, colorId: o.colorId, base: o.base, iq: clamp(lg.iq + (o.base - lg.base) * 0.03, 0.1, 1) };
+  apcOpp = { kind: 'league', name: o.name, colorId: o.colorId, base: o.base, iq: clamp(lg.iq + (o.base - lg.base) * 0.03, 0.1, 1), away: !um.home }; // away: 원정 = 상대 홈구장
   userSetup.oppColorId = o.colorId;
   const forms = Object.keys(FORMATIONS);
   userSetup.cpuFormation = forms[Math.floor(Math.random() * forms.length)];
@@ -10599,7 +10753,7 @@ function endPreMatch() {
   $('prematch-hint')?.classList.remove('show');
   for (const p of allPlayers()) { p.shake = 0; p.vx = p.vz = 0; }
   setMatchHudVisible(true);
-  beginKickoff(true);
+  coinToss('kickoff', blue => { firstKickBlue = blue; beginKickoff(blue); }, placeForKickoff); // 동전 던지기로 킥오프 팀 (전반)
   updateHud();
 }
 function preMoveTo(p, tx, tz, spd) {
