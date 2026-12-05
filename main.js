@@ -50,8 +50,15 @@ const CIRCLE_R = 9.15;
 const PLAYER_R = 0.55;
 const BALL_R = 0.22;
 const POST_R = 0.08;
-const WALK = 0.11475;
-const SPRINT = 0.2023;
+// ===================== 이동 속도 · 능력치 효과 기준 (사용자 결정 — 숫자는 여기서 바꾸면 됨) =====================
+// 능력치 효과 = 능력치 ÷ STAT_REF (예전 100 → 80: 표시 숫자는 그대로, 경기 속 효과만 전체적으로 ×1.25 — 속도 · 패스 · 슛 · 키퍼 등 모두)
+const STAT_REF = 80;
+const STAT_REF_OLD = 100;
+const WALK0 = 0.11475, SPRINT0 = 0.2023; // 예전 걷기(방향키) · 질주(E) 속도 — 경기 전 입장 · 세리머니 · 공 들고 걷기 같은 연출은 그대로 이 값
+// 평균 선수 실제 속도 기준: 방향키 = 예전 E 질주 속도 × walk · E = 예전 E 질주 속도 × sprint (능력치 효과가 오른 만큼 나눠서 맞춤)
+const SPEED_UP = { walk: 1.0, sprint: 1.65 };
+const WALK = SPRINT0 * SPEED_UP.walk * STAT_REF / STAT_REF_OLD;
+const SPRINT = SPRINT0 * SPEED_UP.sprint * STAT_REF / STAT_REF_OLD;
 const THROW_CLEAR = 2;      // 규칙상 스로인 수비 거리 2m
 const SET_CLEAR = 9.15;     // 프리킥/코너 9.15m
 
@@ -1791,8 +1798,7 @@ let penAimZ = 0;  // 페널티킥 조준 (골문 좌우 위치)
 let simTime = 0;
 
 // ===== 팀/스탯 커스텀 =====
-const STAT_REF = 100;
-const STAT_BASE = 90;
+const STAT_BASE = 90; // (STAT_REF는 파일 맨 위 이동 속도 블록)
 
 /** roles: 'all' | 'outfield' | 'gk' */
 const STAT_DEFS = [
@@ -3047,7 +3053,7 @@ function ctHold(p) {
   if (!ctMode || !p.ctSpot) return false;
   if (ball.owner === p || pendingReceiver === p || ball.pass?.to === p || p.preRun) return false;
   const dx = p.ctSpot.x - p.x, dz = p.ctSpot.z - p.z, d = Math.hypot(dx, dz);
-  if (d > 0.3) { p.vx = dx / d * Math.min(WALK, d * 0.1); p.vz = dz / d * Math.min(WALK, d * 0.1); } else { p.vx *= 0.7; p.vz *= 0.7; }
+  if (d > 0.3) { p.vx = dx / d * Math.min(WALK0, d * 0.1); p.vz = dz / d * Math.min(WALK0, d * 0.1); } else { p.vx *= 0.7; p.vz *= 0.7; }
   [p.faceX, p.faceZ] = norm2(ball.x - p.x, ball.z - p.z);
   return true;
 }
@@ -4975,7 +4981,7 @@ function shotBufferable(p, keep = false) {
 }
 // ===================== 치고 달리기 (Shift) 설정값 — 사용자 승인 =====================
 const KNOCK = {
-  dist: [4, 6],      // 공이 계속 달리는 선수보다 가장 멀리 앞서는 거리(m): 그냥 달리기 · E 질주 중 (사용자 결정)
+  dist: [3, 4.5],    // 공이 계속 달리는 선수보다 가장 멀리 앞서는 거리(m): 그냥 달리기 · E 질주 중 (사용자 결정 — 예전 4 · 6의 75%)
   wobble: 0.15,      // 드리블 능력치가 낮을수록 거리가 ± 이 비율까지 흔들림
   cd: 60,            // 다시 쓰려면 (프레임, 60 = 1초)
   minSpd: 0.04,      // 이보다 느리면(서 있으면) 안 됨 — 달리는 도중 길게 치는 동작 (사용자 결정)
@@ -6974,7 +6980,10 @@ function updateDribble() {
     const [vw, vs] = ownRunSpeeds(owner), sk = clamp((spd - vw) / Math.max(0.01, vs - vw), 0, 1); // 0 = 천천히(방향키) · 1 = 전력 질주(E) — 이 선수 자신의 걷기 · 질주 속도 기준 (예전: 모든 선수 공통 기준이라 질주 중에도 거의 0)
     const far = close ? D.farClose : lerp(D.farSlow, D.farSprint, sk) * clamp(1.25 - statMul(owner, 'dribbling') * STAT_FX.dribble.far, 0.75, 1.15);
     let u = dribTouchSpeed(spd, Math.max(0, along), far);
-    if (close) u = Math.min(u, spd + D.closeAdd); // 붙여서 몰 땐 몸보다 많이 빠르게 보내지 않음
+    // 붙여서 몰 땐 몸보다 많이 빠르게 보내지 않음. 몸이 아직 누른 방향으로 덜 돌아 느려지는 중(turnSlow)일 때만 closeSpdK배로 더 느리게
+    //  (몸이 다 돈 뒤에도 느리게 보내면 다시 빨라진 선수가 공을 지나쳐 뒤돌아 쫓다 놓쳤음 — 로비 E + 좌우)
+    const turning = aim && (owner.faceX * mx + owner.faceZ * mz) < D.turnSlowCos;
+    if (close) u = Math.min(u, spd * (turning ? D.closeSpdK : 1) + D.closeAdd);
     // 주발 쪽으로 살짝 치우치게: 위치를 옮기지 않고 옆 방향 속도로 (순간이동 없음)
     const latS = -(ball.x - owner.x) * mz + (ball.z - owner.z) * mx; // 달리는 방향 기준 공의 옆 위치
     const latErr = clamp(ms * D.side - latS, -0.3, 0.3);             // 주발 쪽 목표 자리와의 차이
@@ -7020,6 +7029,7 @@ const DRIBBLE = {
   closeF: 24,        // 크게 꺾은 뒤 붙여서 몰기를 유지하는 시간(프레임 = 0.4초)
   farClose: 0.6,     // 붙여서 몰 때 공이 몸 앞으로 나가는 최대 거리(m)
   closeAdd: 0.03,    // 붙여서 몰 때 공 속도 = 몸 속도 + 이 값까지만
+  closeSpdK: 0.7,    // 질주 중 크게 꺾을 때(붙여서 몰기) 공 속도 = 지금 몸 속도 × 이 값 + closeAdd (꺾으며 몸이 느려지는 동안 공이 먼저 달아나지 않게)
   touchRClose: 0.8,  // 붙여서 몰 때 발이 닿는 거리(m)
   touchRRev: 1.0,    // 반대로 돌 때 발바닥으로 끌어오는 거리(m)
   touchCdClose: 4,   // 붙여서 몰 때 다음 터치까지(프레임)
@@ -7187,7 +7197,8 @@ function steerHuman(p, dx, dz, targetSpd, dtSec, drib) {
     // 드리블: 공은 터치 때만 방향이 바뀜 → 방향키를 틀면 먼저 공이 굴러갈 자리로 가서(공 뒤쪽) 새 방향으로 터치
     p.dribAim = { x: dx, z: dz, f: simFrame };
     const gap = Math.hypot(ball.x - p.x, ball.z - p.z);
-    if (gap > DRIBBLE.touchR && gap <= DRIBBLE.reach) {
+    const reachNow = p.drib?.close > 0 ? DRIBBLE.touchRClose : DRIBBLE.touchR; // 붙여서 몰기 중엔 발 닿는 거리(touchRClose) 안의 공은 쫓지 않음 (공을 지나친 뒤 뒤돌아 쫓다 꼬이던 문제)
+    if (gap > reachNow && gap <= DRIBBLE.lose) { // 공이 놓칠 거리(lose) 안이면 끝까지 공을 따라감 (예전 reach 1.8m까지만 → 질주 중 크게 꺾으면 공을 두고 방향키 쪽으로 가 버렸음)
       const lead = clamp(gap / Math.max(Math.hypot(p.vx, p.vz), 0.08), 0, 14);
       [sx, sz] = norm2(ball.x + ball.vx * lead - dx * DRIBBLE.behind - p.x, ball.z + ball.vz * lead - dz * DRIBBLE.behind - p.z);
     }
@@ -8244,7 +8255,7 @@ function updateSpIntro() {
     const tx = S.spot.x + (p.x - S.spot.x) * 0, tz = S.spot.z;
     const [dx, dz] = norm2(S.spot.x - p.x, S.spot.z - p.z);
     const d = Math.hypot(S.spot.x - p.x, S.spot.z - p.z);
-    const st = Math.min(Math.max(0, d - 0.55), WALK * 0.9);
+    const st = Math.min(Math.max(0, d - 0.55), WALK0 * 0.9);
     p.vx = dx * st; p.vz = dz * st; p.x += p.vx; p.z += p.vz;
     [p.faceX, p.faceZ] = turnToward(p.faceX || dx, p.faceZ || dz, dx, dz, 0.2);
     holdBallInHands(p);
@@ -8903,7 +8914,7 @@ function startPenCelebration(blueWon) {
   penWinnerName = teamName(blueWon);
   celeb = { t: 0, blueWon, gk, mates, meet, from: { x: gk.x, z: gk.z }, heroKicker };
   // 동료들은 센터서클에서 출발해 약 2.5초 만에 도착하도록 속도를 맞춤
-  for (const p of mates) p.celebSpd = Math.max(SPRINT * 0.62, Math.hypot(meet.x - p.x, meet.z - p.z) / 205);
+  for (const p of mates) p.celebSpd = Math.max(SPRINT0 * 0.62, Math.hypot(meet.x - p.x, meet.z - p.z) / 205);
   inPens = false;
   phase = 'pen_celebrate';
   setpiece = null;
@@ -8939,7 +8950,7 @@ function updatePenCelebration() {
     const r = c.t < 255 ? 0.95 : 1.15;
     const tx = gk.x + Math.cos(a) * r, tz = gk.z + Math.sin(a) * r;
     const d = Math.hypot(tx - p.x, tz - p.z);
-    const spd = Math.min(d, p.celebSpd || SPRINT * 1.5);
+    const spd = Math.min(d, p.celebSpd || SPRINT0 * 1.5);
     const [dx, dz] = norm2(tx - p.x, tz - p.z);
     p.vx = dx * spd; p.vz = dz * spd;
     p.x += p.vx; p.z += p.vz;
@@ -10613,11 +10624,11 @@ function updatePreMatch() {
     for (const p of all) {
       if (pre.t < p.preIdx * 6) { done = false; continue; }
       const colX = (p.preSide ? 1 : -1) * 0.9;
-      if (p.preStage === 0) { if (preMoveTo(p, colX, LINE_Z - 1.2, WALK * 1.25)) p.preStage = 1; done = false; }
-      else if (p.preStage === 1) { if (preMoveTo(p, p.slotX, LINE_Z, WALK * 1.25)) p.preStage = 2; done = false; }
+      if (p.preStage === 0) { if (preMoveTo(p, colX, LINE_Z - 1.2, WALK0 * 1.25)) p.preStage = 1; done = false; }
+      else if (p.preStage === 1) { if (preMoveTo(p, p.slotX, LINE_Z, WALK0 * 1.25)) p.preStage = 2; done = false; }
       else { p.vx = p.vz = 0; [p.faceX, p.faceZ] = turnToward(p.faceX, p.faceZ, 0, 1, 0.15); }
     }
-    if (referee.z < LINE_Z - 0.05) { referee.vz = Math.min(WALK * 1.25, LINE_Z - referee.z); referee.z += referee.vz; } else referee.vz = 0;
+    if (referee.z < LINE_Z - 0.05) { referee.vz = Math.min(WALK0 * 1.25, LINE_Z - referee.z); referee.z += referee.vz; } else referee.vz = 0;
     if (done) { pre.hold = (pre.hold || 0) + 1; if (pre.hold > 50) { pre.hold = 0; preNext(); } }
   } else if (pre.stage === 'shake') {
     // 원정팀이 홈팀 줄 앞을 지나가며 한 명씩 악수
@@ -10625,8 +10636,8 @@ function updatePreMatch() {
     const endX = -2.4 - 10 * 1.25 - 1.6;
     for (const p of teamB) {
       if (pre.t < p.preIdx * 7) { done = false; continue; }
-      if (p.preStage === 0) { if (preMoveTo(p, p.x, LINE_Z + 0.95, WALK * 1.0)) p.preStage = 1; done = false; }
-      else if (p.preStage === 1) { if (preMoveTo(p, endX, LINE_Z + 0.95, WALK * 1.15)) p.preStage = 2; done = false; }
+      if (p.preStage === 0) { if (preMoveTo(p, p.x, LINE_Z + 0.95, WALK0 * 1.0)) p.preStage = 1; done = false; }
+      else if (p.preStage === 1) { if (preMoveTo(p, endX, LINE_Z + 0.95, WALK0 * 1.15)) p.preStage = 2; done = false; }
       else { p.vx = p.vz = 0; }
       for (const h of teamA) if (Math.abs(h.x - p.x) < 0.7 && p.preStage === 1) { h.shake = 8; p.shake = 8; [h.faceX, h.faceZ] = turnToward(h.faceX, h.faceZ, 0.6, 0.8, 0.3); }
     }
@@ -10635,8 +10646,8 @@ function updatePreMatch() {
     if (done) { pre.hold = (pre.hold || 0) + 1; if (pre.hold > 40) { pre.hold = 0; preNext(); } }
   } else if (pre.stage === 'move') {
     let done = true;
-    for (const p of all) if (!preMoveTo(p, p.koX, p.koZ, WALK * 2)) done = false;
-    if (Math.hypot(referee.x, referee.z - 6) > 0.1) { const d = Math.hypot(referee.x, referee.z - 6); referee.vx = -referee.x / d * Math.min(d, WALK * 1.4); referee.vz = (6 - referee.z) / d * Math.min(d, WALK * 1.4); referee.x += referee.vx; referee.z += referee.vz; done = false; }
+    for (const p of all) if (!preMoveTo(p, p.koX, p.koZ, WALK0 * 2)) done = false;
+    if (Math.hypot(referee.x, referee.z - 6) > 0.1) { const d = Math.hypot(referee.x, referee.z - 6); referee.vx = -referee.x / d * Math.min(d, WALK0 * 1.4); referee.vz = (6 - referee.z) / d * Math.min(d, WALK0 * 1.4); referee.x += referee.vx; referee.z += referee.vz; done = false; }
     if (done || pre.t > 900) endPreMatch();
   }
 }
