@@ -2835,8 +2835,11 @@ const CT = {
   reach: 1.6,        // 표시된 곳 · 콘 사이 지점에 이만큼 가까이 가면 도착(m)
   resetF: 70,        // 슛 · 패스가 끝나고 다음 시도까지 기다리는 시간(프레임)
   gkWeak: 0.55,      // 슈팅 단계 상대 키퍼 능력치 배율 (반응 느림)
+  gkSave: 0.4,       // 슈팅 단계 키퍼가 손에 닿은 공을 막는 확률 배율 (몸 정면 막기 규칙도 안 씀)
   doneF: 45,         // 미션 성공 표시 뒤 다음 미션까지(프레임)
   stopF: 100,        // 패스 · 크로스한 공이 멈춘 뒤 이만큼 아무도 못 받으면 다시(프레임)
+  stopThrough: 300,  // 스루 패스는 동료가 멀리까지 달려가야 해서 더 기다림(프레임 = 5초)
+  receiveF: 600,     // 패스를 받는 동료가 공을 쫓는 최대 시간(프레임 = 10초 · 경기는 200)
 };
 const GX = FIELD_W / 2;
 const CT_STEPS = [
@@ -2915,7 +2918,7 @@ function ctSetup() {
   const gk = teamB.find(p => p.role === 'GK');
   const keepAt = id === 'move' && ct.mis > 0 && ct.me === me ? [me.x, me.z, me.faceX, me.faceZ] : null; // 이동 미션은 이어서 (제자리에서 다음 원으로)
   ct.me = me; ct.mates = []; ct.wp = 0; ct.stopF = 0; ct.knocked = false; ct.last = null; ct.wait = 0;
-  for (const p of allPlayers()) { p.sentOff = true; p.mesh.visible = false; p.x = p.isBlue ? -GX - 20 : GX + 20; p.z = 0; p.vx = p.vz = 0; p.ctSpot = null; p.ctWeak = false; p.drib = null; p.knockRun = 0; p.stun = 0; p.tackle = null; }
+  for (const p of allPlayers()) { p.sentOff = true; p.mesh.visible = false; p.x = p.isBlue ? -GX - 20 : GX + 20; p.z = 0; p.vx = p.vz = 0; p.ctSpot = null; p.ctWeak = false; p.drib = null; p.stun = 0; p.tackle = null; }
   const put = (p, x, z, fx = 1, fz = 0) => { p.sentOff = false; p.mesh.visible = true; p.x = x; p.z = z; p.vx = p.vz = 0; p.faceX = fx; p.faceZ = fz; p.stamina = 100; };
   const giveBall = (p) => { ball.owner = p; ball.holdByGk = null; ball.x = p.x + (p.faceX || 1) * 0.5; ball.z = p.z + (p.faceZ || 0) * 0.5; ball.y = BALL_R; ball.vx = ball.vz = ball.vy = 0; ball.trap = null; ball.pass = null; ball.lastShot = false; ball.knockBy = null; ball.lockT = 0; };
   const noBall = () => { ball.owner = null; ball.holdByGk = null; ball.x = -GX + 4; ball.z = FIELD_H / 2 - 3; /* 이동 단계: 공은 구석에 둠 */ ball.y = BALL_R; ball.vx = ball.vz = ball.vy = 0; ball.pass = null; };
@@ -3031,7 +3034,7 @@ function ctUpdate() {
     if (got) {
       if (want.includes(ct.last?.action) && (id !== 'cross' || inPenaltyBox(ball.x, ball.z, false))) ctPass();
       else { showMsg(id === 'cross' ? 'A로 박스 안에 크로스!' : ct.mis === 0 ? 'S로 짧은 패스!' : 'W로 스루 패스!', 1300); ct.wait = CT.resetF; }
-    } else if (ct.last && !ball.owner && Math.hypot(ball.vx, ball.vz) < 0.02 && ball.y < 0.3 && !ct.wait) { if (++ct.stopF > CT.stopF) { ct.stopF = 0; ct.wait = 30; } } // 공이 멈추고 한참 동안 아무도 못 받으면 → 다시
+    } else if (ct.last && !ball.owner && Math.hypot(ball.vx, ball.vz) < 0.02 && ball.y < 0.3 && !ct.wait) { if (++ct.stopF > (id === 'pass' && ct.mis === 1 ? CT.stopThrough : CT.stopF)) { ct.stopF = 0; ct.wait = 30; } } // 공이 멈추고 한참 동안 아무도 못 받으면 → 다시
     else if (ball.owner && ball.owner !== me && !ball.owner.isBlue) ct.wait = 40;
   } else if (id === 'shoot') {
     if (ball.holdByGk || (ball.owner && !ball.owner.isBlue)) { if (!ct.wait) { showMsg('키퍼 선방! 다시', 1000); ct.wait = CT.resetF; } }
@@ -4970,10 +4973,10 @@ function shotBufferable(p, keep = false) {
 }
 // ===================== 치고 달리기 (Shift) 설정값 — 사용자 승인 =====================
 const KNOCK = {
-  dist: [4, 6],      // 공이 전력으로 쫓아가는 선수보다 가장 멀리 앞서는 거리(m): 그냥 · E 질주 중 (사용자 결정)
+  dist: [4, 6],      // 공이 계속 달리는 선수보다 가장 멀리 앞서는 거리(m): 그냥 달리기 · E 질주 중 (사용자 결정)
   wobble: 0.15,      // 드리블 능력치가 낮을수록 거리가 ± 이 비율까지 흔들림
   cd: 60,            // 다시 쓰려면 (프레임, 60 = 1초)
-  chase: 150,        // 찬 뒤 자동 전력 질주로 공을 쫓는 최대 시간(프레임)
+  minSpd: 0.04,      // 이보다 느리면(서 있으면) 안 됨 — 달리는 도중 길게 치는 동작 (사용자 결정)
 };
 /** 치고 달리기 세기: 전력으로 쫓아가는 선수(속도 vr)보다 공이 가장 멀리 앞설 때 d(m)가 되도록 (실제 공 물리로 이분 탐색) */
 function knockV0(d, vr, vNow = vr, acc = 1, g0 = 0) {
@@ -4983,22 +4986,22 @@ function knockV0(d, vr, vNow = vr, acc = 1, g0 = 0) {
   for (let i = 0; i < 18; i++) { const m = (lo + hi) / 2; if (lead(m) < d) lo = m; else hi = m; }
   return hi;
 }
-/** Shift: 공을 방향키 쪽으로 길게 차 놓고 전력으로 달려가 다시 잡음 · 공은 루즈볼이라 수비가 먼저 닿으면 가로챔 */
+/** Shift: 달리는 도중 방향키 쪽으로 공을 길게 툭 침 (스프린트 키가 아님 · 찬 뒤에도 그대로 조작) · 공은 루즈볼이라 수비가 먼저 닿으면 가로챔 */
 function knockOn(p) {
   if (!p || p.sentOff || ball.owner !== p || ball.holdByGk || kickCooldown > 0 || (p.knockCd || 0) > simFrame || !dribReach(p)) return false;
-  let [dx, dz] = getInputDir();
-  if (!dx && !dz) [dx, dz] = norm2(p.faceX || (p.isBlue ? 1 : -1), p.faceZ || 0);
+  const [dx, dz] = getInputDir();
+  if ((!dx && !dz) || Math.hypot(p.vx, p.vz) < KNOCK.minSpd) return false; // 달리는 도중에만 (서 있거나 방향키를 안 누르면 안 됨)
   const K = KNOCK, drib = clamp(statMul(p, 'dribbling'), 0, 1.2);
   const d = lerp(K.dist[0], K.dist[1], keys.KeyE ? 1 : 0) * (1 + (Math.random() * 2 - 1) * K.wobble * clamp(1.1 - drib, 0, 1));
-  const vNow = Math.hypot(p.vx, p.vz), vr = Math.max(vNow, SPRINT * sprintMult(p) * statMul(p, 'speed') * bodySpeedMul(p)); // 쫓아가는 속도(자동 전력 질주와 같은 계산)
+  // 찬 뒤에도 선수는 그대로 사람이 조작 (자동 질주 없음) → 지금처럼 계속 달린다고 보고 세기를 계산: E를 누르고 있으면 질주 속도, 아니면 보통 달리기
+  const vNow = Math.hypot(p.vx, p.vz), vr = (keys.KeyE && p.stamina > 1 ? SPRINT * sprintMult(p) : WALK) * statMul(p, 'speed') * bodySpeedMul(p);
   const v0 = knockV0(d, vr, vNow, STAT_FX.accel.lo + sm(p, 'accel') * STAT_FX.accel.k, Math.max(0, (ball.x - p.x) * dx + (ball.z - p.z) * dz)); // 지금 속도에서 가속하며 쫓아감 · 공이 이미 앞에 있는 거리 포함 // 찬 선수는 공이 자기보다 느려진 뒤에야 잡음 (tryPossess)
   p.faceX = dx; p.faceZ = dz;
   kickFrom(p, v0, ball.x + dx * 10, ball.z + dz * 10, {});
   p.kickAnim = 12; p.kickLeft = p.preferredFoot === 'left';
-  p.knockCd = simFrame + K.cd; p.knockRun = K.chase;
+  p.knockCd = simFrame + K.cd;
   ball.knockBy = p; // 루즈볼: 누구든 먼저 닿으면 가짐 (찬 선수는 따라잡았을 때만 — tryPossess)
   if (ctMode) ctEvent('knock', p);
-  pendingReceiver = p; // 찬 선수가 공이 굴러갈 자리로 달려감 (방향키로 조절 가능)
   return true;
 }
 let queuedKick = null;
@@ -5403,7 +5406,8 @@ function gkShotLogic(p) {
         if (ball.curl) ch *= 1 - ball.curl * 0.15;
         ch *= 0.82 + gkm(p, 'handling') * 0.27; // 핸들링: 손에 닿은 공을 막는 확률 (보통 키퍼 = 예전과 같음)
         ch = clamp(ch * (1 + farK * G.farSave - nearK * G.nearLoss), 0.05, 0.97);
-        if (Math.abs(dz) <= G.bodyZ && by >= G.bodyLo && by <= G.bodyHi) ch = Math.max(ch, G.bodySave); // 몸 정면으로 온 공: 몸 · 가슴으로 막음 (빠른 슛도 쳐냄)
+        if (Math.abs(dz) <= G.bodyZ && by >= G.bodyLo && by <= G.bodyHi && !p.ctWeak) ch = Math.max(ch, G.bodySave);
+        if (p.ctWeak) ch *= CT.gkSave; // 조작 튜토리얼 키퍼: 손에 닿아도 잘 못 막음 (연습용) // 몸 정면으로 온 공: 몸 · 가슴으로 막음 (빠른 슛도 쳐냄)
         if (Math.random() < ch) { ball.x = p.x; ball.z = bz; ball.y = Math.max(BALL_R, by); executeSave(p); }
         else { ball.vx *= 0.92; ball.vz += (Math.random() - 0.5) * 0.06; } // 손끝을 스치고 들어감
       } else if (Math.sign(ball.x - p.x) !== Math.sign(nx - p.x)) S.done = true; // 지나감
@@ -6893,10 +6897,12 @@ function updateDribble() {
   const gap = Math.hypot(ball.x - owner.x, ball.z - owner.z);
   if (dr.settle > 0) {
     dr.settle--;
+    // 받은 공: 속도를 몸 속도에 맞춰 가며 발 앞으로 (한 프레임에 slideMax 이상은 안 옮김 = 순간이동 없음)
     const tx = owner.x + fx * D.near - fz * ms * D.side, tz = owner.z + fz * D.near + fx * ms * D.side;
-    ball.x += owner.vx; ball.z += owner.vz;
-    ball.x += (tx - ball.x) * D.follow; ball.z += (tz - ball.z) * D.follow;
-    ball.vx = owner.vx; ball.vz = owner.vz;
+    ball.vx = lerp(ball.vx, owner.vx, D.follow); ball.vz = lerp(ball.vz, owner.vz, D.follow);
+    ball.x += ball.vx; ball.z += ball.vz;
+    const ex = tx - ball.x, ez = tz - ball.z, el = Math.hypot(ex, ez), mv = Math.min(el, D.slideMax);
+    if (el > 1e-6) { ball.x += ex / el * mv; ball.z += ez / el * mv; }
     return;
   }
   // 굴러감 (마지막 터치 방향 그대로)
@@ -6912,7 +6918,8 @@ function updateDribble() {
     if (gap < D.stopReach) {
       const tx = owner.x + fx * D.standAhead, tz = owner.z + fz * D.standAhead;
       ball.vx *= 0.7; ball.vz *= 0.7;
-      ball.x += (tx - ball.x) * 0.2; ball.z += (tz - ball.z) * 0.2;
+      const ex = tx - ball.x, ez = tz - ball.z, el = Math.hypot(ex, ez), mv = Math.min(el * 0.2, D.slideMax * 0.7);
+      if (el > 1e-6) { ball.x += ex / el * mv; ball.z += ez / el * mv; }
     }
     return;
   }
@@ -6920,15 +6927,23 @@ function updateDribble() {
   const [vxn, vzn] = norm2(owner.vx, owner.vz), aim = owner.dribAim && owner.dribAim.f >= simFrame - 1 ? owner.dribAim : null;
   const [mx, mz] = aim ? norm2(aim.x, aim.z) : [vxn, vzn]; // 터치 방향 = 누르고 있는 방향키(사람) · 드리블 방향(AI) · 없으면 달리는 방향
   const along = (ball.x - owner.x) * mx + (ball.z - owner.z) * mz, lat = Math.abs(-(ball.x - owner.x) * mz + (ball.z - owner.z) * mx);
-  if ((gap <= D.touchR || (along <= D.touchR && along > -D.touchBack && lat <= D.touchSide)) && dr.cd <= 0) { // 발 앞 · 옆 · 바로 뒤에 있는 공에 닿음
+  // 방향을 크게 틀거나(좌우 연타 · 반대로) 막 틀었으면 '붙여서 몰기': 공을 짧게 · 가까이, 조금 더 먼 공도 발로 끌어옴
+  const bsp = Math.hypot(ball.vx, ball.vz), [bdx, bdz] = bsp > 0.01 ? [ball.vx / bsp, ball.vz / bsp] : [vxn, vzn];
+  const turnCos = mx * bdx + mz * bdz;
+  if (turnCos < Math.cos(D.turnAng)) dr.close = D.closeF;
+  else if (dr.close > 0) dr.close--;
+  const close = dr.close > 0, rev = turnCos < -0.35; // rev: 거의 반대 방향 = 발바닥으로 끌어 돌림
+  const reachT = close ? (rev ? D.touchRRev : D.touchRClose) : D.touchR;
+  if ((gap <= reachT || (along <= D.touchR && along > -D.touchBack && lat <= D.touchSide)) && dr.cd <= 0) { // 발 앞 · 옆 · 바로 뒤에 있는 공에 닿음
     const sk = clamp((spd - WALK) / (SPRINT - WALK), 0, 1); // 0 = 천천히 · 1 = 전력 질주
-    const far = lerp(D.farSlow, D.farSprint, sk) * clamp(1.25 - statMul(owner, 'dribbling') * STAT_FX.dribble.far, 0.75, 1.15);
-    const u = dribTouchSpeed(spd, Math.max(0, (ball.x - owner.x) * mx + (ball.z - owner.z) * mz), far);
-    ball.vx = mx * u; ball.vz = mz * u;
-    // 공을 주발 쪽으로 살짝 옮겨 놓음 (몸 한가운데를 지나가지 않게)
-    const lx = -mz * ms * D.side, lz = mx * ms * D.side, al = Math.max(along, 0.25);
-    ball.x += (owner.x + mx * al + lx - ball.x) * 0.6; ball.z += (owner.z + mz * al + lz - ball.z) * 0.6;
-    dr.cd = D.touchCd;
+    const far = close ? D.farClose : lerp(D.farSlow, D.farSprint, sk) * clamp(1.25 - statMul(owner, 'dribbling') * STAT_FX.dribble.far, 0.75, 1.15);
+    let u = dribTouchSpeed(spd, Math.max(0, along), far);
+    if (close) u = Math.min(u, spd + D.closeAdd); // 붙여서 몰 땐 몸보다 많이 빠르게 보내지 않음
+    // 주발 쪽으로 살짝 치우치게: 위치를 옮기지 않고 옆 방향 속도로 (순간이동 없음)
+    const latS = -(ball.x - owner.x) * mz + (ball.z - owner.z) * mx; // 달리는 방향 기준 공의 옆 위치
+    const latErr = clamp(ms * D.side - latS, -0.3, 0.3);             // 주발 쪽 목표 자리와의 차이
+    ball.vx = mx * u - mz * latErr * D.sideK; ball.vz = mz * u + mx * latErr * D.sideK;
+    dr.cd = close ? D.touchCdClose : D.touchCd;
     if (!(owner.kickAnim > 0)) { owner.touchAnim = D.touchAnimF; owner.kickLeft = owner.preferredFoot === 'left'; } // 주발로 터치하는 다리 동작
   }
 }
@@ -6962,6 +6977,18 @@ const DRIBBLE = {
   stopReach: 1.0,    // 멈춰 섰을 때 이 거리 안의 공은 발로 세움
   behind: 0.3,       // 방향을 틀 때 공 뒤 이 거리(m) 쪽으로 가서 새 방향으로 터치
   settleF: 10,       // 막 받은 공을 발 앞으로 받아 놓는 시간(프레임)
+  // ↓ 순간이동 없애기 · 좌우 연타 · 반대로 돌기 (붙여서 몰기)
+  slideMax: 0.05,    // 공을 발 앞으로 당길 때 한 프레임에 옮기는 최대 거리(m) — 이보다 크게 옮기면 순간이동처럼 보임
+  sideK: 0.12,       // 터치 때 주발 쪽으로 치우치게 하는 옆 속도 비율 (위치를 바로 옮기지 않음)
+  turnAng: 0.8,      // 공이 굴러가는 방향과 누른 방향이 이 각도(라디안 ≈ 46°)보다 벌어지면 붙여서 몰기
+  closeF: 24,        // 크게 꺾은 뒤 붙여서 몰기를 유지하는 시간(프레임 = 0.4초)
+  farClose: 0.6,     // 붙여서 몰 때 공이 몸 앞으로 나가는 최대 거리(m)
+  closeAdd: 0.03,    // 붙여서 몰 때 공 속도 = 몸 속도 + 이 값까지만
+  touchRClose: 0.8,  // 붙여서 몰 때 발이 닿는 거리(m)
+  touchRRev: 1.0,    // 반대로 돌 때 발바닥으로 끌어오는 거리(m)
+  touchCdClose: 4,   // 붙여서 몰 때 다음 터치까지(프레임)
+  turnSlowCos: 0.3,  // 몸 방향과 누른 방향 사이가 이보다 벌어지면(약 73° 이상) 공을 몰며 감속
+  turnSlow: 0.55,    // 그때 목표 속도 배율
 };
 
 // 체력에 따른 저하는 statMul(스탯 감소)에서 처리하므로 여기서는 추가 감속 없음
@@ -7094,7 +7121,6 @@ function checkFouls() {
 }
 
 function updatePlayer(p, isActive, dtSec) {
-  if (p.knockRun > 0) { p.knockRun--; if (ball.owner || ball.holdByGk || pendingReceiver !== p) p.knockRun = 0; } // 치고 달리기: 누가 공을 잡으면 끝
   if (p.sentOff) {
     p.vx = 0; p.vz = 0;
     return;
@@ -7175,9 +7201,9 @@ function updatePlayer(p, isActive, dtSec) {
     const chasingPass = pendingReceiver === p && !ball.owner && !ball.holdByGk;
     if (chasingPass) {
       p.receiveTicks = (p.receiveTicks || 0) + 1;
-      if (p.receiveTicks > 200) pendingReceiver = null;
+      if (p.receiveTicks > (ctMode ? CT.receiveF : 200)) pendingReceiver = null; // 조작 튜토리얼은 멀리 간 스루 패스도 끝까지 쫓음
     } else p.receiveTicks = 0;
-    if (chasingPass && p.receiveTicks <= 200) {
+    if (chasingPass && p.receiveTicks <= (ctMode ? CT.receiveF : 200)) {
       let meet = receivePoint(p);
       if (p.lobLand && p.lobLand.ttl-- > 0 && ball.y > 0.5) meet = p.lobLand; // 로빙 낙하지점에서 기다림
       else if (p.lobLand && ball.y <= 0.5 && ball.vy <= 0 && kickCooldown <= 0) p.lobLand = null; // 착지한 뒤에만 (차는 순간엔 공이 아직 땅에 있음)
@@ -7208,7 +7234,7 @@ function updatePlayer(p, isActive, dtSec) {
         const rate = 1 - Math.pow(0.82, dtSec * 60);
         [p.faceX, p.faceZ] = turnToward(p.faceX || ix, p.faceZ || iz, ix, iz, rate);
         // E를 누르고 있거나 공이 멀면 전력질주 — 가까워졌다고 갑자기 걷지 않음
-        p.sprinting = (keys.KeyE || p.knockRun > 0 || dist2(p, ball) > 7 || (p.runTarget && p.runTarget.ttl > 0)) && p.stamina > 3; // 치고 달리기 뒤엔 자동 전력 질주
+        p.sprinting = (keys.KeyE || dist2(p, ball) > 7 || (p.runTarget && p.runTarget.ttl > 0)) && p.stamina > 3;
         const want = (p.sprinting ? SPRINT * sprintMult(p) : WALK * 1.3) * statMul(p, 'speed') * bodySpeedMul(p);
         const cur = Math.hypot(p.vx, p.vz);
         const spd = want >= cur ? lerp(cur, want, STAT_FX.accel.lo + sm(p, 'accel') * STAT_FX.accel.k) : lerp(cur, want, 0.12); // 가속력 · 감속은 천천히
@@ -7252,7 +7278,9 @@ function updatePlayer(p, isActive, dtSec) {
         [p.faceX, p.faceZ] = turnToward(p.faceX || sx, p.faceZ || sz, sx, sz, turnRate);
         const cur = Math.hypot(p.vx, p.vz);
         const blend = targetSpd > cur ? STAT_FX.accel.lo + accStat * STAT_FX.accel.k : 0.35; // 가속력: 최고 속력까지 걸리는 시간
-        const next = lerp(cur, targetSpd, blend);
+        // 공을 몰며 크게 꺾으면(좌우 연타 · 반대로) 속도를 줄여 공을 발에 붙여 둠
+        const turnK = ball.owner === p && (p.faceX * dx + p.faceZ * dz) < DRIBBLE.turnSlowCos ? DRIBBLE.turnSlow : 1;
+        const next = lerp(cur, targetSpd * turnK, blend);
         p.vx = p.faceX * next;
         p.vz = p.faceZ * next;
       } else { p.vx *= 0.75; p.vz *= 0.75; }
