@@ -63,10 +63,15 @@ const THROW_CLEAR = 2;      // 규칙상 스로인 수비 거리 2m
 const SET_CLEAR = 9.15;     // 프리킥/코너 9.15m
 
 const FIXED_DT = 1 / 60;
-const TIME_SCALE = 0.8;
-let simScale = 0.8;
+// 게임 전체 속도: 1/60초 고정 스텝을 실제 1초에 몇 번 돌릴지 (선수 · 공 · 애니메이션 · AI · 시계가 모두 같은 비율)
+const GAME_SPEED_BASE = 0.8;  // 예전 전체 속도 (80%)
+const GAME_SPEED_K = 0.92;    // 그 92%로 (사용자 요청 '전체 속도 100 → 92')
+const TIME_SCALE = GAME_SPEED_BASE * GAME_SPEED_K;
+let simScale = TIME_SCALE;
 /** 게이지·조준처럼 '실제 시간' 기준으로 움직여야 하는 것의 보정값 */
-function realK() { return TIME_SCALE / simScale; } // 전체 게임 속도 80% (모든 움직임과 시계가 20% 느림)
+function realK() { return TIME_SCALE / simScale; } // 전체 게임 속도 (모든 움직임과 시계가 같은 비율로 느림)
+// 경기 시계: 시뮬레이션 1초에 경기 시간 rate분. 정규 시간(전 · 후반)만 regK를 곱함 → 실제 경기 시간이 조금 더 김 (연장 · 승부차기 · 빠른 진행은 그대로)
+const MATCH_CLOCK = { rate: 40 / 60, regK: 0.988 };
 const GRAVITY = 0.022;
 const AIR_DRAG = 0.993;
 const ROLL_FRICTION = 0.97;
@@ -4110,7 +4115,7 @@ function setpieceKickParams(p, action, power, preview = false) {
   const dist = action === 'lob'
     ? (16 + power * 30)
     : action === 'through'
-      ? 12 + power * 16
+      ? 12 + power * THROUGH_GAUGE_K * 16 // 스루패스 게이지 75%
       : action === 'shoot'
         ? 18 + power * 24
         : 10 + power * 14;
@@ -4520,6 +4525,8 @@ function rollV0(d) {
   return hi;
 }
 // 유저 패스 게이지 → 거리(m): [게이지 0일 때, 가득일 때]
+// 스루패스(W · Q+W) 게이지: 게이지 값에 이 배율을 곱해 거리 · 세기를 정함 (꽉 채워도 예전 75% 게이지만큼 — 사용자 요청)
+const THROUGH_GAUGE_K = 0.75;
 const PASS_GAUGE = new Proxy({}, { get: (_, k) => TUNE[k] && TUNE[k].gMax ? [TUNE[k].gMin, TUNE[k].gMax] : undefined }); // 조정값(TUNE)의 gMin~gMax
 const shortCap = d => Math.max(0.95, Math.min(1.6, groundV0(d, 0.15)));
 
@@ -4704,7 +4711,8 @@ function doPass(p, kind, power = 0.5, opts = {}) {
   // 유저 패스: 세기와 거리는 받는 선수까지의 거리가 아니라 '게이지'로 정함 (방향만 받는 선수 쪽)
   if (isUser && phase === 'play' && PASS_GAUGE[kind]) {
     const [g0, g1] = PASS_GAUGE[kind];
-    let dg = lerp(g0, g1, clamp(power, 0, 1)) * (0.96 + passSkill(p, kind) * 0.05);
+    const gp = kind === 'through' || kind === 'lobThrough' ? power * THROUGH_GAUGE_K : power; // 스루패스는 게이지 75%로
+    let dg = lerp(g0, g1, clamp(gp, 0, 1)) * (0.96 + passSkill(p, kind) * 0.05);
     // 받을 동료가 게이지 거리보다 훨씬 멀면 조금만 보정 (모자란 거리의 20%, 최대 6m)
     const dWant = Math.hypot(aim.x - sx, aim.z - sz);
     if (dWant > dg) dg += Math.min(6, (dWant - dg) * 0.2);
@@ -8603,7 +8611,7 @@ function updateBallFree() {
 
 // ===================== 동전 던지기 (킥오프 · 승부차기 선공 랜덤 — 사용자 결정) =====================
 const COIN_TOSS = { flipMs: 1500, showMs: 1000, spins: 5 }; // 동전이 도는 시간 · 결과를 보여 주는 시간(ms, 실제 시간) · 회전 수
-let firstKickBlue = true, etFirstBlue = true, coinState = null;
+let firstKickBlue = true, coinState = null;
 /** 동전을 던져 우리 팀(blue) 선공 여부를 정하고 연출 뒤 done(blue) — Space · Enter로 건너뛰기 */
 function coinToss(kind, done, pre = null) {
   const blue = Math.random() < 0.5;
@@ -8615,13 +8623,13 @@ function coinToss(kind, done, pre = null) {
   setpieceHint.style.display = 'none';
   const hc = colorById(userSetup.colorId || 'blue').css, ac = colorById(userSetup.oppColorId || 'red').css;
   const nm = b => escapeHtml(teamName(b).replace(/ \(.*\)$/, ''));
-  const what = kind === 'pens' ? '먼저 차요' : '킥오프';
+  const what = kind === 'pens' ? '선공' : '킥오프';
   el.innerHTML = `<div class="cn-box"><div class="cn-title">${kind === 'pens' ? '승부차기 선공' : '킥오프'} · 동전 던지기</div>
     <div class="cn-coin" style="--end:${COIN_TOSS.spins * 360 + (blue ? 0 : 180)}deg;--ms:${COIN_TOSS.flipMs}ms">
       <div class="cn-face a" style="background:${hc}"><span>${nm(true).slice(0, 1)}</span></div>
       <div class="cn-face b" style="background:${ac}"><span>${nm(false).slice(0, 1)}</span></div></div>
     <div class="cn-teams"><span><i style="background:${hc}"></i>${nm(true)}</span><span><i style="background:${ac}"></i>${nm(false)}</span></div>
-    <div class="cn-res"><b style="color:${blue ? hc : ac}">${nm(blue)}</b> ${what}!</div>
+    <div class="cn-res"><b style="color:${blue ? hc : ac}">${nm(blue)}</b> ${what}</div>
     <div class="cn-skip">Space 건너뛰기</div></div>`;
   el.classList.remove('done'); el.classList.add('show');
   sndKick(0.3);
@@ -8668,7 +8676,7 @@ function startExtraTime() {
   recoverStamina(25);
   overlay.classList.remove('show');
   showMsg('연장전 전반!');
-  coinToss('kickoff', blue => { etFirstBlue = blue; beginKickoff(blue); }, placeForKickoff); // 연장전은 동전을 다시 던짐 (규칙)
+  beginKickoff(firstKickBlue); // 연장 전반: 경기 시작 때 정한 순서 그대로 (전반 킥오프 팀 — 사용자 결정)
   updateHud();
 }
 
@@ -8677,7 +8685,7 @@ function startEtSecond() {
   matchMinute = 105;
   recoverStamina(15);
   overlay.classList.remove('show');
-  beginKickoff(!etFirstBlue);
+  beginKickoff(!firstKickBlue); // 연장 후반: 반대 팀
   showMsg('연장전 후반!');
   updateHud();
 }
@@ -8880,7 +8888,9 @@ function confirmPenOrder() {
   penOrderUi = null;
   $('pen-order')?.classList.remove('show');
   setMatchHudVisible(true);
-  coinToss('pens', blue => { penState.kickerBlue = blue; showMsg('승부차기!', 2000); setupPenKick(); }); // 동전 던지기로 먼저 차는 팀
+  // 동전 던지기로 먼저 차는 팀 — 던지는 동안 첫 키커 · 키퍼를 자리에 세워 둠
+  coinToss('pens', () => { showMsg('승부차기!', 2000); setpieceHint.style.display = 'block'; },
+    blue => { penState.kickerBlue = blue; setupPenKick(); });
 }
 
 function startPenaltyShootout() {
@@ -9152,7 +9162,7 @@ function triggerHalftime() {
 
 function updateTimer() {
   if (clockPaused || phase !== 'play') return;
-  matchMinute += FIXED_DT * (40 / 60); // 실제 1초 = 경기 40초 (90분 ≈ 2분 15초)
+  matchMinute += FIXED_DT * MATCH_CLOCK.rate * (half <= 2 ? MATCH_CLOCK.regK : 1); // 시뮬레이션 1초 = 경기 40초 × regK (정규 시간만)
   if (half === 1 && matchMinute >= 45) {
     matchMinute = 45;
     triggerHalftime();
