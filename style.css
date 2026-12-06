@@ -826,16 +826,12 @@ table.st .pts { font-weight: 900; color: #fff; }
 #prematch-hint.show { display: block; }
 #prematch-hint b { color: var(--accent); }
 @container (max-width: 760px) { .lu-wrap { flex-direction: column; gap: 8px; } .lu-team { width: 92vw; } .lu-row { padding: 2px; font-size: 0.74rem; } }
-/* 파워 슛 타이밍 게이지 */
-#pshot { display: none; position: absolute; left: 50%; top: 50%; transform: translate(-50%, -100%); z-index: 7; width: 190px; text-align: center; pointer-events: none; }
+/* 파워 슛 타이밍 게이지 (사용자 디자인: 얇은 막대 · 빨-주-노-초-빨 그라데이션 · 흰 표시 / D로 멈추면 막대 전체가 맞춘 색) */
+#pshot { display: none; position: absolute; left: 50%; top: 50%; transform: translate(-50%, -100%); z-index: 7; width: 140px; pointer-events: none; }
 #pshot.show { display: block; }
-#pshot .ps-label { font-size: 0.66rem; font-weight: 900; letter-spacing: 1px; margin-bottom: 5px; text-shadow: 0 2px 4px rgba(0,0,0,0.8); }
-#pshot .ps-bar { position: relative; height: 12px; border-radius: 6px; border: 2px solid rgba(255,255,255,0.85); box-shadow: 0 4px 14px rgba(0,0,0,0.5);
-  background: linear-gradient(90deg, #dc2626 0%, #dc2626 25%, #facc15 25%, #facc15 42%, #22c55e 42%, #22c55e 58%, #facc15 58%, #facc15 75%, #dc2626 75%, #dc2626 100%); }
-#pshot-mark { position: absolute; top: -6px; bottom: -6px; width: 5px; margin-left: -2.5px; background: #fff; border-radius: 3px; box-shadow: 0 0 8px #fff, 0 0 2px #000; }
-#pshot[data-zone="green"] .ps-label { color: #4ade80; }
-#pshot[data-zone="yellow"] .ps-label { color: #fde047; }
-#pshot[data-zone="red"] .ps-label { color: #f87171; }
+#pshot .ps-label { display: none; }
+#pshot .ps-bar { position: relative; height: 9px; border-radius: 2px; box-shadow: 0 0 0 1px rgba(0,0,0,0.25), 0 2px 6px rgba(0,0,0,0.35); }
+#pshot-mark { position: absolute; top: -5px; bottom: -5px; width: 6px; margin-left: -3px; background: #fffbea; border-radius: 1px; box-shadow: 0 0 0 1px rgba(0,0,0,0.35), 0 1px 3px rgba(0,0,0,0.5); }
 /* A코인 */
 .coin { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #fde68a, #f59e0b 60%, #b45309); color: #78350f; font-weight: 900; font-size: 0.72rem; box-shadow: 0 0 0 2px rgba(253,230,138,0.35); }
 .coin-pill { display: flex; align-items: center; gap: 8px; padding: 7px 14px 7px 9px; border-radius: 999px; background: rgba(8,12,30,0.7); border: 1px solid rgba(250,204,21,0.45); font-weight: 900; font-size: 1rem; color: #fde68a; white-space: nowrap; }
