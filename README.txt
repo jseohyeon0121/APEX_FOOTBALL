@@ -12,7 +12,10 @@
 ---------
 index.html    화면 구조(HTML)
 style.css     디자인(CSS)
-main.js       게임 코드(JavaScript)
+main.js       시작 파일 (three.js · 데이터를 불러온 뒤 js/ 파일들을 순서대로 실행)
+js/           게임 코드(JavaScript) 26개 파일 — 01_core.js(설정값) ~ 26_start.js(게임 시작)
+faces.js      SD 선수 3D 얼굴 모델
+players_sd.json  SD(Sports Day) 카드 선수 데이터
 players.json  선수 데이터 190명 (8구단 × 20명 + 이적시장 30명)
 photos/       선수 사진 폴더 (photos/README.txt 참고)
 fonts/        글꼴 Pretendard (무료 OFL 라이선스 — fonts/pretendard/LICENSE.txt)

@@ -1,6 +1,6 @@
 # APEX FOOTBALL (에이펙스 풋볼) — Claude Code 작업 안내
 
-Three.js(r160)로 만든 브라우저 3D 축구 게임. 빌드 도구 없음 — 정적 파일 6개(index.html · style.css · main.js · faces.js · players.json · players_sd.json + fonts · photos · img 폴더)를 그대로 서빙해서 실행한다.
+Three.js(r160)로 만든 브라우저 3D 축구 게임. 빌드 도구 없음 — 정적 파일(index.html · style.css · main.js · js/ 26개 · faces.js · players.json · players_sd.json + fonts · photos · img 폴더)을 그대로 서빙해서 실행한다.
 사용자는 한국어로 대화하며, 게임 기획을 직접 정하고 Claude가 구현한다.
 
 ## 작업 규칙 (사용자가 정한 것 — 반드시 지킬 것)
@@ -25,7 +25,8 @@ Three.js(r160)로 만든 브라우저 3D 축구 게임. 빌드 도구 없음 —
 |---|---|
 | index.html | 화면 구조 (모든 메뉴 패널 · 오버레이 div). importmap으로 three를 CDN에서 로드 · 글꼴은 로컬 fonts/ |
 | style.css | 전체 스타일 (CSS 변수 `--navy --panel --line --muted` 등) |
-| main.js | 게임 전체 코드 (~11,900줄, 단일 ES 모듈, top-level await로 players.json 로드) |
+| main.js | **시작 파일**(ES 모듈, 약 60줄): three.js · faces.js import → 글꼴 · players.json · players_sd.json 기다림 → `window.APEX_BOOT`에 담고 → js/ 파일(`GAME_FILES` 순서)을 미리 다 받아 **한 번에 순서대로 실행**(인라인 script, `sourceURL`로 오류 위치는 js/파일 줄 번호). 한 파일에서 오류가 나면 뒤 파일은 실행 안 함 |
+| js/ | **게임 코드 26개 파일**(예전 main.js 약 13,900줄을 사용자 요청으로 나눔 — 내용은 그대로, 옮긴 곳만 2군데). 일반 script라 **모든 파일이 같은 전역 이름을 같이 씀**(import/export 없음 · 각 파일 맨 위 `'use strict'`). 주의: 파일을 불러오는 순간(맨 바깥 코드) 바로 부르는 함수는 **앞 번호 파일**에 있어야 함(함수 끌어올림은 파일 안에서만) — 그래서 `dist2 · clamp · lerp · norm2 · powerRange`는 01_core 끝, 축구공 텍스처 `makeSoccerBallTextures`는 04_ball_state 맨 앞으로 옮김. 버튼 · 이벤트 안에서 부르는 건 상관없음. 새 파일은 main.js `GAME_FILES`에 추가 |
 | faces.js | SD 선수 3D 얼굴 모델 (main.js가 import). `FACE_FX` 공통 설정 · `SD_FACES` 선수별 피부색 · 머리색 · 머리 모양 · 안경 · 얼굴 수치(얼굴 폭 · 턱 · 눈 크기/뜬 정도/기울기 · 눈썹 굵기/기울기 · 코 · 입 폭 · 웃음 · 입 모음) · `buildFaceGeometry` |
 | players_sd.json | SD(Sports Day) 카드 선수 13명 (players.json과 따로 · 사용자 결정 · 사용자가 준 파일 그대로, 정서현만 전체 −1 · GK 다이빙 · GK 킥 −2 — 사용자 요청). `{type:'SD', players:[{sid,name,pos,num,…,photo,fo}]}` — 능력치(fo)가 하나라도 0보다 큰 선수만 게임에 나옴. 게임 안 tid = `SD_TID0`(1000) + sid. `photo` = 경로(`img/faces/SD/이름.png`, 빈 칸 = 사진 없음: 정서현 · 우종건) |
 | img/faces/SD/ | SD 선수 얼굴 사진 (배경 투명 PNG 400×500, 사용자 제공) · `원본/` = 큰 원본 사진(게임은 안 씀) |
@@ -42,7 +43,38 @@ Three.js(r160)로 만든 브라우저 3D 축구 게임. 빌드 도구 없음 —
 - 구단 사이 빈 줄 없음 · 숫자 세로 정렬 없음.
 - players.json을 고친 뒤에는 반드시 `python3 tools/format_players.py`를 실행해 이 모양으로 저장할 것.
 
-## main.js 지도 (섹션 주석 `// =====` 기준)
+## 코드 지도 (js/ 파일 · 섹션 주석 `// =====` 기준)
+이 문서의 다른 곳에서 "main.js"·"main.js 맨 위"라고 쓴 곳은 지금은 js/ 파일들(맨 위 설정값 = `js/01_core.js`)을 뜻함.
+| 파일 | 내용 |
+|---|---|
+| 01_core.js | DOM · 상수 · 이동 속도(`SPEED_UP` · `STAT_REF`) · 게임 속도(`TIME_SCALE`) · 공 물리 설정값(`BALL_PHYS`) · Three.js 기본 · 공통 수학 함수 |
+| 02_stadium.js | 경기장 · 잔디(`GRASS`) · 홈구장 8곳(`STADIUMS`) |
+| 03_player_model.js | 선수 3D 모델 · 뼈대 · 동작(`ANIM`) · SD 3D 겉모습(`LOOK3D`) |
+| 04_ball_state.js | 축구공 텍스처 · 공 · 심판 · 경기 상태 · 팀/스탯 커스텀 · 리그 표지 |
+| 05_account.js | 계정 (로컬 로그인 · 저장 · `ACCOUNT_RESET_V`) |
+| 06_stats.js | `STAT_GAP` · `statMul` · `STAT_FX` · 경기 기록 · 포메이션 · 리플레이 |
+| 07_practice_tutorial.js | 프리킥 연습 · 조작 튜토리얼(`CT`) |
+| 08_input.js | 입력 · 키 설정(`KEY_ACTIONS`) · 스루패스 설정값(`THROUGH`) |
+| 09_ball_pass.js | 공 물리(마그누스) · 패스 시스템(`TUNE`) · 주발/약발(`WEAK_FOOT`) |
+| 10_tackle_shot.js | 태클 · 슛 조준(`SHOT_AIM`) · 감아차기(`FINESSE`) · 파워슛 · 치고 달리기(`KNOCK`) |
+| 11_ai.js | AI · 루즈볼/수비 AI(`DEF_AI`) · 전술 · 전담 역할 · AI 판단 헬퍼 |
+| 12_possession.js | 헤딩 · 소유/드리블(`DRIBBLE` · `DRIB_SPEED`) |
+| 13_fouls_setpieces.js | 파울/카드 · 세트피스 배치 · 아웃 |
+| 14_sound.js | 사운드 (Web Audio 합성) |
+| 15_match_flow.js | 세트피스 연출 · 동전 던지기 · 경기 진행 · 승부차기 |
+| 16_camera_loop.js | 카메라 · 렌더 동기화 · 메인 업데이트(1/60초) |
+| 17_lobby.js | 메뉴 UI · 로비 선수 조작(`LOBBY`) |
+| 18_competitions.js | 에펙컵 · 리그 시즌 · S코인 · 우승 세리머니 · 컵 오프닝 |
+| 19_prematch_guide.js | 경기 전 행사 · 메뉴 안내(`TUT`) |
+| 20_market.js | 이적시장 (도감 · 검색) |
+| 21_intro_club.js | 인트로 · 로그인 · 구단 창단 · 라인업 저장 |
+| 22_player_data.js | 훈련/강화/한계 돌파 설정값 · 선수 데이터(`PLAYER_JSON` · `SD_JSON` = `APEX_BOOT`에서) · SD 겉모습 |
+| 23_cards_training.js | FC식 능력치 34종(`FO_STATS` · `gameStats`) · 선수 카드 · 훈련 · 특훈 · 강화 |
+| 24_limit_break.js | 한계 돌파 · 특훈/재분배 화면 · 선수 상세 · 구단 레벨 · 구단 관리 · 개발자 모드 |
+| 25_shop_effects.js | 상점 · 아이템 그림 · 상자/선수팩 개봉 연출 · 숫자/패널 효과 |
+| 26_start.js | 버튼 연결 · 게임 시작(`requestAnimationFrame(loop)`) |
+
+### 섹션 순서 (예전 main.js 지도)
 - 상수 · Three.js · 경기장 · 선수 모델 · 공 · 심판 · 상태
 - 리그 표지 SVG (`leagueEmblem`) · 계정(로컬 로그인/회원가입)
 - 프리킥 연습 · 조작 튜토리얼(`CT` · `CT_STEPS` · `ctMode`) · 입력(`KEY_ACTIONS`, 키 재배치 `phys2log`) · 치고 달리기(`KNOCK` · `knockOn`) · 슛/패스 · 감아차기 · 파워슛
