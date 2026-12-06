@@ -65,7 +65,7 @@ const SET_CLEAR = 9.15;     // 프리킥/코너 9.15m
 const FIXED_DT = 1 / 60;
 // 게임 전체 속도: 1/60초 고정 스텝을 실제 1초에 몇 번 돌릴지 (선수 · 공 · 애니메이션 · AI · 시계가 모두 같은 비율)
 const GAME_SPEED_BASE = 0.8;  // 예전 전체 속도 (80%)
-const GAME_SPEED_K = 0.92;    // 그 92%로 (사용자 요청 '전체 속도 100 → 92')
+const GAME_SPEED_K = 0.92 * 0.9; // 그 92%로 (사용자 요청 '전체 속도 100 → 92') → 다시 90%로 (사용자 요청 '게임 템포 100 → 90')
 const TIME_SCALE = GAME_SPEED_BASE * GAME_SPEED_K;
 let simScale = TIME_SCALE;
 /** 게이지·조준처럼 '실제 시간' 기준으로 움직여야 하는 것의 보정값 */
