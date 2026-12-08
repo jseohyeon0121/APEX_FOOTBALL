@@ -4,6 +4,7 @@
 <script type="module">
 import * as THREE from 'three';
 import * as R from './retarget.js';
+import { buildKit, CLOTH, PART } from './cloth.js';
 
 const b64 = buf => { const u = new Uint8Array(buf); let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); };
 const cache = {};
@@ -47,9 +48,11 @@ window.build = async cfg => {
   // ===== 사람 모델 =====
   const sc = charG.scene; let body, eyes, brows;
   sc.traverse(o => { if (!o.isSkinnedMesh) return; if (/SuperHero/i.test(o.name)) body = o; else if (/Eyes/.test(o.name)) eyes = o; else if (/Eyebrows/.test(o.name)) brows = o; });
-  report.regions = R.paintRegions(body);
+  // 옷: 몸 위에 따로 만든 메시(kit)를 입히고, 옷에 가린 맨몸은 지움 (cloth.js)
+  const { kit, report: kr } = buildKit(body); report.cloth = kr;
   R.stripAttrs(body.geometry, ['position', 'normal', 'skinIndex', 'skinWeight', 'color']);
-  body.name = 'body'; body.material = new THREE.MeshStandardMaterial({ name: 'kit', vertexColors: true, roughness: 0.6 });
+  body.name = 'body'; body.material = new THREE.MeshStandardMaterial({ name: 'skin', vertexColors: true, roughness: 0.6 });
+  body.parent.add(kit); kit.bind(body.skeleton, body.bindMatrix);
   R.stripAttrs(eyes.geometry, ['position', 'normal', 'uv', 'skinIndex', 'skinWeight']);
   eyes.name = 'eyes'; eyes.material = new THREE.MeshStandardMaterial({ name: 'eyes', map: eyes.material.map, roughness: 0.3 });
   R.stripAttrs(brows.geometry, ['position', 'normal', 'skinIndex', 'skinWeight']);
@@ -65,7 +68,7 @@ window.build = async cfg => {
   }
   let tris = {}; sc.traverse(o => { if (o.isMesh) tris[o.name] = (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3; });
   report.tris = tris;
-  sc.userData.apex = { regions: R.REGION, version: 1 };
+  sc.userData.apex = { regions: R.REGION, parts: PART, cloth: CLOTH, version: 2 };
   const player = await R.exportGlb(sc);
   return { report, anims: b64(anims), player: b64(player) };
 };

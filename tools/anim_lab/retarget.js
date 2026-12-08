@@ -15,11 +15,9 @@ export const PACK = {
   stanceBand: 0.035,
   travelWin: 0.5,          // 제자리로 만들 때 이동 경로로 보는 이동 평균 길이(초)
   contactY: 0.16,          // 차는 순간: 발끝 높이가 이 값(m) 아래이고 앞으로 움직이는 프레임 중 가장 빠를 때 (공 지름 0.22m)       // 자연 속도 계산: 발이 가장 낮은 높이 + 이 값(m) 안이면 땅을 딛고 있다고 봄
-  // 몸 부위(유니폼 색칠) 경계 — 기본 자세(T자) 높이 · 팔 거리 기준(m)
-  region: { shirtLow: 0.93, shortsLow: 0.60, sockTop: 0.49, bootTop: 0.13, sleeve: 0.36 },
 };
-// 부위 번호 (COLOR_0.r × 10 으로 저장)
-export const REGION = { skin: 0, shirt: 1, shorts: 2, socks: 3, boots: 4, hands: 5 };
+// 맨몸 부위 번호 (COLOR_0.r × 10) — 옷은 cloth.js의 PART
+export const REGION = { skin: 0, hands: 5 };
 
 // Mixamo → UE(Quaternius) 뼈 이름
 const MX = { Hips: 'pelvis', Spine: 'spine_01', Spine1: 'spine_02', Spine2: 'spine_03', Neck: 'neck_01', Head: 'Head' };
@@ -203,27 +201,4 @@ export function exportGlb(obj, animations = []) {
 }
 
 // ===== 사람 모델 정리 =====
-/** 몸 부위 번호를 정점마다 계산 (기본 자세 위치 + 가장 큰 영향 뼈) → COLOR_0.r = 번호 / 10 · COLOR_0.g = 1이면 머리(Head 뼈) — SD 얼굴을 붙일 때 숨김 */
-export function paintRegions(mesh) {
-  const R = PACK.region, g = mesh.geometry, pos = g.attributes.position, si = g.attributes.skinIndex, sw = g.attributes.skinWeight;
-  const bones = mesh.skeleton.bones, col = new Float32Array(pos.count * 3), v = new THREE.Vector3();
-  const count = {};
-  mesh.updateMatrixWorld(true);
-  for (let i = 0; i < pos.count; i++) {
-    v.fromBufferAttribute(pos, i); mesh.applyBoneTransform(i, v); v.applyMatrix4(mesh.matrixWorld);
-    let bi = 0, bw = -1; for (let k = 0; k < 4; k++) { const w = sw.getComponent(i, k); if (w > bw) { bw = w; bi = si.getComponent(i, k); } }
-    const bn = bones[bi].name, y = v.y, ax = Math.abs(v.x);
-    let r = REGION.skin;
-    if (/^(spine_|clavicle_)/.test(bn)) r = REGION.shirt;
-    else if (bn === 'pelvis') r = y >= R.shirtLow ? REGION.shirt : REGION.shorts;
-    else if (/^thigh_/.test(bn)) r = y >= R.shortsLow ? REGION.shorts : REGION.skin;
-    else if (/^calf_/.test(bn)) r = y < R.bootTop ? REGION.boots : y < R.sockTop ? REGION.socks : REGION.skin;
-    else if (/^(foot_|ball_)/.test(bn)) r = REGION.boots;
-    else if (/^upperarm_/.test(bn)) r = ax < R.sleeve ? REGION.shirt : REGION.skin;
-    else if (/^(hand_|thumb_|index_|middle_|ring_|pinky_)/.test(bn)) r = REGION.hands;
-    col[i * 3] = r / 10; col[i * 3 + 1] = bn === 'Head' ? 1 : 0; count[r] = (count[r] || 0) + 1;
-  }
-  g.setAttribute('color', new THREE.BufferAttribute(col, 3));
-  return count;
-}
 export function stripAttrs(g, keep) { for (const k of Object.keys(g.attributes)) if (!keep.includes(k)) g.deleteAttribute(k); }

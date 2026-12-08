@@ -38,7 +38,7 @@
 <div id="wrap">
   <div id="view"><div id="load">모델 불러오는 중…</div><div id="hud"></div><div id="flash">발이 공에 닿음</div></div>
   <div id="side">
-    <h1>선수 모델 시험 (1단계)</h1>
+    <h1>선수 모델 시험 (1단계 · 옷 따로 입힘)</h1>
     <div class="sub">게임과 분리된 페이지 · Quaternius 모델 + 동작(Quaternius UAL · Mixamo)</div>
 
     <h2>달리기</h2>
@@ -65,6 +65,16 @@
     <div class="sw" id="teams"></div>
     <label style="margin-top:6px"><span>골키퍼</span><input id="gk" type="checkbox"></label>
     <label><span>등번호</span><input id="num" type="number" min="1" max="99" value="10"></label>
+    <label><span>칼라</span><select id="collar"><option value="round">라운드</option><option value="v">V넥</option></select></label>
+    <label><span>상의</span><input id="cShirt" type="color" style="flex:1"></label>
+    <label><span>반바지</span><input id="cShorts" type="color" style="flex:1"></label>
+    <label><span>양말</span><input id="cSocks" type="color" style="flex:1"></label>
+    <div class="btns"><button id="cAuto">팀 기본 색으로</button></div>
+    <div class="note">옷은 몸 위에 따로 입힌 메시(상의 · 반바지 · 양말 · 축구화 — 뼈대에 붙어 같이 움직임). 색을 고르면 그 옷만 바뀜. 팀을 바꾸면 팀 기본 색(상의 = 팀 색 · 반바지 = 밝은 상의면 남색, 아니면 흰색 · 양말 = 상의 · 칼라 · 양말 띠 = 반바지 색).</div>
+
+    <h2>옷 뚫림 검사</h2>
+    <div class="btns"><button id="pierce">지금 자세 검사</button><button id="pierceOff">표시 끄기</button></div>
+    <div class="note">맨몸이 옷 밖으로 나온 곳(빨강) · 반바지가 상의 밑단 밖으로(주황) · 양말이 축구화 밖으로(노랑) 나온 곳을 점으로 표시. 「느리게」 · 동작 보기와 같이 쓰면 원하는 자세에서 멈춰 볼 수 있음.</div>
 
     <h2>겉모습</h2>
     <div class="sw" id="skins"></div>
