@@ -137,7 +137,7 @@ function tackleFoulExt(p, o, won, slide, back) {
   let ch = (slide ? 0.12 : 0.05) + (back ? 0.35 : 0) - statMul(p, slide ? 'slideTackle' : 'standTackle') * 0.05 + (statMul(p, 'aggression') - 0.65) * STAT_FX.aggression.foul;
   if (won) ch *= 0.3;
   if (Math.random() >= clamp(ch, 0.01, 0.6)) return false;
-  awardFoul(p, o, o.x, o.z, back && (slide || Math.random() < 0.4));
+  awardFoul(p, o, o.x, o.z, cardYellow(p, o, back, slide)); // 경고 = 점수 (A3 · 13_fouls_setpieces.js CARD)
   return true;
 }
 /** 공이 떨어질 곳 (띄운 공일 때) — 프레임마다 1번만 계산 */
@@ -244,12 +244,14 @@ function releaseAction(action, power) {
 // ===================== 슛 조준 설정값 (일반 · 다이렉트 · 달리며 · 감아차기 · 파워슛 공통) =====================
 // 방향: ↑ = 화면 위쪽 구석 · ↓ = 화면 아래쪽 구석 · 아무것도 안 누르거나 ← →만 = 골대 중앙 (← →는 조준에 안 씀 · 사용자 결정)
 // 높이 · 세기: D를 누른 시간 (TUNE.shot · 짧게 = 낮고 약하게)
-// 골 결정력(먼 슛은 중거리 슛): 높을수록 노린 구석으로 정확히 가는 '예리한 슛'이 자주 · 낮으면 가운데(키퍼) 쪽으로 몰림
+// 골 결정력(먼 슛은 중거리 슛): 높을수록 노린 구석 가까이 모임 · 낮을수록 가운데(키퍼) 쪽으로 몰리고 더 흩어짐
+// (판정 개선 J1 · A12: 예전 '예리한 슛이냐 아니냐' 주사위 → 결정력에 따라 이어지는 값 하나 — 같은 결정력이면 평균 위치 · 흩어짐이 늘 같음)
 const SHOT_AIM = {
   cornerIn: 0.45,                                  // 구석 = 기둥에서 안쪽으로 0.45m (가운데에서 3.21m)
-  sharp: { lo: 0.05, k: 1.8, min: 0.05, max: 0.95 }, // 예리한 슛 확률 = lo + (정확도 − 0.4)×k (÷ √오차배율: 다이렉트 · 약발 · 압박 · 피로)
-  sharpSd: [0.12, 0.35],                           // 예리한 슛 좌우 흩어짐 sd = 0.12 + (1 − 정확도)×0.35 m
-  pull: [0.35, 0.75], pullSd: 0.3,                 // 예리하지 않은 슛: 구석에서 가운데 쪽으로 35~75% 몰림 · 흩어짐 sd 0.3m
+  sharp: { lo: 0.05, k: 1.8, min: 0.05, max: 0.95 }, // 예리함 q = lo + (정확도 − 0.4)×k (÷ √오차배율: 다이렉트 · 약발 · 압박 · 피로)
+  pull: 0.5,                                       // 가운데 쪽으로 몰리는 정도 = (1 − q) × pull (구석→가운데 거리 비율)
+  sharpSd: [0.12, 0.35],                           // 좌우 흩어짐 sd = 0.12 + (1 − 정확도)×0.35 m
+  pullSd: 0.6,                                     //  + (1 − q) × pullSd m (예리함이 낮을수록 더 흩어짐 — 예전 분포와 골문 안 · 키퍼 손 밖 비율이 가장 비슷한 값)
   centerSd: [0.2, 0.6],                            // 가운데를 노린 슛 흩어짐 sd = 0.2 + (1 − 정확도)×0.6 m
 };
 /** 방향키 → 노린 쪽 (경기장 z 부호: −1 · 0 · +1) — 화면 기준이라 후반에도 ↑ = 화면 위쪽 */
@@ -261,9 +263,9 @@ function shotAimSide() {
 function aimShotZ(side, acc, dE = 1) {
   const A = SHOT_AIM, zc = GOAL_W / 2 - A.cornerIn;
   if (!side) return gauss() * (A.centerSd[0] + Math.max(0, 1 - acc) * A.centerSd[1]) * dE;
-  const pSharp = clamp(A.sharp.lo + (acc - 0.4) * A.sharp.k, A.sharp.min, A.sharp.max) / Math.sqrt(Math.max(1, dE));
-  if (Math.random() < pSharp) return side * zc + gauss() * (A.sharpSd[0] + Math.max(0, 1 - acc) * A.sharpSd[1]) * dE;
-  return side * zc * (1 - lerp(A.pull[0], A.pull[1], Math.random())) + gauss() * A.pullSd * dE;
+  const q = clamp(A.sharp.lo + (acc - 0.4) * A.sharp.k, A.sharp.min, A.sharp.max) / Math.sqrt(Math.max(1, dE));
+  const mean = side * zc * (1 - (1 - q) * A.pull);
+  return mean + gauss() * (A.sharpSd[0] + Math.max(0, 1 - acc) * A.sharpSd[1] + (1 - q) * A.pullSd) * dE;
 }
 
 // ===== 감아차기 · 파워 슛 =====
@@ -382,6 +384,19 @@ function pshotZone(t) {
   const g = TUNE.gauge; // 빨강 → 노랑(길게) → 초록 → 노랑(짧게) → 빨강
   return t >= g.g1 && t < g.g2 ? 'green' : t >= g.y1 && t < g.y2 ? 'yellow' : 'red';
 }
+/** 파워슛 게이지가 초록에서 벗어난 정도 (초록 0 · 노랑/빨강 경계 1 · 그 밖은 더 큼, 최대 PSHOT_MISS.eMax) */
+function pshotMissAmt(t) {
+  const g = TUNE.gauge;
+  if (t >= g.g1 && t < g.g2) return 0;
+  const e = t < g.g1 ? (g.g1 - t) / (g.g1 - g.y1) : (t - g.g2) / (g.y2 - g.g2);
+  return Math.min(e, PSHOT_MISS.eMax);
+}
+/** 노랑 · 빨강: 초록일 때 자리(tz, ty)에서 벗어난 정도만큼 바깥쪽 · 위로 빗나감 (+ 조금 흩어짐) */
+function pshotMissApply(t, tz, ty) {
+  const e = pshotMissAmt(t), M = PSHOT_MISS;
+  if (!e) return [tz, ty];
+  return [tz + (Math.sign(tz) || 1) * e * M.zOut + gauss() * e * M.zSd, ty + e * M.yUp + gauss() * e * M.ySd];
+}
 /** 달리면서 공이 아직 발에 오기 전(받는 중 · 우리 편이 마지막으로 건드린 굴러오는 공)에도 슛을 미리 입력할 수 있는지 */
 function shotBufferable(p, keep = false) {
   if (!p || phase !== 'play' || ball.holdByGk) return false;
@@ -463,30 +478,19 @@ function firePowerShot(queued) {
     return;
   }
   if (ctMode) ctEvent('act', { action: 'power', side: shotAimSide() });
-  const zone = pshotZone(ps.t);
   pshotShowResult(ps);
   const goalX = p.isBlue ? FIELD_W / 2 : -FIELD_W / 2;
   const shotPow = statMul(p, 'shotPower'), finish = shotAcc(p, Math.hypot(goalX - p.x, p.z));
-  // 방향은 모든 슛과 같은 규칙 (↑ 위쪽 구석 · ↓ 아래쪽 구석 · 없으면 중앙) · 초록 = 골 결정력대로(aimShotZ)
+  // 방향은 모든 슛과 같은 규칙 (↑ 위쪽 구석 · ↓ 아래쪽 구석 · 없으면 중앙)
   const aim = shotAimSide();
   const dE = directErr(p) * footErr(p) * composureErr(p) * volleyErr(p) * (1 + staminaFatigue(p) * 1.5);
   let tz = aim * (GOAL_W / 2 - SHOT_AIM.cornerIn);
   let ty = shotHoldY(ps.hold || 0, PSHOT_HEIGHT.lowY, PSHOT_HEIGHT.highY); // 처음 D를 누른 시간 = 골라인 높이 (너무 길면 크로스바 위)
-  const side = aim || (Math.random() < 0.5 ? -1 : 1);
   decideKickFoot(p, goalX, tz);
-  if (zone === 'green') {
-    tz = aimShotZ(aim, finish - (composureErr(p) - 1) * STAT_FX.composure.fin, dE);
-    ty += gauss() * 0.15 * dE;
-  } else if (zone === 'yellow') {
-    // 조금 벗어남: 포스트 근처 · 크로스바 근처
-    if (Math.random() < 0.6) tz = side * (GOAL_W / 2 - 0.2 + Math.random() * 1.3);   // 포스트 옆으로 살짝
-    else ty = GOAL_H - 0.1 + Math.random() * 0.9;                                    // 크로스바 위로 살짝
-    tz += gauss() * 0.2 * dE;
-  } else {
-    // 완전히 빗나감: 붕 뜨거나 옆으로
-    if (Math.random() < 0.5) { ty = GOAL_H + 1.5 + Math.random() * 3; tz += gauss() * 1.5; }
-    else { tz = side * (GOAL_W / 2 + 1.5 + Math.random() * 3.5); ty = 0.6 + Math.random() * 1.6; }
-  }
+  // 초록 = 골 결정력대로(aimShotZ) · 노랑 · 빨강 = 거기서 게이지가 벗어난 만큼 흩어지고 뜸 (pshotMissApply — 주사위 없음)
+  tz = aimShotZ(aim, finish - (composureErr(p) - 1) * STAT_FX.composure.fin, dE);
+  ty += gauss() * 0.15 * dE;
+  [tz, ty] = pshotMissApply(ps.t, tz, ty);
   const spd = 1.62 * 1.128 * (0.8 + shotPow * 0.31) * SHOT_ARC.pwrSpd * (p.kickFoot?.powMul ?? 1); // 파워 슛 공 속도 (슛 파워 영향 큼) · 약발 세기까지 넣어 높이 계산
   const spin = { side: 0, top: SHOT_ARC.pwrTop };
   const sol = solveShot(p, goalX, tz, ty, spd, 0.14, spin);

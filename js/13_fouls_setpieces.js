@@ -49,6 +49,20 @@ function isDogso(offender, victim) {
   return !defenders.some(d => (d.x - victim.x) * atkSign > 0 && Math.abs(d.z - victim.z) < 10);
 }
 
+// ===== 경고 점수 (판정 개선 J1 · A3: 예전 경고 주사위 55% · 25% · 6% · 40% · 20% → 점수가 기준을 넘으면 경고) =====
+// 점수 = 뒤에서 behind + 슬라이딩 slide + 부딪히는 속도(서로 다가가던 속도, m/프레임) × impactK + (적극성 − 0.65) × aggK
+const CARD = { yellow: 0.65, behind: 0.55, slide: 0.45, impactK: 3.0, aggK: 0.5 };
+/** 파울한 선수가 상대 쪽으로 다가가던 속도 (상대가 멀어지던 만큼 뺌 — 같이 달리다 뒤에서 부딪히면 작음 · 마주 오면 큼) */
+function foulImpact(off, vic) {
+  const [nx, nz] = norm2(vic.x - off.x, vic.z - off.z);
+  return Math.max(0, (off.vx - vic.vx) * nx + (off.vz - vic.vz) * nz);
+}
+function cardYellow(off, vic, behind, slide) {
+  const C = CARD;
+  const pts = (behind ? C.behind : 0) + (slide ? C.slide : 0) + foulImpact(off, vic) * C.impactK + (statMul(off, 'aggression') - 0.65) * C.aggK;
+  return pts >= C.yellow;
+}
+
 /** 태클 순간 파울 판정. 뒤에서 / 전력질주로 들어갈수록 위험 */
 function tackleFoul(tackler, carrier, won) {
   if (foulCd > 0 || phase !== 'play' || tackler.role === 'GK') return false;
@@ -58,12 +72,8 @@ function tackleFoul(tackler, carrier, won) {
   const def = statMul(tackler, 'standTackle');
   let chance = 0.03 + (tackler.sprinting ? 0.06 : 0) + (fromBehind ? 0.15 : 0) - def * 0.02 + (statMul(tackler, 'aggression') - 0.65) * STAT_FX.aggression.foul;
   if (won) chance *= 0.35;
-  if (Math.random() >= clamp(chance, 0.005, 0.3)) return false;
-  let yellow;
-  if (fromBehind && tackler.sprinting) yellow = Math.random() < 0.55;
-  else if (fromBehind) yellow = Math.random() < 0.25;
-  else yellow = Math.random() < 0.06;
-  awardFoul(tackler, carrier, carrier.x, carrier.z, yellow);
+  if (Math.random() >= clamp(chance, 0.005, 0.3)) return false; // (파울이 나는지는 J2 — 발 접촉으로 바꿀 예정)
+  awardFoul(tackler, carrier, carrier.x, carrier.z, cardYellow(tackler, carrier, fromBehind, false)); // 경고 = 점수 (A3)
   return true;
 }
 
@@ -91,22 +101,28 @@ function awardFoul(offender, victim, atX, atZ, yellow = false) {
   beginSetpiece('freekick', victim.isBlue, clamp(atX, -FIELD_W / 2 + 3, FIELD_W / 2 - 3), clamp(atZ, -FIELD_H / 2 + 3, FIELD_H / 2 - 3));
 }
 
+// 차징 (A4): 몸 간격 gap(m) 안 · 공 가진 선수 등 뒤 (방향 cos > behind) · 다가가던 속도 > minV(m/프레임, 몸싸움 차이로 ±)
+const CHARGE = { gap: PLAYER_R * 1.9, behind: 0.55, minV: 0.06 };
 /** 공 없는 몸싸움: 볼 캐리어를 뒤에서 전력으로 들이받으면 차징 파울 */
 function checkFouls() {
   if (phase !== 'play' || foulCd > 0) return;
   const carrier = ball.owner;
   if (!carrier || ball.holdByGk) return;
   const opp = fieldPlayers(carrier.isBlue ? teamB : teamA);
+  // 판정 개선 J1 · A4: 예전 '뒤에서 붙으면 30% 주사위' → 몸이 실제로 부딪히고(몸 간격 안) 뒤에서 · 부딪히는 속도가 기준을 넘으면 파울
+  // 옆에서 어깨로 미는 건 정상 몸싸움. 몸싸움 능력치가 높은 쪽으로 부딪히면 기준이 높아짐(덜 밀림) · 경고는 점수(CARD)
   for (const a of opp) {
     if (a.role === 'GK' || !a.sprinting) continue;
-    if (dist2(a, carrier) > PLAYER_R * 1.9) continue;
+    if (dist2(a, carrier) > CHARGE.gap) continue;
     a.chargeCd = (a.chargeCd || 0) - 1;
     if (a.chargeCd > 0) continue;
-    a.chargeCd = 30;
     const [cfx, cfz] = norm2(carrier.faceX, carrier.faceZ);
     const [tx, tz] = norm2(carrier.x - a.x, carrier.z - a.z);
-    if (tx * cfx + tz * cfz > 0.55 && Math.random() < 0.3) {
-      awardFoul(a, carrier, carrier.x, carrier.z, Math.random() < 0.2);
+    if (tx * cfx + tz * cfz <= CHARGE.behind) continue;
+    const need = CHARGE.minV * clamp(1 + (strengthOf(carrier) - strengthOf(a)) * STAT_FX.strength, 0.7, 1.35);
+    if (foulImpact(a, carrier) > need) {
+      a.chargeCd = 30;
+      awardFoul(a, carrier, carrier.x, carrier.z, cardYellow(a, carrier, true, false));
       return;
     }
   }
@@ -332,8 +348,10 @@ function separatePlayers() {
         if (lockA && lockB) continue;
         const over = BODY_GAP - d;
         // 공 가진 선수는 덜 밀림 (몸싸움에서 공을 지킴)
-        let wa = lockA ? 0 : ball.owner === a ? 0.3 : 1;
-        let wb = lockB ? 0 : ball.owner === b ? 0.3 : 1;
+        // 몸싸움(+체중)이 센 쪽은 덜 밀림 (판정 개선 J1 · A2 — 몸 부딪힘)
+        const push = a.isBlue !== b.isBlue ? clamp((strengthOf(a) - strengthOf(b)) * STAT_FX.strength, -0.3, 0.3) : 0;
+        let wa = lockA ? 0 : (ball.owner === a ? 0.3 : 1) * (1 - push);
+        let wb = lockB ? 0 : (ball.owner === b ? 0.3 : 1) * (1 + push);
         const sum = wa + wb || 1;
         a.x -= nx * over * (wa / sum); a.z -= nz * over * (wa / sum);
         b.x += nx * over * (wb / sum); b.z += nz * over * (wb / sum);

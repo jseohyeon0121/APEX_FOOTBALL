@@ -3,6 +3,10 @@
 // (main.js가 js/ 파일들을 순서대로 한 번에 실행 — 모든 파일이 같은 전역 이름을 같이 씀. 순서는 main.js의 GAME_FILES)
 'use strict';
 // ===== 헤딩 =====
+// AI 헤딩 시도 (판정 개선 J1 · A9): 공이 닿는 자리에 온 뒤 base + (1.05 − 반응 속도)×k 프레임 뒤에 시도 — 평균 선수 약 8프레임(예전 매 프레임 12% 주사위의 평균 8.3과 비슷)
+const HEAD_AI = { base: 5, k: 12 };
+// 공중볼 경합 (판정 개선 J1 · A8): 점수 = 공중볼 능력(aerialScore) − 공까지 거리 × distK · 받을 선수 + rcvAdv · 수비 점수가 edge 넘게 높으면 수비 승
+const AERIAL = { distK: 0.22, rcvAdv: 0.08, edge: 0.036 };
 function tryHeading(p, force = false) {
   if (headingCd > 0 || phase !== 'play' || p.sentOff) return false;
   if (ball.owner || ball.holdByGk) return false;
@@ -11,7 +15,11 @@ function tryHeading(p, force = false) {
 
   const isActive = p.isBlue && p === getActive();
   const isPending = pendingReceiver === p;
-  if (!force && !isActive && !isPending && Math.random() > 0.12) return false;
+  // 판정 개선 J1 · A9: 예전 매 프레임 12% 주사위 → 공이 머리에 닿는 자리에 온 뒤 반응 속도만큼 기다렸다가 시도
+  if (!force && !isActive && !isPending) {
+    if (p.headSeen?.kph !== ball.kph) p.headSeen = { kph: ball.kph, n: 0 };
+    if (++p.headSeen.n <= HEAD_AI.base + Math.max(0, 1.05 - statMul(p, 'reactions')) * HEAD_AI.k) return false;
+  }
 
   ball.fromThrow = false;
   touchBall(p);
@@ -137,12 +145,12 @@ function tryPossess(p) {
     const reach = PLAYER_R + (rcvMe ? 1.05 : 0.8) + (ctl - 0.75) * 0.5;
     const nx = ball.x + ball.vx * BALL_SPEED, nz = ball.z + ball.vz * BALL_SPEED;
     if (Math.min(dist2(p, ball), segPointDist(p.x, p.z, ball.x, ball.z, nx, nz)) <= reach) {
-      // 볼 컨트롤이 낮으면 빠른 공을 받을 때 첫 터치가 튀어 나감 (공은 그대로 루즈볼 · 속도만 줄어듦)
-      const bsp = Math.hypot(ball.vx, ball.vz);
-      if (p.heavyKph !== ball.kph && Math.random() < clamp((0.75 - ctl) * STAT_FX.control.heavy, 0, STAT_FX.control.cap) * clamp((bsp - 0.4) / 0.6, 0, 1.2)) {
+      // 볼 컨트롤 = 받아 낼 수 있는 공 속도 — 이보다 빠른 공은 첫 터치가 튀어 나감 (넘은 만큼 멀리 · 공은 그대로 루즈볼)
+      const bsp = Math.hypot(ball.vx, ball.vz), CT = STAT_FX.control, over = bsp - ctl * CT.absorb;
+      if (p.heavyKph !== ball.kph && over > 0) {
         p.heavyKph = ball.kph;
-        const [hx, hz] = norm2(ball.vx || p.faceX, ball.vz || p.faceZ);
-        ball.vx = hx * (0.12 + bsp * 0.2); ball.vz = hz * (0.12 + bsp * 0.2); ball.vy = Math.max(0, ball.vy) * 0.3;
+        const [hx, hz] = norm2(ball.vx || p.faceX, ball.vz || p.faceZ), out = CT.out0 + over * CT.outK;
+        ball.vx = hx * out; ball.vz = hz * out; ball.vy = Math.max(0, ball.vy) * 0.3;
         touchBall(p); p.lobLand = null; if (pendingReceiver === p) pendingReceiver = null;
         return;
       }
@@ -171,9 +179,10 @@ function tryPossess(p) {
     if (rcv && !ball.owner && rcv.isBlue !== p.isBlue) {
       if (dist2(p, ball) > PLAYER_R + 1.35 || headingCd > 0 || ball.y > headReach(p)) return; // 닿을 때만 경합
       if (ball.airContest === undefined) {
-        const ps = aerialScore(p) - dist2(p, ball) * 0.22;
-        const rs = aerialScore(rcv) - dist2(rcv, ball) * 0.22 + 0.08; // 받기로 한 선수가 조금 유리
-        ball.airContest = Math.random() < clamp(0.45 + (ps - rs) * 1.4, 0.1, 0.8);
+        // 판정 개선 J1 · A8: 예전 10~80% 주사위 → 공에 머리가 더 잘 닿는 쪽(헤더 · 점프 · 몸싸움 · 키 − 공까지 거리)이 이김
+        const A = AERIAL, ps = aerialScore(p) - dist2(p, ball) * A.distK;
+        const rs = aerialScore(rcv) - dist2(rcv, ball) * A.distK + A.rcvAdv; // 받기로 한 선수가 조금 유리
+        ball.airContest = ps > rs + A.edge;
         emitEvent('aerial', { by: p, won: ball.airContest, msg: `공중볼 경합 — ${pname2(p)} vs ${pname2(rcv)}: ${ball.airContest ? '수비 승' : '공격 승'}` });
       }
       if (!ball.airContest) return;
@@ -212,8 +221,9 @@ function tryPossess(p) {
       }
       // 공(발 앞)에 충분히 가까워야 함
       if (dist2(p, ball) > PLAYER_R + (userCtrl ? 0.8 : 0.6)) return;
-      const winChance = tackleChance(p, prev, 'auto').chance; // 몸으로 붙어서 뺏기 (태클 버튼 없이)
-      const won = Math.random() <= winChance;
+      // 몸으로 붙어서 뺏기 (태클 버튼 없이) — 판정 개선 J1 · A2: 예전 확률(tackleChance) 주사위 →
+      // 공에 발이 먼저 닿는 쪽: 뺏는 선수의 공까지 거리 < 공 가진 선수의 공까지 거리 + 유리함(능력치 · 몸싸움 · 위치 · 공 보호)
+      const won = bodyDuelWon(p, prev, front);
       if (tackleFoul(p, prev, won)) return;
       if (!won) {
         p.tackleCd = 30;
@@ -250,6 +260,19 @@ function tryPossess(p) {
   }
 }
 
+// ===== 몸으로 뺏기 설정값 (판정 개선 J1 · A2) =====
+// 뺏는 선수 유리함(m) = base + (태클·대인 평균 − 버티는 힘)×skillK + (몸싸움 배율 − 1)×strK + 정면이면 front · 옆이면 side − 공 보호(천천히 · 몸으로 가림)면 shield
+// 뺏는 선수의 공까지 거리 < 공 가진 선수의 공까지 거리 + 유리함 → 뺏음 (공이 발에서 떨어진 순간을 노리면 유리)
+const BODY_DUEL = { base: 0.05, skillK: 0.5, strK: 0.4, front: 0.1, side: -0.1, shield: 0.25 };
+function bodyDuelWon(p, o, front) {
+  const D = BODY_DUEL, CF = STAT_FX.carrier;
+  const tk = (statMul(p, 'standTackle') + statMul(p, 'marking')) / 2;
+  const hold = statMul(o, 'dribbling') * CF.drib + statMul(o, 'balance') * CF.bal + statMul(o, 'agility') * CF.agi;
+  const pow = clamp(1 + (strengthOf(p) - strengthOf(o)) * STAT_FX.strength, 0.7, 1.35);
+  const shield = Math.hypot(o.vx, o.vz) < 0.06 && Math.hypot(ball.x - p.x, ball.z - p.z) > Math.hypot(o.x - p.x, o.z - p.z);
+  const adv = D.base + (tk - hold) * D.skillK + (pow - 1) * D.strK + (front > 0.35 ? D.front : D.side) - (shield ? D.shield : 0);
+  return dist2(p, ball) < dist2(o, ball) + adv;
+}
 function updateDribble() {
   const owner = ball.owner || ball.holdByGk;
   if (!owner) return;

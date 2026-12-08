@@ -237,6 +237,15 @@ function gkSweepSave(px, py, pz) {
   return true;
 }
 
+// ===== 슛 블록 설정값 (판정 개선 J1 · A11 — 몸에 닿으면 막힘) =====
+// 공이 지나간 길과 수비수 몸 중심 사이 거리가 이보다 가까우면 블록 (m)
+const SHOT_BLOCK = {
+  legY: 0.9,   // 공 높이가 이보다 낮으면 다리 판정
+  body: 0.45,  // 다리 쪽 기본 폭
+  legK: 0.3,   //  + 반응 속도 × legK (다리를 뻗음 · 평균 선수 약 0.7m)
+  torso: 0.55, // 몸통 쪽 폭 (0.9~1.8m)
+  hK: 1.0,     //  + 키 보정(bodyReachAdd, ±0.12m) × hK
+};
 function updateBallFree() {
   if (ball.owner || ball.holdByGk) return;
   if (phase !== 'play' && phase !== 'goal_pause' && phase !== 'fk_wait' && phase !== 'pen_celebrate') return;
@@ -265,8 +274,11 @@ function updateBallFree() {
       const ahead = (p.x - px) * ball.vx + (p.z - pz) * ball.vz > 0;
       const dd = segPointDist(p.x, p.z, px, pz, ball.x, ball.z);
       if (!ahead || dd > PLAYER_R + 0.35) continue;
-      p.blockTry = ball.kph; // 한 슛에 선수당 한 번만 판정
-      if (Math.random() < clamp(0.9 - dd * 0.45, 0.4, 0.9)) {
+      // 판정 개선 J1 · A11: 예전 40~90% 주사위 → 공 길이 몸(다리 · 몸통)에 닿으면 무조건 막힘
+      // 닿는 거리 = 공 높이가 낮으면 몸 + 다리 뻗기(반응 속도) · 높으면 몸통(키가 크면 조금 더 넓음)
+      const B = SHOT_BLOCK, reachB = ball.y < B.legY ? B.body + statMul(p, 'reactions') * B.legK : B.torso + bodyReachAdd(p) * B.hK;
+      if (dd <= reachB) {
+        p.blockTry = ball.kph; // 한 슛에 선수당 한 번만
         ball.vx *= -0.25 + (Math.random() - 0.5) * 0.2;
         ball.vz += (Math.random() - 0.5) * 0.35;
         ball.wx = ball.wy = ball.wz = 0;

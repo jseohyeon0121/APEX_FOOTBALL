@@ -193,15 +193,12 @@ function lobbyKick(kind, power, hold = 0) {
     const fs = solveFinesse(p, goalX, tz, power, dSpd, curlToward(ddx, ddz, 0, -sgn) * sideMag * SHOT_ARC.finCurl * FINESSE.curlComp);
     fin = fs; spd = fs.spd; spin = fs.spin;
   } else {
-    // 파워슛: 게이지 타이밍(초록 · 노랑 · 빨강)대로 — 경기와 같음
+    // 파워슛: 게이지가 초록에서 벗어난 정도대로 — 경기와 같음
     isPower = true;
-    const zone = pshotZone(power), side = Math.random() < 0.5 ? -1 : 1;
     tz = sideZ ? sideZ * GOAL_W * 0.33 : (Math.random() - 0.5) * GOAL_W * 0.4;
     ty = shotHoldY(hold, PSHOT_HEIGHT.lowY, PSHOT_HEIGHT.highY); // 처음 D를 누른 시간 = 높이 (경기와 같음)
-    if (zone === 'green') { tz += gauss() * (0.12 + (1 - finish) * 0.6); ty += gauss() * 0.15; }
-    else if (zone === 'yellow') { if (Math.random() < 0.6) tz = side * (GOAL_W / 2 - 0.2 + Math.random() * 1.3); else ty = GOAL_H - 0.1 + Math.random() * 0.9; }
-    else if (Math.random() < 0.5) { ty = GOAL_H + 1.5 + Math.random() * 3; tz += gauss() * 1.5; }
-    else { tz = side * (GOAL_W / 2 + 1.5 + Math.random() * 3.5); ty = 0.6 + Math.random() * 1.6; }
+    tz += gauss() * (0.12 + (1 - finish) * 0.6); ty += gauss() * 0.15;
+    [tz, ty] = pshotMissApply(power, tz, ty); // 노랑 · 빨강 = 초록에서 벗어난 만큼 흩어지고 뜸 (경기와 같음)
     spd = 1.62 * 1.128 * (0.88 + shotPow * 0.22) * SHOT_ARC.pwrSpd;
     spin = { side: 0, top: SHOT_ARC.pwrTop }; vy0 = 0.14;
   }
