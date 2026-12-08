@@ -3,7 +3,7 @@
 게임은 이 폴더를 읽지 않아요. 결과 파일은 `assets/models/`에 있어요.
 
 ## 시험 페이지 `test.html`
-- 열기: GitHub Pages(웹) `…/tools/anim_lab/test.html` · Live Server · `python3 -m http.server` 뒤 `http://localhost:8000/tools/anim_lab/test.html`
+- 열기: GitHub Pages(웹) `…/tools/anim_lab/test.html` · Live Server · `python3 -m http.server` 뒤 `http://localhost:8000/tools/anim_lab/test.html` — 파일을 더블클릭(file://)하면 실행이 안 돼요(페이지에 안내가 뜸). three.js를 인터넷(cdn.jsdelivr.net)에서 받아서 20초 안에 못 받으면 안내가 뜸
 - 할 수 있는 것
   - 달리기: 속도 막대(0 ~ 11.5m/s) · 게임 속도 버튼(방향키 7.43 · E 질주 10.85). 서기 · 걷기 · 조깅 · 질주를 속도에 맞게 섞고, 바닥이 그 속도로 지나가요(발이 미끄러지는지 보기).
   - 차기: 오른발 · 왼발 슛 · 달리며 슛(오른발 · 왼발). 공은 '발이 닿는 순간'의 발끝 앞에 놓이고, 그 순간 날아가요. HUD에 그때 발끝–공 표면 거리. 「느리게」로 천천히.

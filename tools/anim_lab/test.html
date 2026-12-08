@@ -93,5 +93,15 @@
     <div class="note">23명이 경기장에서 뛸 때 화면 FPS · 그리기 횟수 · 삼각형 수를 HUD에 표시. 내 컴퓨터에서 직접 확인해 주세요.</div>
   </div>
 </div>
-<script type="module" src="test.js"></script>
+<script>
+// 안 열릴 때 이유 보여 주기 (게임 index.html과 같은 안내) — file://로 열면 ES 모듈이 막힘 · three.js(CDN)를 못 받으면 멈춤
+(function () {
+  const show = html => { const el = document.getElementById('load'); if (el) el.innerHTML = html; };
+  const how = '<br><br>GitHub Pages 주소 끝에 <b>/tools/anim_lab/test.html</b>을 붙여 열거나,<br>VS Code <b>Live Server</b>로 게임 폴더를 연 뒤 이 파일을 여세요.<br>(또는 게임 폴더에서 python3 -m http.server 8080 → http://localhost:8080/tools/anim_lab/test.html)';
+  if (location.protocol === 'file:') { show('<b>서버로 열어 주세요</b><br>파일을 직접(더블클릭) 열면 브라우저 보안 때문에 실행되지 않아요.' + how); return; }
+  window.__labFail = () => show('<b>시험 페이지 코드를 못 불러왔어요</b><br>인터넷 연결(three.js를 cdn.jsdelivr.net에서 받음)이나 주소를 확인해 주세요.' + how);
+  setTimeout(() => { const el = document.getElementById('load'); if (el && el.textContent.startsWith('모델 불러오는 중')) window.__labFail(); }, 20000);
+})();
+</script>
+<script type="module" src="test.js" onerror="window.__labFail && window.__labFail()"></script>
 </body></html>
