@@ -40,16 +40,28 @@ export const CLOTH = {
     studs: [[0.60, 0.56], [0.74, 0.60], [0.88, 0.50], [0.08, 0.50], [0.22, 0.52]], // [발 길이 비율(뒤 0 → 앞 1), 옆 비율] × 좌우
     ballBlend: 0.02,                    // 발가락 관절(ball) 앞뒤 이만큼에서 발 → 발가락 뼈로 넘어감
   },
+  // --- 끝 마감 (밑단 · 소매 · 칼라 · 반바지 · 양말 띠) ---
+  finish: {
+    r: 0.0022,            // 끝이 안쪽으로 둥글게 말린 반지름 → 천 두께로 보이는 양 = 2r (예전: 두께 없는 한 장)
+    turn: 0.012,          // 말린 뒤 안쪽으로 접혀 들어간 길이 (안에서 보이는 접힌 단)
+    range: 0.02,          // 정점 색 G가 끝 1 → 이 거리에서 0 (셰이더 박음질 줄 위치 계산)
+    stitchW: 0.0012,      // 박음질 줄 양옆 정점 간격(줄이 번지지 않게)
+    hemStitch: 0.009, shortsStitch: 0.007, // 끝에서 박음질 줄까지: 상의 밑단 · 반바지 끝
+    sockR: 0.0018,        // 양말 띠 아래 끝 말림 반지름
+    rollSteps: 2,         // 말린 끝 단면 점 수 (90° · 180°)
+  },
   hull: { y0: 0.90, y1: 1.46, step: 0.02, maxX: 0.24, fullTop: 1.30, fadeTop: 1.44 }, // 상의 몸통: 이 높이 사이는 단면 볼록 껍질까지 띄움 (1.30 아래 전부 · 1.44 위 없음)
   smooth: { shirt: 40, shorts: 30, socks: 6 }, // 근육 모양 지우기 (매끈하게 반복 횟수)
   shrink: 0.5, gapKeep: 0.9, // 매끈하게 할 때 안쪽으로 당기는 세기 · 몸과의 간격을 처음 정한 값의 이 비율까지는 지킴
   // 주름 양 (정점 색 B, 셰이더가 주름 텍스처 세기로 씀)
-  wrinkle: { shirt: 0.45, shirtWaist: 1.0, sleeve: 0.6, collar: 0, shorts: 0.6, socks: 0.25, band: 0.15, boot: 0.12, heel: 0.05, sole: 0 },
+  wrinkle: { shirt: 0.45, shirtWaist: 1.0, sleeve: 0.6, collar: 0, cuff: 0.15, shorts: 0.6, socks: 0.25, band: 0.15, boot: 0.12, heel: 0.05, sole: 0 },
   number: { cx: 0, cy: 1.335, w: 0.24, h: 0.24 }, // 등번호 자리(등 쪽 · 기본 자세)
 };
 // 옷 부위 번호 (정점 색 R × 10) — 게임 · 시험 페이지가 부위마다 색을 정함
-export const PART = { shirt: 0, collar: 1, shorts: 2, socks: 3, sockBand: 4, boot: 5, heel: 6, sole: 7, stud: 8 };
-export const PART_COUNT = 9;
+export const PART = { shirt: 0, collar: 1, shorts: 2, socks: 3, sockBand: 4, boot: 5, heel: 6, sole: 7, stud: 8, cuff: 9 };
+export const PART_COUNT = 10;
+// 둘레 무늬 종류 (uv.y, uv.x = 둘레 방향 길이 m) — 등번호 uv(0~1)와 겹치지 않는 음수
+export const EDGE_CODE = { rib: -2, stitch: -3 };
 
 const V3 = THREE.Vector3;
 const sm01 = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
@@ -170,7 +182,7 @@ function hullProject(S, isArm, hulls) {
 
 // ----- 옷 표면 (몸 표면에서 고른 부분을 복사) -----
 class Surf {
-  constructor() { this.P = []; this.W = []; this.part = []; this.wr = []; this.edge = []; this.F = []; this.G = []; }
+  constructor() { this.P = []; this.W = []; this.part = []; this.wr = []; this.edge = []; this.F = []; this.G = []; this.inset = []; this.uv = []; }
   add(p, w, part, wr, edge = 0) { this.P.push(p); this.W.push(w); this.part.push(part); this.wr.push(wr); this.edge.push(edge); return this.P.length - 1; }
   face(a, b, c, g = 'both') { this.F.push([a, b, c]); this.G.push(g); }
 }
@@ -223,19 +235,41 @@ function extrude(S, loop, o) {
   let NN = loop.map((i, k) => N[i].clone().addScaledVector(T[k], -N[i].dot(T[k])).normalize());
   const sm = A => A.map((v, k) => v.clone().add(A[(k + 1) % n]).add(A[(k + n - 1) % n]).normalize());
   T = sm(sm(T)); NN = sm(sm(NN));
-  let prev = o.dup ? loop.map(i => S.add(S.P[i].clone(), S.W[i], o.part, o.wr)) : loop;
+  // 둘레 방향 길이(m) — 골지 · 박음질 무늬용. 이음매에서 무늬가 끊기지 않게 마지막 칸에 첫 점 복사본(u = 둘레 전체)
+  const seam = !!o.code, U = [0];
+  for (let k = 1; k <= n; k++) U.push(U[k - 1] + S.P[loop[k % n]].distanceTo(S.P[loop[k - 1]]));
+  const cols = seam ? n + 1 : n, K = k => k % n;
+  const mk = (q, w, r, k) => { const v = S.add(q, w, o.part, typeof o.wr === 'function' ? o.wr(r.s) : o.wr, r.g ?? 0); S.inset[v] = r.inset ?? 0; if (seam) S.uv[v] = [U[k], o.code]; return v; };
+  let prev;
+  if (o.dup) prev = Array.from({ length: cols }, (_, k) => mk(S.P[loop[K(k)]].clone(), S.W[loop[K(k)]], { s: 0, g: o.prof[0].g0 ?? 0 }, k));
+  else prev = Array.from({ length: cols }, (_, k) => loop[K(k)]);
   const rows = [];
-  o.prof.forEach(([dt, dn], r) => {
-    const s = (r + 1) / o.prof.length, last = r === o.prof.length - 1;
-    const row = loop.map((i, k) => {
-      const q = S.P[i].clone().addScaledVector(T[k], dt).addScaledVector(NN[k], dn);
-      const w = o.weights ? o.weights(i, s, q) : S.W[i];
-      return S.add(q, w, o.part, typeof o.wr === 'function' ? o.wr(s) : o.wr, last && o.lip ? 1 : 0);
-    });
-    for (let k = 0; k < n; k++) { const k2 = (k + 1) % n; S.face(prev[k2], prev[k], row[k], o.group); S.face(prev[k2], row[k], row[k2], o.group); }
+  o.prof.forEach((r, ri) => {
+    r = Array.isArray(r) ? { dt: r[0], dn: r[1] } : r; r.s = (ri + 1) / o.prof.length;
+    const row = [];
+    for (let k = 0; k < n; k++) {
+      const i = loop[k], q = S.P[i].clone().addScaledVector(T[k], r.dt).addScaledVector(NN[k], r.dn);
+      row.push(mk(q, o.weights ? o.weights(i, r.s, q) : S.W[i], r, k));
+    }
+    if (seam) row.push(mk(S.P[row[0]].clone(), S.W[row[0]], r, n));
+    for (let k = 0; k < cols - (seam ? 1 : 0); k++) { const k2 = seam ? k + 1 : (k + 1) % n; S.face(prev[k2], prev[k], row[k], o.group); S.face(prev[k2], row[k], row[k2], o.group); }
     rows.push(row); prev = row;
   });
-  return rows.flat();
+  const flat = rows.flat(); flat.rows = rows; return flat;
+}
+// 띠 단면 만들기 (마감): 바깥 면 → 끝에서 안쪽으로 둥글게 말려(두께 2r) → 안쪽으로 turn만큼 접혀 들어감
+//   at(t) = 띠 시작에서 t(m) 갔을 때 바깥쪽으로 벌어진 양 · stitch = 끝에서 박음질 줄까지(없으면 0)
+//   g(정점 색 G) = 1 − 끝까지 거리 / range (끝 · 접힌 안쪽 = 1, 셰이더가 박음질 줄 위치로 씀) · inset = 바깥 면보다 안쪽으로 들어간 양
+function finishProf(len, at, { stitch = 0, r = CLOTH.finish.r, turn = CLOTH.finish.turn, steps = CLOTH.finish.rollSteps } = {}) {
+  const F = CLOTH.finish, ds = new Set([len * 0.5, len - F.range, len]);
+  if (stitch) for (const e of [-F.stitchW, 0, F.stitchW]) ds.add(len - stitch + e);
+  const out = [...ds].filter(t => t > 0.0015 && t <= len + 1e-9).sort((a, b) => a - b)
+    .filter((t, i, A) => i === 0 || t - A[i - 1] > 0.0009 || t === len)
+    .map(t => ({ dt: t, dn: at(t), g: Math.max(0, 1 - (len - t) / F.range), inset: 0 }));
+  const e = at(len);
+  for (let j = 1; j <= steps; j++) { const th = Math.PI * j / steps; out.push({ dt: len + r * Math.sin(th), dn: e - r + r * Math.cos(th), g: 1, inset: r * (1 - Math.cos(th)) }); }
+  if (turn > 0) out.push({ dt: len - turn, dn: at(Math.max(0, len - turn)) - 2 * r, g: 1, inset: 2 * r });
+  return out;
 }
 
 // ===== 축구화 (코드로 만든 모양: 발 단면을 따라 감싼 위 + 밑창 + 스터드) =====
@@ -322,8 +356,9 @@ export function buildKit(body) {
     for (const L of hems) for (const i of L) SH.P[i].y = C.shortsHem;
     SH.gap = []; SH.P.forEach((p, i) => { const n = B.WN[SH.src[i]]; SH.gap[i] = lerp(C.shortsGap[0], C.shortsGap[1], sm01(0.85, C.shortsHem, p.y)); p.addScaledVector(n, SH.gap[i]); SH.wr[i] = C.wrinkle.shorts; });
     smoothPush(SH, C.smooth.shorts, bodyGrid, B.WN, C.minClear);
-    for (const L of hems) extrude(SH, L, { tdir: () => new V3(0, -1, 0), part: PART.shorts, wr: C.wrinkle.shorts, lip: true,
-      prof: [[C.shortsCuff.len * 0.5, C.shortsCuff.flare * 0.35], [C.shortsCuff.len, C.shortsCuff.flare], [C.shortsCuff.len + 0.001, C.shortsCuff.flare - 0.004]] });
+    const sc = C.shortsCuff;
+    for (const L of hems) extrude(SH, L, { tdir: () => new V3(0, -1, 0), part: PART.shorts, wr: C.wrinkle.shorts, code: EDGE_CODE.stitch,
+      prof: finishProf(sc.len, t => sc.flare * (t / sc.len) ** 1.5, { stitch: C.finish.shortsStitch }) });
   }
   const shortsN = vertexNormals(SH.P, SH.F), shortsGrid = new Grid(SH.P);
 
@@ -365,35 +400,40 @@ export function buildKit(body) {
     vFaces = ST.F.filter((f, i) => ST.G[i] !== 'round'); vNeck = vNeck.map(v => dup.get(v) ?? v);
   }
   // 밑단 (허리 → 아래로 늘어짐 · 반바지 밖 · 아래쪽은 허벅지를 조금 따라감)
-  const hemRows = extrude(ST, hemL, { tdir: () => new V3(0, -1, 0), part: PART.shirt, lip: true, wr: C.wrinkle.shirtWaist,
-    prof: [[C.hem.len / 3, C.hem.flare * 0.2], [C.hem.len * 2 / 3, C.hem.flare * 0.55], [C.hem.len, C.hem.flare], [C.hem.len + 0.001, C.hem.flare - 0.005]],
+  const hemRows = extrude(ST, hemL, { tdir: () => new V3(0, -1, 0), part: PART.shirt, wr: C.wrinkle.shirtWaist, code: EDGE_CODE.stitch,
+    prof: finishProf(C.hem.len, t => C.hem.flare * (t / C.hem.len) ** 1.45, { stitch: C.finish.hemStitch }),
     weights: (i, s, q) => { const j = bodyGrid.nearest(q, 0.1); return j < 0 ? ST.W[i] : mixW(ST.W[i], B.WW[j], s * C.hem.follow * sm01(C.hem.followZ[0], C.hem.followZ[1], q.z)); } });
   // 밑단 가중치를 둘레 방향으로 고르게 (이웃 점끼리 뼈가 갑자기 바뀌면 달릴 때 밑단 끝이 들쭉날쭉해짐)
   { const n = hemL.length;
-    for (let r = 0; r < hemRows.length / n; r++) for (let it = 0; it < C.hem.wSmooth; it++) {
-      const row = hemRows.slice(r * n, r * n + n), W0 = row.map(i => ST.W[i]);
-      row.forEach((i, k) => { ST.W[i] = mixW(mixW(W0[(k + n - 1) % n], W0[(k + 1) % n], 0.5), W0[k], 0.5); });
-    } }
-  for (let k = 0; k < 3; k++) { pushOut(ST.P, hemRows, shortsGrid, shortsN, C.layerClear); pushOut(ST.P, hemRows, bodyGrid, B.WN, C.minClear + C.layerClear); }
+    for (const R of hemRows.rows) { for (let it = 0; it < C.hem.wSmooth; it++) {
+      const W0 = R.slice(0, n).map(i => ST.W[i]);
+      R.slice(0, n).forEach((i, k) => { ST.W[i] = mixW(mixW(W0[(k + n - 1) % n], W0[(k + 1) % n], 0.5), W0[k], 0.5); });
+    } ST.W[R[n]] = ST.W[R[0]]; } }
+  // 접힌 안쪽 겹(inset)은 그만큼 덜 밀어냄 → 두께 유지
+  for (let k = 0; k < 3; k++) { pushOut(ST.P, hemRows, shortsGrid, shortsN, i => C.layerClear - ST.inset[i]); pushOut(ST.P, hemRows, bodyGrid, B.WN, i => C.minClear + C.layerClear - ST.inset[i]); }
+  for (const R of hemRows.rows) ST.P[R[hemL.length]].copy(ST.P[R[0]]);
   // 반바지 윗부분(상의 속)은 상의 · 밑단보다 layerClear 안쪽으로 (상의를 밀면 울퉁불퉁해져서 반바지를 당김)
   {
-    const stN = vertexNormals(ST.P, ST.F), stG = new Grid(ST.P), hemBottom = C.shirtCut - C.hem.len;
+    const stN = vertexNormals(ST.P, ST.F), stG = new Grid(ST.P), fold = i => ST.inset[i] > 0, hemBottom = C.shirtCut - C.hem.len;
     let moved = 0;
-    for (const p of SH.P) { if (p.y < hemBottom + 0.005) continue; const j = stG.nearest(p, 0.08); if (j < 0) continue;
+    for (const p of SH.P) { if (p.y < hemBottom + 0.005) continue; const j = stG.nearest(p, 0.08, fold); if (j < 0) continue; // 접힌 안쪽 겹은 기준에서 뺌
       const d = p.clone().sub(ST.P[j]).dot(stN[j]); if (d > -C.layerClear) { p.addScaledVector(stN[j], -C.layerClear - d); moved++; } }
     report.shortsPulledIn = moved;
     // 상의 속 반바지: 바로 위 상의와 같은 뼈 가중치를 따라가게 (밑단 끝 → +shortsHidden에서 전부) → 두 겹이 같이 움직임
     SH.P.forEach((p, i) => { const t = sm01(hemBottom, hemBottom + C.shortsHidden, p.y); if (t <= 0) return;
-      const j = stG.nearest(p, 0.1); if (j >= 0) SH.W[i] = mixW(SH.W[i], ST.W[j], t); });
+      const j = stG.nearest(p, 0.1, fold); if (j >= 0) SH.W[i] = mixW(SH.W[i], ST.W[j], t); });
   }
-  // 소매 끝 (팔에서 떨어져 벌어짐)
-  for (const L of sleeves) extrude(ST, L, { tdir: p => new V3(Math.sign(p.x), 0, 0), part: PART.shirt, lip: true, wr: C.wrinkle.sleeve,
-    prof: [[C.cuff.len * 0.5, C.cuff.flare * 0.35], [C.cuff.len, C.cuff.flare], [C.cuff.len + 0.001, C.cuff.flare - 0.004]] });
+  // 소매 끝 = 골지 끝동 띠(PART.cuff, 팔에서 떨어져 벌어짐 · 끝은 안쪽으로 말림)
+  for (const L of sleeves) extrude(ST, L, { tdir: p => new V3(Math.sign(p.x), 0, 0), part: PART.cuff, dup: true, wr: C.wrinkle.cuff, code: EDGE_CODE.rib,
+    prof: finishProf(C.cuff.len, t => C.cuff.flare * (t / C.cuff.len) ** 1.5) });
   // 칼라 (라운드 / V넥 따로 — 띠 색 = PART.collar)
-  const collarProf = [[C.collar.len * 0.35, -C.collar.inward * 0.4], [C.collar.len * 0.75, -C.collar.inward * 0.8], [C.collar.len, -C.collar.inward], [C.collar.len + 0.001, -C.collar.inward - 0.004]];
-  const cR = extrude(ST, neckL, { part: PART.collar, dup: true, lip: true, wr: C.wrinkle.collar, prof: collarProf, group: 'round' });
-  const cV = vNeck ? extrude(ST, vNeck, { part: PART.collar, dup: true, lip: true, wr: C.wrinkle.collar, prof: collarProf, group: 'v', faces: vFaces }) : [];
-  for (let k = 0; k < 3; k++) pushOut(ST.P, [...cR, ...cV], bodyGrid, B.WN, C.collar.clear);
+  // 골지 띠 · 위 끝은 목 쪽으로 둥글게 말려 안으로 접힘
+  const collarProf = finishProf(C.collar.len, t => -C.collar.inward * t / C.collar.len, { turn: C.collar.len * 0.6 });
+  const cR = extrude(ST, neckL, { part: PART.collar, dup: true, wr: C.wrinkle.collar, prof: collarProf, group: 'round', code: EDGE_CODE.rib });
+  const cV = vNeck ? extrude(ST, vNeck, { part: PART.collar, dup: true, wr: C.wrinkle.collar, prof: collarProf, group: 'v', faces: vFaces, code: EDGE_CODE.rib }) : [];
+  const fr2 = 2 * C.finish.r; // 목에 가장 가까운 안쪽 겹이 collar.clear
+  for (let k = 0; k < 3; k++) pushOut(ST.P, [...cR, ...cV], bodyGrid, B.WN, i => C.collar.clear + fr2 - ST.inset[i]);
+  for (const R of [...(cR.rows || []), ...(cV.rows || [])]) ST.P[R[R.length - 1]].copy(ST.P[R[0]]);
 
   // --- 양말 ---
   const SK = surfFromBody(B, sockSel, PART.socks);
@@ -405,11 +445,14 @@ export function buildKit(body) {
     smoothPush(SK, C.smooth.socks, bodyGrid, B.WN, C.sockGap * 0.6);
     const bd = C.sockBand;
     for (const L of tops) {
-      const rows = extrude(SK, L, { tdir: () => new V3(0, 1, 0), part: PART.sockBand, dup: true, lip: true, wr: C.wrinkle.band,
-        prof: [[0.003, 0.004], [0.0, bd.d], [-bd.h * 0.5, bd.d], [-bd.h, bd.d * 0.9], [-bd.h - 0.001, bd.d * 0.9 - 0.004]],
+      // 위로 3mm → 바깥으로 접혀 → 아래로 h 내려옴 → 아래 끝은 양말 쪽으로 둥글게 말림
+      const sr = C.finish.sockR, roll = [1, 2, 3].map(j => { const th = Math.PI * j / 3; return { dt: -bd.h - sr * Math.sin(th), dn: bd.d * 0.9 - sr + sr * Math.cos(th), g: 1, inset: sr * (1 - Math.cos(th)) }; });
+      const rows = extrude(SK, L, { tdir: () => new V3(0, 1, 0), part: PART.sockBand, dup: true, wr: C.wrinkle.band, code: EDGE_CODE.rib,
+        prof: [{ dt: 0.003, dn: 0.004 }, { dt: 0.0015, dn: bd.d * 0.75 }, { dt: 0, dn: bd.d }, { dt: -bd.h * 0.5, dn: bd.d }, { dt: -bd.h, dn: bd.d * 0.9 }, ...roll],
         weights: (i, s, q) => { const j = bodyGrid.nearest(q, 0.1); return j < 0 ? SK.W[i] : B.WW[j]; } });
       const skN = vertexNormals(SK.P, SK.F), skG = new Grid(SK.P.slice(0, SK.src.length));
-      pushOut(SK.P, rows, skG, skN, 0.004);
+      pushOut(SK.P, rows, skG, skN, i => Math.max(0.002, 0.004 - SK.inset[i]));
+      for (const R of rows.rows) SK.P[R[R.length - 1]].copy(SK.P[R[0]]);
     }
   }
 
@@ -443,9 +486,10 @@ export function buildKit(body) {
   g.setAttribute('color', new THREE.BufferAttribute(col, 3));
 
   // ===== 옷 합치기 → kit 메시 1개 =====
-  const all = [SH, ST, SK, BT], A = { P: [], W: [], part: [], wr: [], edge: [] }, groups = { round: [], both: [], v: [] };
+  const all = [SH, ST, SK, BT], A = { P: [], W: [], part: [], wr: [], edge: [], uv: [] }, groups = { round: [], both: [], v: [] };
   for (const S of all) {
     const o = A.P.length; A.P.push(...S.P); A.W.push(...S.W); A.part.push(...S.part); A.wr.push(...S.wr); A.edge.push(...S.edge);
+    for (let i = 0; i < S.P.length; i++) A.uv.push(S.uv[i]);
     S.F.forEach((f, i) => groups[S.G[i]].push(f[0] + o, f[1] + o, f[2] + o));
   }
   // 쓰지 않는 정점(띠의 첫 줄 등) 없음 — dup 정점은 띠 면이 씀
@@ -457,7 +501,7 @@ export function buildKit(body) {
     colr.set([A.part[i] / 10, A.edge[i], A.wr[i]], i * 3);
     // 등번호 자리 (상의 등 쪽만, 나머지는 범위 밖)
     const back = A.part[i] === PART.shirt && p.z < -0.02;
-    uv.set(back ? [(NB.cx - p.x) / NB.w + 0.5, (p.y - NB.cy) / NB.h + 0.5] : [-9, -9], i * 2);
+    uv.set(A.uv[i] ? A.uv[i] : back ? [(NB.cx - p.x) / NB.w + 0.5, (p.y - NB.cy) / NB.h + 0.5] : [-9, -9], i * 2); // 띠 = [둘레 길이, 무늬 종류]
   }
   const kg = new THREE.BufferGeometry();
   kg.setAttribute('position', new THREE.BufferAttribute(pos, 3));
@@ -470,7 +514,7 @@ export function buildKit(body) {
   kg.computeVertexNormals();
   const kit = new THREE.SkinnedMesh(kg, new THREE.MeshStandardMaterial({ name: 'cloth', vertexColors: true, roughness: 0.8, side: THREE.DoubleSide }));
   kit.name = 'kit';
-  kit.userData.apex = { round: groups.round.length, both: groups.both.length, v: groups.v.length, parts: PART };
+  kit.userData.apex = { round: groups.round.length, both: groups.both.length, v: groups.v.length, parts: PART, edgeCode: EDGE_CODE };
   const triOf = S => S.F.length;
   Object.assign(report.tris, { shorts: triOf(SH), shirt: triOf(ST), socks: triOf(SK), boots: triOf(BT), kitRound: (groups.round.length + groups.both.length) / 3, kitV: (groups.both.length + groups.v.length) / 3 });
   report.verts = { kit: n, body: B.N };

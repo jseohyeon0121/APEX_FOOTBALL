@@ -4,7 +4,7 @@
 
 | 파일 | 내용 | 출처 · 라이선스 |
 |---|---|---|
-| `apex_player.glb` (약 1.2MB) | 사람 모델 1개: 맨몸(옷에 가린 곳은 지움) · **옷 `kit`**(상의 · 칼라 라운드/V넥 · 반바지 · 양말 · 축구화 = 메시 1개, 부위 번호를 정점 색 R에 담음 — `tools/anim_lab/cloth.js`의 `PART`) · 눈 · 눈썹 · 머리 3종(짧게 · 가르마 · 긴 머리) · 수염. 뼈 65개(UE 이름) | Quaternius **Universal Base Characters** (Superhero_Male, Standard) · Hairstyles — **CC0 1.0** (퍼블릭 도메인) |
+| `apex_player.glb` (약 1.3MB) | 사람 모델 1개: 맨몸(옷에 가린 곳은 지움) · **옷 `kit`**(상의 · 칼라 라운드(기본)/V넥 · 소매 끝동 · 반바지 · 양말 · 축구화 = 메시 1개 · 끝은 두께 있게 말려 접힘, 부위 번호를 정점 색 R에 담음 — `tools/anim_lab/cloth.js`의 `PART`) · 눈 · 눈썹 · 머리 3종(짧게 · 가르마 · 긴 머리) · 수염. 뼈 65개(UE 이름) | Quaternius **Universal Base Characters** (Superhero_Male, Standard) · Hairstyles — **CC0 1.0** (퍼블릭 도메인) |
 | `apex_anims.glb` (약 0.5MB) | 동작 8개 (메시 없음, 같은 뼈대) — idle · walk · jog · sprint · shot · shot_L · run_shot · run_shot_L | idle · walk · jog · sprint = Quaternius **Universal Animation Library** (CC0 1.0) / 슛 4개 = **Mixamo** 동작을 이 뼈대로 옮기고(리타겟) 좌우대칭한 것 |
 
 - 만든 도구: `tools/anim_lab/build.js` (원본은 비공개 저장소에만 있음 · 자세한 건 `tools/anim_lab/README.md`)

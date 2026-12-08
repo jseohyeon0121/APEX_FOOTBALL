@@ -27,9 +27,15 @@ const FABRIC = {
   wrTile: 0.5, wrAmp: 0.012,          // 주름 무늬 한 칸 크기(m) · 주름 깊이(m)
   knitTile: 0.012, knitAmp: 0.00035,   // 천결(뜨개 무늬) 한 칸 · 깊이
   shade: 0.22,                          // 주름 골을 어둡게 하는 정도
-  // 부위별 (cloth.js PART 순서: 상의 · 칼라 · 반바지 · 양말 · 양말 띠 · 축구화 · 뒤꿈치 · 밑창 · 스터드)
-  rough: [0.82, 0.88, 0.78, 0.9, 0.9, 0.42, 0.5, 0.75, 0.55],
-  knit:  [1, 1.5, 0.9, 1.3, 1.6, 0.12, 0.08, 0, 0],
+  // 부위별 (cloth.js PART 순서: 상의 · 칼라 · 반바지 · 양말 · 양말 띠 · 축구화 · 뒤꿈치 · 밑창 · 스터드 · 소매 끝동)
+  rough: [0.82, 0.88, 0.78, 0.9, 0.9, 0.42, 0.5, 0.75, 0.55, 0.88],
+  knit:  [1, 0.6, 0.9, 1.3, 0.6, 0.12, 0.08, 0, 0, 0.6],
+};
+// 끝 마감 무늬 (골지 = 칼라 · 소매 끝동 · 양말 띠 / 박음질 = 상의 밑단 · 반바지 끝) — 임의로 정한 값
+const FINISH = {
+  ribPitch: 0.0045, ribAmp: 0.0005, ribShade: 0.14, // 골지: 줄 간격(m) · 깊이 · 골을 어둡게
+  stitchHalf: 0.0006, stitchDash: 0.004, stitchOn: 0.62, // 박음질: 줄 반폭(m) · 한 땀 길이 · 실이 보이는 비율
+  stitchDark: 0.42, stitchDepth: 0.0004,             // 박음질 줄을 어둡게 · 눌린 깊이
 };
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const lum = hex => (0.299 * ((hex >> 16) & 255) + 0.587 * ((hex >> 8) & 255) + 0.114 * (hex & 255)) / 255;
@@ -66,7 +72,7 @@ document.getElementById('load').remove();
 let META = null; AG.scene.traverse(o => { if (o.userData?.apex) META = o.userData.apex; });
 const CLIP = Object.fromEntries(AG.animations.map(c => [c.name, c]));
 const CM = META.clips;
-let APX = {}; PG.scene.traverse(o => { if (o.userData?.apex?.cloth) APX = o.userData.apex; }); const PART = APX.parts, CLOTH = APX.cloth;
+let APX = {}; PG.scene.traverse(o => { if (o.userData?.apex?.cloth) APX = o.userData.apex; }); const PART = APX.parts, CLOTH = APX.cloth, NP = Object.keys(PART).length;
 
 // 모델 기본 정보: 기본 자세 키(정수리) · 머리 뼈 자리
 const tpl = PG.scene; tpl.updateMatrixWorld(true);
@@ -151,20 +157,23 @@ const knitTex = heightTex(64, (u, v) => { const c = Math.floor(u * 8), r = v * 1
 const clothCache = new Map();
 function clothMaterial(c) {
   const key = JSON.stringify(c); if (clothCache.has(key)) return clothCache.get(key);
-  const cols = []; cols[PART.shirt] = c.shirt; cols[PART.collar] = c.collar; cols[PART.shorts] = c.shorts; cols[PART.socks] = c.socks; cols[PART.sockBand] = c.band;
+  const cols = []; cols[PART.shirt] = c.shirt; cols[PART.collar] = c.collar; cols[PART.shorts] = c.shorts; cols[PART.socks] = c.socks; cols[PART.sockBand] = c.band; cols[PART.cuff] = c.cuff ?? c.collar;
+  const stitch = Array(NP).fill(0); stitch[PART.shirt] = CLOTH.finish.hemStitch; stitch[PART.shorts] = CLOTH.finish.shortsStitch;
   cols[PART.boot] = BOOT_COLORS.boot; cols[PART.heel] = BOOT_COLORS.heel; cols[PART.sole] = BOOT_COLORS.sole; cols[PART.stud] = BOOT_COLORS.stud;
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, side: THREE.DoubleSide });
   const U = { uKit: { value: cols.map(h => new THREE.Color(h)) }, uRough: { value: FABRIC.rough }, uKnitK: { value: FABRIC.knit },
     uWrT: { value: wrTex }, uKnT: { value: knitTex }, uNum: { value: c.num ? numberTex(c.num, c.numColor) : null }, uHasNum: { value: c.num ? 1 : 0 },
     uFab: { value: new THREE.Vector4(1 / FABRIC.wrTile, 1 / FABRIC.knitTile, FABRIC.wrAmp, FABRIC.knitAmp) }, uShade: { value: FABRIC.shade },
-    uSlope: { value: new THREE.Vector2(wrTex.userData.slope, knitTex.userData.slope) } };
+    uSlope: { value: new THREE.Vector2(wrTex.userData.slope, knitTex.userData.slope) },
+    uStitch: { value: stitch }, uFin: { value: new THREE.Vector4(FINISH.ribPitch, FINISH.ribAmp, FINISH.ribShade, CLOTH.finish.range) },
+    uSt: { value: new THREE.Vector4(FINISH.stitchHalf, FINISH.stitchDash, FINISH.stitchOn, FINISH.stitchDark) }, uStD: { value: FINISH.stitchDepth } };
   m.userData.U = U;
   m.onBeforeCompile = sh => {
     Object.assign(sh.uniforms, U);
-    const vary = 'varying vec3 vRest;\nvarying vec3 vRestN;\nvarying float vPart;\nvarying float vWr;\nvarying vec2 vNumUv;\n';
-    sh.vertexShader = 'uniform vec3 uKit[9];\n' + vary + sh.vertexShader
-      .replace('#include <color_vertex>', 'vColor = uKit[int(color.r * 10.0 + 0.5)]; vPart = color.r * 10.0; vWr = color.b; vRest = position; vRestN = normal; vNumUv = uv;');
-    sh.fragmentShader = 'uniform float uRough[9];\nuniform float uKnitK[9];\nuniform sampler2D uWrT;\nuniform sampler2D uKnT;\nuniform sampler2D uNum;\nuniform float uHasNum;\nuniform vec4 uFab;\nuniform float uShade;\nuniform vec2 uSlope;\n' + vary + `
+    const vary = 'varying vec3 vRest;\nvarying vec3 vRestN;\nvarying float vPart;\nvarying float vWr;\nvarying vec2 vNumUv;\nvarying float vEdge;\n';
+    sh.vertexShader = `uniform vec3 uKit[${NP}];\n` + vary + sh.vertexShader
+      .replace('#include <color_vertex>', 'vColor = uKit[int(color.r * 10.0 + 0.5)]; vPart = color.r * 10.0; vWr = color.b; vEdge = color.g; vRest = position; vRestN = normal; vNumUv = uv;');
+    sh.fragmentShader = `uniform float uRough[${NP}];\nuniform float uKnitK[${NP}];\nuniform float uStitch[${NP}];\nuniform vec4 uFin;\nuniform vec4 uSt;\nuniform float uStD;\n` + 'uniform sampler2D uWrT;\nuniform sampler2D uKnT;\nuniform sampler2D uNum;\nuniform float uHasNum;\nuniform vec4 uFab;\nuniform float uShade;\nuniform vec2 uSlope;\n' + vary + `
 // 세 방향(앞뒤 · 옆 · 위아래)에서 투영해 섞음(UV 이음매 없음). 돌려줌: 화면 x · y로 한 칸 갈 때 높이 변화(텍스처 단위) · h = 높이
 vec2 triD(sampler2D t, vec3 p, vec3 w, float slope, out float h) {
   vec4 a = texture2D(t, p.xy), b = texture2D(t, p.zy), c = texture2D(t, p.xz);
@@ -185,6 +194,18 @@ vec3 clothBump(vec3 surf_pos, vec3 surf_norm, vec2 dHdxy, float faceDirection) {
   float hW, hK; vec2 dW = triD(uWrT, vRest * uFab.x, tw, uSlope.x, hW), dK = triD(uKnT, vRest * uFab.y, tw, uSlope.y, hK);
   vec2 clothD = dW * uFab.z * vWr + dK * uFab.w * uKnitK[cPart]; // 화면 한 칸당 높이 변화(m)
   diffuseColor.rgb *= 1.0 - uShade * vWr * clamp((0.5 - hW) * 2.0, 0.0, 1.0); // 주름 골을 어둡게
+  // 끝 마감 (uv.x = 둘레 방향 길이): 골지 띠 부위 = 둘레 방향 줄무늬 · 박음질 = 끝(정점 색 G)에서 uStitch 떨어진 점선
+  float eu = vNumUv.x; vec2 dU = vec2(dFdx(eu), dFdy(eu));
+  if (cPart == ${PART.collar} || cPart == ${PART.cuff} || cPart == ${PART.sockBand}) {
+    float ph = 6.2831853 * eu / uFin.x; clothD += uFin.y * cos(ph) * 6.2831853 / uFin.x * dU;
+    diffuseColor.rgb *= 1.0 - uFin.z * (0.5 - 0.5 * sin(ph));
+  } else if (uStitch[cPart] > 0.0 && vEdge > 0.001) {
+    float ed = (1.0 - vEdge) * uFin.w, x = ed - uStitch[cPart], aa = fwidth(ed) + 1e-5;
+    float line = 1.0 - smoothstep(uSt.x - aa, uSt.x + aa, abs(x));
+    float dash = smoothstep(0.0, 0.08, fract(eu / uSt.y)) * (1.0 - smoothstep(uSt.z - 0.08, uSt.z, fract(eu / uSt.y)));
+    diffuseColor.rgb *= 1.0 - uSt.w * line * (0.45 + 0.55 * dash);
+    float gw = uSt.x * 2.0; clothD += uStD * 2.0 * x / (gw * gw) * exp(-x * x / (gw * gw)) * vec2(dFdx(ed), dFdy(ed)); // 눌린 골
+  }
   if (uHasNum > 0.5 && cPart == 0 && vNumUv.x > 0.0 && vNumUv.x < 1.0 && vNumUv.y > 0.0 && vNumUv.y < 1.0) {
     vec4 nc = texture2D(uNum, vNumUv); diffuseColor.rgb = mix(diffuseColor.rgb, nc.rgb, nc.a); }`)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n  roughnessFactor = uRough[cPart];')
@@ -193,9 +214,9 @@ vec3 clothBump(vec3 surf_pos, vec3 surf_norm, vec2 dHdxy, float faceDirection) {
   clothCache.set(key, m); return m;
 }
 function kitFor(team, gk, skin) {
-  if (team === 'ref') return { skin, hands: skin, shirt: REF, collar: REF, shorts: REF, socks: REF, band: REF };
+  if (team === 'ref') return { skin, hands: skin, shirt: REF, collar: REF, cuff: REF, shorts: REF, socks: REF, band: REF };
   const shirt = gk ? GK_KITS[0] : team, light = lum(shirt) > 0.6, shorts = light ? 0x1e293b : 0xf8fafc;
-  return { skin, hands: gk ? GLOVE : skin, shirt, collar: shorts, shorts, socks: shirt, band: shorts };
+  return { skin, hands: gk ? GLOVE : skin, shirt, collar: shorts, cuff: shorts, shorts, socks: shirt, band: shorts }; // 칼라 · 소매 끝동 · 양말 띠 = 반바지 색
 }
 const numTex = new Map();
 function numberTex(n, color) {
@@ -221,7 +242,7 @@ function dress(p, o) {
   const sd = O.sd ? SD_FACES[O.sd] : null, skin = sd?.skin ?? O.skin;
   const kit = { ...kitFor(O.team, O.gk, skin), ...(O.colors || {}) }; // colors = 상의 · 반바지 · 양말 색을 따로 고른 것
   p.M.body.material = skinMaterial(kit.skin, kit.hands, !!sd);
-  p.M.kit.material = clothMaterial({ shirt: kit.shirt, collar: kit.collar, shorts: kit.shorts, socks: kit.socks, band: kit.band,
+  p.M.kit.material = clothMaterial({ shirt: kit.shirt, collar: kit.collar, cuff: kit.cuff, shorts: kit.shorts, socks: kit.socks, band: kit.band,
     num: O.team === 'ref' ? 0 : O.num, numColor: lum(kit.shirt) > 0.6 ? '#111827' : '#ffffff' });
   p.M.kit.geometry = kitGeo[O.collar === 'v' ? 'v' : 'round'];
   const hm = hairMatOf(sd?.hair ?? O.hairColor ?? 0x2a1c14);
@@ -365,7 +386,7 @@ $('collar').onchange = e => { ui.collar = e.target.value; dress(solo, ui); };
 const hex = n => '#' + n.toString(16).padStart(6, '0');
 function syncColors() { const k = { ...kitFor(ui.team, ui.gk, ui.skin), ...(ui.colors || {}) }; $('cShirt').value = hex(k.shirt); $('cShorts').value = hex(k.shorts); $('cSocks').value = hex(k.socks); }
 const pickColors = () => { const sh = parseInt($('cShorts').value.slice(1), 16);
-  ui.colors = { shirt: parseInt($('cShirt').value.slice(1), 16), shorts: sh, collar: sh, band: sh, socks: parseInt($('cSocks').value.slice(1), 16) }; dress(solo, ui); };
+  ui.colors = { shirt: parseInt($('cShirt').value.slice(1), 16), shorts: sh, collar: sh, cuff: sh, band: sh, socks: parseInt($('cSocks').value.slice(1), 16) }; dress(solo, ui); };
 $('cShirt').oninput = $('cShorts').oninput = $('cSocks').oninput = pickColors;
 $('cAuto').onclick = () => { ui.colors = null; dress(solo, ui); syncColors(); };
 syncColors();
@@ -418,9 +439,10 @@ function pierceCheck(p) {
   for (let t = r0; t < r1; t++) used[idx[t]] = 1;
   for (let i = 0; i < kn; i++) if (used[i]) KP[i] = kit.getVertexPosition(i, new THREE.Vector3());
   // 옷 삼각형을 종류별로 격자에 (삼각형 중심 기준) — 가장 가까운 '면'까지 거리 · 면의 바깥 방향으로 부호
+  const kc = kg.attributes.color, fold = i => kc.getY(i) > 0.999;
   const C = PIERCE.cell, key = (x, y, z) => x + ',' + y + ',' + z, tri = new THREE.Triangle(), cp = new THREE.Vector3(), fn = new THREE.Vector3();
   const grid = pred => { const m = new Map();
-    for (let t = r0; t < r1; t += 3) { const a = idx[t], b = idx[t + 1], d = idx[t + 2]; if (!pred(a)) continue;
+    for (let t = r0; t < r1; t += 3) { const a = idx[t], b = idx[t + 1], d = idx[t + 2]; if (!pred(a) || (fold(a) && fold(b) && fold(d))) continue; // 끝에서 말려 들어간 안쪽 겹은 기준 면에서 뺌(안쪽을 봄)
       const cx = (KP[a].x + KP[b].x + KP[d].x) / 3, cy = (KP[a].y + KP[b].y + KP[d].y) / 3, cz = (KP[a].z + KP[b].z + KP[d].z) / 3, k = key(Math.floor(cx / C), Math.floor(cy / C), Math.floor(cz / C));
       (m.get(k) || m.set(k, []).get(k)).push(t); }
     return q => { const X = Math.floor(q.x / C), Y = Math.floor(q.y / C), Z = Math.floor(q.z / C); let bd = 1e9, sd = 0, bt = -1;
