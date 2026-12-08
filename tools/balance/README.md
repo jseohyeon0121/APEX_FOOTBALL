@@ -13,7 +13,7 @@ node tools/balance/run.js shots 40 0 결과.json   # 슛 기계: 칸마다 40번
 node tools/balance/run.js all 60 40 결과.json    # 둘 다
 ```
 - `ROOT=다른/게임/폴더`: 다른 버전(예: `git archive`로 꺼낸 예전 버전)을 같은 방법으로 재서 전후를 비교해요.
-- `THREE=three.module.js 경로`: 인터넷이 막힌 곳에서 three.js를 파일로 대신 넣어요.
+- `THREE=three 패키지 폴더`(또는 그 안의 `build/three.module.js`): 인터넷이 막힌 곳에서 three.js를 파일로 대신 넣어요. 선수 모델을 읽는 addons(GLTFLoader 등)도 같은 패키지에서 가져와요.
 - `PORT`: 기본 8790. 여러 개를 동시에 돌릴 땐 다르게 주세요.
 
 ## 무엇을 재나

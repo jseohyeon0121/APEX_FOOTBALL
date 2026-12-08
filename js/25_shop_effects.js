@@ -328,6 +328,7 @@ function updatePack3d() {
   p.vz = z - p.z; p.vx = 0; p.z = z;
   p.mesh.position.set(0, 0, p.z);
   p.mesh.rotation.y = 0;
+  p.animDt = (t - (P.lastT ?? t)) / 1000; P.lastT = t; // 새 모델 동작 재생 (실제 시간)
   animatePlayer(p);
   // 카메라: 터널 정면 잔디에서 살짝 낮게 → 선수가 나오면 조금씩 뒤로 물러나며 올라감
   const c = clamp(t / (PACK3D.dark + PACK3D.walk + PACK3D.hold), 0, 1);

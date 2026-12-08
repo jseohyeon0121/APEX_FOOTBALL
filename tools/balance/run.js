@@ -3,7 +3,7 @@
 //  사용:  node tools/balance/run.js match 28          ← CPU 대 CPU 28경기 → 팀당 경기당 평균
 //         node tools/balance/run.js shots 40          ← 슛 기계: 거리 × 구석 × 슛 종류, 칸마다 40번
 //         node tools/balance/run.js all 28 40 out.json
-//  옵션(환경 변수): THREE=three.module.js 경로(인터넷 없이) · PORT(기본 8790)
+//  옵션(환경 변수): THREE=three 패키지 폴더 또는 build/three.module.js 경로(인터넷 없이 · addons도 같이) · PORT(기본 8790)
 //  게임 폴더를 이 스크립트가 직접 서빙함 (python 서버 필요 없음). 결과 JSON은 마지막 인자 파일로 저장.
 // =====================================================================
 const { chromium } = require('playwright');
@@ -24,7 +24,10 @@ function serve() {
 
 async function openGame(b) {
   const p = await b.newPage({ viewport: { width: 640, height: 360 } });
-  if (process.env.THREE) { const three = fs.readFileSync(process.env.THREE); await p.route('https://cdn.jsdelivr.net/**', r => r.fulfill({ contentType: 'application/javascript', body: three })); }
+  if (process.env.THREE) { // three 패키지 폴더(또는 build/three.module.js) — 선수 모델을 읽는 addons(GLTFLoader 등)도 같은 패키지에서
+    const base = process.env.THREE.endsWith('.js') ? path.resolve(path.dirname(process.env.THREE), '..') : process.env.THREE;
+    await p.route('https://cdn.jsdelivr.net/**', r => r.fulfill({ contentType: 'application/javascript', body: fs.readFileSync(path.join(base, r.request().url().split(/three@[^/]+/)[1] || '/build/three.module.js')) }));
+  }
   const errs = [];
   p.on('pageerror', e => errs.push(String(e))); p.on('console', m => { if (m.type() === 'error') errs.push(m.text()); });
   await p.goto(`http://localhost:${PORT}/`);

@@ -249,6 +249,10 @@ function applyLook(H, look, hairMat, skinMat) {
 function createPlayerMesh(shirtHex, num, posLabel, isGk = false, body = null) {
   const kit = kitFor(shirtHex);
   const look = body?.look || null;
+  if (GLB) { // 새 3D 모델 (js/03_player_glb.js) — 등번호는 옷 셰이더가 칠함
+    const H = createPlayerMeshGlb(shirtHex, num, posLabel, isGk, body);
+    return finishPlayerMesh(H, H.group, num, posLabel, body, { numTex: null });
+  }
   // SD 선수: faces.js에서 정한 피부색 · 머리색
   let skin = solidMat(SKIN[(num * 7) % SKIN.length], 0.7);
   if (look) {
@@ -265,7 +269,11 @@ function createPlayerMesh(shirtHex, num, posLabel, isGk = false, body = null) {
   back.position.set(0, 0.06, -0.132);
   back.rotation.y = Math.PI;
   H.bones.chest.add(back);
-
+  return finishPlayerMesh(H, group, num, posLabel, body, { numTex });
+}
+/** 이름표 · 발밑 고리 · userData (예전 · 새 모델 공통) */
+function finishPlayerMesh(H, group, num, posLabel, body, extra) {
+  const { rig, legL, legR, armL, armR } = H;
   const pname = body?.name || body?.tpl?.name || '';
   const canvas = makeLabelCanvas(num, posLabel, 0, false, null, pname);
   const tex = srgb(new THREE.CanvasTexture(canvas));
@@ -285,8 +293,8 @@ function createPlayerMesh(shirtHex, num, posLabel, isGk = false, body = null) {
   group.add(ring);
 
   Object.assign(group.userData, {
-    ring, sprite, tex, canvas, numTex, rig, legL, legR, armL, armR, bones: H.bones, skin: H.skin,
-    num, label: posLabel, lastGauge: -1, pname,
+    ring, sprite, tex, canvas, numTex: extra.numTex, rig, legL, legR, armL, armR, bones: H.bones, skin: H.skin,
+    num, label: posLabel, lastGauge: -1, pname, glb: H.glb || null, handL: H.handL || null, handR: H.handR || null,
   });
   scene.add(group);
   return group;
@@ -302,6 +310,7 @@ function disposePlayerMesh(mesh) {
   u.ring?.material?.dispose();
   u.skin?.skeleton?.dispose(); // 뼈대 데이터(공유 몸 모양은 지우지 않음)
   u.lookSkin?.dispose(); // SD 선수 피부 재질
+  if (u.glb) disposeGlbHuman(u); // 새 모델: 동작 · 뼈대 데이터 (공유 모양 · 재질은 지우지 않음)
 }
 
 function updatePlayerGauge(p, gauge, show) {
@@ -344,11 +353,14 @@ function ballInHands(p) {
 const _hL = new THREE.Vector3(), _hR = new THREE.Vector3();
 /** 두 손 가운데 (월드 좌표) → p.handMid 에 저장 */
 function updateHandMid(p) {
-  const B = p.mesh.userData.bones;
+  const u = p.mesh.userData, B = u.bones;
   if (!B) return null;
   p.mesh.updateMatrixWorld(true);
-  B.foreL.localToWorld(_hL.set(0, -0.28, 0.005));
-  B.foreR.localToWorld(_hR.set(0, -0.28, 0.005));
+  if (u.handL) { u.handL.getWorldPosition(_hL); u.handR.getWorldPosition(_hR); } // 새 모델: 손바닥 자리
+  else {
+    B.foreL.localToWorld(_hL.set(0, -0.28, 0.005));
+    B.foreR.localToWorld(_hR.set(0, -0.28, 0.005));
+  }
   p.handMid = { x: (_hL.x + _hR.x) / 2, y: (_hL.y + _hR.y) / 2, z: (_hL.z + _hR.z) / 2 };
   return p.handMid;
 }
@@ -439,7 +451,7 @@ function animatePlayer(p) {
     u.rig.rotation.z *= 0.8;
   }
   // 걸음마다 살짝 오르내림 (발이 땅을 밀 때 높아짐)
-  u.rig.position.y = (p.jumpY || 0) + Math.abs(Math.cos(ph)) * ANIM.bob * amp * (1 + (SP.bob - 1) * sk);
+  u.rig.position.y = (p.jumpY || 0) + (u.glb ? 0 : Math.abs(Math.cos(ph)) * ANIM.bob * amp * (1 + (SP.bob - 1) * sk)); // 새 모델은 달리기 동작 파일에 오르내림이 들어 있음
   if (p.cheer > 0) {
     const w = Math.sin(simTime / 140 + p.num) * 0.25;
     u.armL.rotation.x = -2.7 * Math.min(1, p.cheer) + w;
@@ -481,4 +493,5 @@ function animatePlayer(p) {
   B.spine.rotation.set(lean, tw, 0);
   B.chest.rotation.set(lean * 0.4, tw * 0.6, 0);
   B.head.rotation.set(0.08 - lean * 1.1, -tw * 1.3, 0); // 몸이 기울고 비틀려도 시선은 앞으로 (평소엔 턱을 살짝 당김)
+  if (u.glb) driveGlb(p, u); // 새 모델: 기본 이동은 동작 파일 · 나머지는 위에서 계산한 예전 동작을 새 뼈대로 옮김
 }

@@ -702,6 +702,7 @@ function loop(now) {
   // 불투명 메뉴가 화면을 덮고 있으면 3D 관련 갱신 · 렌더를 모두 생략 (메뉴 렉 방지)
   const covered = menuRoot?.classList.contains('dim') && menuRoot.classList.contains('show') && !pack3d; // 선수팩 3D 연출 중에는 그림
   if (covered) { updateBgm(); requestAnimationFrame(loop); return; }
+  animDt = frameDt * simScale; // 선수 동작 재생 (게임 시간)
   updateCrowd(simTime);
   updateStadium(now);
   updateCrowdAudio(now);

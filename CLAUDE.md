@@ -1,6 +1,6 @@
 # APEX FOOTBALL (에이펙스 풋볼) — Claude Code 작업 안내
 
-Three.js(r160)로 만든 브라우저 3D 축구 게임. 빌드 도구 없음 — 정적 파일(index.html · style.css · main.js · js/ 26개 · faces.js · players.json · players_sd.json + fonts · photos · img 폴더)을 그대로 서빙해서 실행한다.
+Three.js(r160)로 만든 브라우저 3D 축구 게임. 빌드 도구 없음 — 정적 파일(index.html · style.css · main.js · js/ 27개 · faces.js · players.json · players_sd.json + fonts · photos · img 폴더)을 그대로 서빙해서 실행한다.
 사용자는 한국어로 대화하며, 게임 기획을 직접 정하고 Claude가 구현한다.
 
 ## 작업 규칙 (사용자가 정한 것 — 반드시 지킬 것)
@@ -10,7 +10,7 @@ Three.js(r160)로 만든 브라우저 3D 축구 게임. 빌드 도구 없음 —
 - 조정 가능한 숫자는 파일 맨 위나 해당 기능 블록 위에 **상수로 분리** (예: 강화 · 한계 돌파 설정값 블록).
 - 결과물은 이 폴더 전체를 **zip(APEX_FOOTBALL.zip)** 으로 묶어서 제공.
 - "개발자 그라운드(devground)"는 사용자가 요청할 때만 만든다.
-- 선수 모델은 지금 **코드로 만든 사람형 모델**(①). 무료(CC0) 3D 모델 파일(②, Quaternius + Mixamo 동작)로 바꾸는 중 — M1(합친 파일 · 시험 페이지 `tools/anim_lab/test.html`) · 옷 따로 입히기(`tools/anim_lab/cloth.js`) 끝남, 게임 적용은 M2부터. 이 작업 환경에서는 quaternius.com · itch.io 접속이 막혀 있음 → 원본은 사용자가 비공개 저장소 `APEX_MODEL_SRC`에 올림.
+- 선수 모델은 지금 **무료(CC0) 3D 모델 파일**(②, Quaternius + Mixamo 동작 — M2 적용, 기본 · 사용자 결정). 예전 **코드로 만든 사람형 모델**(①)은 `MODEL_MODE = 'code'`(js/03_player_glb.js)나 모델 파일을 못 불러올 때 씀. M1(합친 파일 · 시험 페이지 `tools/anim_lab/test.html`) · 옷 따로 입히기(`tools/anim_lab/cloth.js`) · M2(기본 이동만 동작 파일, 나머지 자세는 예전 동작을 옮김) 끝남, 다음은 M3(차기 동작). 이 작업 환경에서는 quaternius.com · itch.io 접속이 막혀 있음 → 원본은 사용자가 비공개 저장소 `APEX_MODEL_SRC`에 올림.
 
 ## 실행 · 테스트
 - GitHub Pages(웹) · VS Code Live Server · `python3 -m http.server 8080`. (start.bat · server.ps1 · start.command는 사용자 요청으로 삭제함)
@@ -25,8 +25,8 @@ Three.js(r160)로 만든 브라우저 3D 축구 게임. 빌드 도구 없음 —
 |---|---|
 | index.html | 화면 구조 (모든 메뉴 패널 · 오버레이 div). importmap으로 three를 CDN에서 로드 · 글꼴은 로컬 fonts/ |
 | style.css | 전체 스타일 (CSS 변수 `--navy --panel --line --muted` 등) |
-| main.js | **시작 파일**(ES 모듈, 약 60줄): three.js · faces.js import → 글꼴 · players.json · players_sd.json 기다림 → `window.APEX_BOOT`에 담고 → js/ 파일(`GAME_FILES` 순서)을 미리 다 받아 **한 번에 순서대로 실행**(인라인 script, `sourceURL`로 오류 위치는 js/파일 줄 번호). 한 파일에서 오류가 나면 뒤 파일은 실행 안 함 |
-| js/ | **게임 코드 26개 파일**(예전 main.js 약 13,900줄을 사용자 요청으로 나눔 — 내용은 그대로, 옮긴 곳만 2군데). 일반 script라 **모든 파일이 같은 전역 이름을 같이 씀**(import/export 없음 · 각 파일 맨 위 `'use strict'`). 주의: 파일을 불러오는 순간(맨 바깥 코드) 바로 부르는 함수는 **앞 번호 파일**에 있어야 함(함수 끌어올림은 파일 안에서만) — 그래서 `dist2 · clamp · lerp · norm2 · powerRange`는 01_core 끝, 축구공 텍스처 `makeSoccerBallTextures`는 04_ball_state 맨 앞으로 옮김. 버튼 · 이벤트 안에서 부르는 건 상관없음. 새 파일은 main.js `GAME_FILES`에 추가 |
+| main.js | **시작 파일**(ES 모듈, 약 60줄): three.js(+ GLTFLoader · SkeletonUtils, index.html importmap `three/addons/`) · faces.js import → 글꼴 · players.json · players_sd.json · 선수 모델 glb 2개(`APEX_BOOT.MODEL`, 못 받으면 null → 예전 모델) 기다림 → `window.APEX_BOOT`에 담고 → js/ 파일(`GAME_FILES` 순서)을 미리 다 받아 **한 번에 순서대로 실행**(인라인 script, `sourceURL`로 오류 위치는 js/파일 줄 번호). 한 파일에서 오류가 나면 뒤 파일은 실행 안 함 |
+| js/ | **게임 코드 27개 파일**(예전 main.js 약 13,900줄을 사용자 요청으로 나눔 — 내용은 그대로, 옮긴 곳만 2군데 · 03_player_glb.js는 M2에서 새로). 일반 script라 **모든 파일이 같은 전역 이름을 같이 씀**(import/export 없음 · 각 파일 맨 위 `'use strict'`). 주의: 파일을 불러오는 순간(맨 바깥 코드) 바로 부르는 함수는 **앞 번호 파일**에 있어야 함(함수 끌어올림은 파일 안에서만) — 그래서 `dist2 · clamp · lerp · norm2 · powerRange`는 01_core 끝, 축구공 텍스처 `makeSoccerBallTextures`는 04_ball_state 맨 앞으로 옮김. 버튼 · 이벤트 안에서 부르는 건 상관없음. 새 파일은 main.js `GAME_FILES`에 추가 |
 | faces.js | SD 선수 3D 얼굴 모델 (main.js가 import). `FACE_FX` 공통 설정 · `SD_FACES` 선수별 피부색 · 머리색 · 머리 모양 · 안경 · 얼굴 수치(얼굴 폭 · 턱 · 눈 크기/뜬 정도/기울기 · 눈썹 굵기/기울기 · 코 · 입 폭 · 웃음 · 입 모음) · `buildFaceGeometry` |
 | players_sd.json | SD(Sports Day) 카드 선수 13명 (players.json과 따로 · 사용자 결정 · 사용자가 준 파일 그대로, 정서현만 전체 −1 · GK 다이빙 · GK 킥 −2 — 사용자 요청). `{type:'SD', players:[{sid,name,pos,num,…,photo,fo}]}` — 능력치(fo)가 하나라도 0보다 큰 선수만 게임에 나옴. 게임 안 tid = `SD_TID0`(1000) + sid. `photo` = 경로(`img/faces/SD/이름.png`, 빈 칸 = 사진 없음: 정서현 · 우종건) |
 | img/faces/SD/ | SD 선수 얼굴 사진 (배경 투명 PNG 400×500, 사용자 제공) · `원본/` = 큰 원본 사진(게임은 안 씀) |
@@ -35,10 +35,10 @@ Three.js(r160)로 만든 브라우저 3D 축구 게임. 빌드 도구 없음 —
 | tools/format_players.py | players.json 정리 스크립트 (값 유지, 모양만 맞춤) |
 | tools/sd_input.html | SD(Sports Day) 카드 선수 13명 능력치 입력 양식 (브라우저로 열어 숫자만 입력 · 자동 저장 · `players_sd.json` 내보내기 · 「내용 복사」 = 34개 다 채운 선수만 JSON 복사). SD 데이터는 **players.json과 따로 `players_sd.json`**(사용자 결정). 시즌 표기 없음('26 삭제). 게임은 players_sd.json을 읽음 — 사용자가 능력치를 올려 주면 그 파일에 넣음 |
 | tools/face_lab/ | **얼굴 시험(1단계 · 게임과 분리, 게임은 안 읽음)**: 사진 → 얼굴 점(MediaPipe Tasks Vision 1.3.0 · Apache-2.0, `mediapipe/` 폴더 안에 있어 오프라인) → 고개 각도 보정 얼굴 그물(468점) + 사진 텍스처 → three.js 머리(`facehead.js`, 머리 뼈 기준). `face_build.html` 만들기 · `face_lab.html` 비교 · 윤희건 데이터(`data/`) · 받은 사진 7장(`input/윤희건/`, 원본 그대로) · 비교 그림 `docs/img/face_lab_yoon.jpg` |
-| tools/balance/ | **밸런스 측정 도구**(테스트 전용 · 게임은 안 읽음, README.md): `run.js match N` CPU 대 CPU N경기(양 팀 AI · 팀당 슈팅 · 득점 · 파울 · 경고 / 경기당 선방 · 블록 · 코너킥 · 뺏기 · 헤딩 · 첫 터치 튐 · 루즈볼 등) · `run.js shots N` 슛 기계(사람 슛 3종 × 거리 5 × 구석/가운데 · 파워슛 게이지 위치별 · 결정력별) · `ROOT=예전 폴더`로 전후 비교 · `compare.js 전.json 후.json` 표 · `hook.js`(게임 함수를 감싸서 횟수만 셈) |
-| assets/models/ | 선수 3D 모델 · 동작 — **합친 파일만**: `apex_player.glb`(Quaternius Superhero_Male CC0 · 맨몸(옷에 가린 곳 지움, 정점 색 R 손 · G 머리 뼈 · B 옷 속) + **옷 메시 `kit` 1개**(상의 · 칼라 라운드/V넥 · 반바지 · 양말 · 축구화, 부위 번호 = 정점 색 R × 10 `PART`) · 머리 3종 · 수염) · `apex_anims.glb`(idle · walk · jog · sprint = Quaternius UAL1 · shot/shot_L · run_shot/run_shot_L = Mixamo를 옮기고 좌우대칭 · 동작 정보 `Armature` extras `apex.clips`: 닿는 순간 · 동작 자체 속도 · 이동 경로). Mixamo 원본 금지 · 원본은 **비공개 저장소 `APEX_MODEL_SRC`**(사용자 소유, 필요하면 세션에 add_repo로 붙임). **게임은 아직 안 씀(M2부터)** |
-| tools/anim_lab/ | **선수 모델 1단계(M1) · 게임과 분리**(README.md): `build.js`(원본 → 위 glb 2개, Playwright · `SRC` · `OUT` · `ALL=1` 전체 동작 확인) · `retarget.js`(월드 회전 변화량으로 옮기기 · 좌우대칭 · 제자리 · 닿는 순간, 설정 `PACK`) · `cloth.js`(**옷 따로 입히기**, 설정 `CLOTH` · 부위 `PART`: 몸 표면을 띄워 매끈하게 · 밑단/소매 끝동/칼라/양말 띠 · **끝 마감 `finishProf`**(두께 있게 말려 접힘 · 밑단 · 반바지 박음질 · 칼라 · 끝동 · 양말 띠 골지, `CLOTH.finish`) · 코드로 만든 축구화 · 가린 맨몸 지움 · 옷 전부 메시 1개 · 칼라 기본 라운드 · 축구화 검정 — 사용자 결정) · `test.html`(시험 페이지: 속도별 달리기 섞기 · 차기와 닿는 순간 · 유니폼(상의 · 반바지 · 양말 색 따로 · 칼라) · 옷감 셰이더(`FABRIC` · 골지/박음질 `FINISH` · `BOOT_COLORS`) · 옷 뚫림 검사 · SD 얼굴 · 23명 렉 측정 · 모든 동작 보기) |
-| docs/ | `판정_J1_결과.md`(판정 개선 J1 결과 — 주사위 9곳 → 접촉 · 이어지는 값, 전후 측정표) · `능력치_조사_설계안.md`(1단계 조사 · 1~200 설계안 — 사용자가 '능력치 그대로'로 바꿔서 설계안은 안 씀) · `능력치_적용_결과.md`(능력치 60 vs 160 결과표 · 전후 비교) · 조사 보고서 (코드 수정 없이 측정만): `슈팅_보고서.md`(슛 종류별 값 · 궤적 · 일반 D슛이 휘어 보이는 원인 — Z를 누른 채 D면 감아차기 · 비스듬한 카메라 착시 · 차는 순간 공 순간이동), `얼굴_시스템_설계.md`(3D 얼굴 분석 · 설계 2판 — 무료 도구만 · 추천 B안: 사진 얼굴 점(MediaPipe, 도구에서만) + 조합형 얼굴 · 선수별 사진 상태 · 촬영 가이드 · 1단계 윤희건 완료, 게임 코드 수정 없음 · 그림 `face_current_*.jpg` · `face_lab_yoon.jpg`), `공_물리_보고서.md`(4번 공 물리 조사 — 중력 · 공기 저항 · 마그누스 · 바운드 · 굴림 · 문제: 굴러갈 때 마찰이 2프레임에 1번 → AI 땅볼 패스 1.67배 더 굴러감 · 예측 어긋남 / 제안 A~E, 그림 `phys_*.png` — **적용함**(아래 「공 물리 · 감아차기 · 파워슛 높이」), 결과 7절 · 그림 `phys_finesse_20m.png`) · `모델_움직임_판정_설계.md`(선수 모델 · 동작 · 판정 개선 **설계만** — 확률 판정 13곳 목록과 접촉 방식 · 필요한 동작(Quaternius UAL CC0 · Mixamo) · 사용자 할 일(블렌더 없이) · 적용 구조(03_player_model 약속 정리 · 닿는 순간 발사) · 라이선스 · 단계 M1~M5 / J1~J3 · 측정 방법 · 9장 결정 7개 → **모두 추천대로**(9-1) · J1 적용함) · `모델_M1_결과.md`(선수 모델 1단계 결과 — 원본 분석 · 동작 정보 · 닿는 순간 0.1cm · 삼각형 5배 · 정해 주셔야 할 것 5개 · 그림 `m1_*.jpg`) · `모델_옷_결과.md`(옷 따로 입히기 — 방법 · 뚫림 위치표(위팔 겨드랑이 · 밑단 속 반바지 · 발목) · 끝 마감 2-1 · 성능(1명 삼각형 +36% · 23명 그리기 116 → 122) · 임의로 정한 값 · 그림 `cloth_*.jpg`) · `골키퍼_보고서.md`(판정 범위 · 반응 · TUNE.gk · 선방률 표 · 문제: 키퍼 능력치가 22명 평균 때문에 0.40~0.58로 눌림 · 정면 공 몸 통과 · 먼 높은 공 머리 위로) · 그림 `docs/img/`. **보고서의 수정 제안은 사용자 확인 전까지 적용 안 함** |
+| tools/balance/ | **밸런스 측정 도구**(테스트 전용 · 게임은 안 읽음, README.md): `run.js match N` CPU 대 CPU N경기(양 팀 AI · 팀당 슈팅 · 득점 · 파울 · 경고 / 경기당 선방 · 블록 · 코너킥 · 뺏기 · 헤딩 · 첫 터치 튐 · 루즈볼 등) · `run.js shots N` 슛 기계(사람 슛 3종 × 거리 5 × 구석/가운데 · 파워슛 게이지 위치별 · 결정력별) · `ROOT=예전 폴더`로 전후 비교 · `THREE`=three.module.js 또는 three 패키지 폴더(새 모델용 추가 파일도 거기서) · `compare.js 전.json 후.json` 표 · `hook.js`(게임 함수를 감싸서 횟수만 셈) |
+| assets/models/ | 선수 3D 모델 · 동작 — **합친 파일만**: `apex_player.glb`(Quaternius Superhero_Male CC0 · 맨몸(옷에 가린 곳 지움, 정점 색 R 손 · G 머리 뼈 · B 옷 속) + **옷 메시 `kit` 1개**(상의 · 칼라 라운드/V넥 · 반바지 · 양말 · 축구화, 부위 번호 = 정점 색 R × 10 `PART`) · 머리 3종 · 수염) · `apex_anims.glb`(idle · walk · jog · sprint = Quaternius UAL1 · shot/shot_L · run_shot/run_shot_L = Mixamo를 옮기고 좌우대칭 · 동작 정보 `Armature` extras `apex.clips`: 닿는 순간 · 동작 자체 속도 · 이동 경로). Mixamo 원본 금지 · 원본은 **비공개 저장소 `APEX_MODEL_SRC`**(사용자 소유, 필요하면 세션에 add_repo로 붙임). **게임이 씀(M2, js/03_player_glb.js)** — 불러올 때 '조금 가늘게'(`MODEL3D.slim`) |
+| tools/anim_lab/ | **선수 모델 1단계(M1) · 게임과 분리**(README.md): `build.js`(원본 → 위 glb 2개, Playwright · `SRC` · `OUT` · `ALL=1` 전체 동작 확인) · `retarget.js`(월드 회전 변화량으로 옮기기 · 좌우대칭 · 제자리 · 닿는 순간, 설정 `PACK`) · `cloth.js`(**옷 따로 입히기**, 설정 `CLOTH` · 부위 `PART`: 몸 표면을 띄워 매끈하게 · 밑단/소매 끝동/칼라/양말 띠 · **끝 마감 `finishProf`**(두께 있게 말려 접힘 · 밑단 · 반바지 박음질 · 칼라 · 끝동 · 양말 띠 골지, `CLOTH.finish`) · 코드로 만든 축구화 · 가린 맨몸 지움 · 옷 전부 메시 1개 · 칼라 기본 라운드 · 축구화 검정 — 사용자 결정) · `test.html`(시험 페이지 — 파일 더블클릭(file://)으로 열면 여는 방법 안내 · 못 불러오면 안내: 속도별 달리기 섞기 · 차기와 닿는 순간 · 유니폼(상의 · 반바지 · 양말 색 따로 · 칼라) · 옷감 셰이더(`FABRIC` · 골지/박음질 `FINISH` · `BOOT_COLORS`) · 옷 뚫림 검사 · SD 얼굴 · 23명 렉 측정 · 모든 동작 보기) |
+| docs/ | `판정_J1_결과.md`(판정 개선 J1 결과 — 주사위 9곳 → 접촉 · 이어지는 값, 전후 측정표) · `능력치_조사_설계안.md`(1단계 조사 · 1~200 설계안 — 사용자가 '능력치 그대로'로 바꿔서 설계안은 안 씀) · `능력치_적용_결과.md`(능력치 60 vs 160 결과표 · 전후 비교) · 조사 보고서 (코드 수정 없이 측정만): `슈팅_보고서.md`(슛 종류별 값 · 궤적 · 일반 D슛이 휘어 보이는 원인 — Z를 누른 채 D면 감아차기 · 비스듬한 카메라 착시 · 차는 순간 공 순간이동), `얼굴_시스템_설계.md`(3D 얼굴 분석 · 설계 2판 — 무료 도구만 · 추천 B안: 사진 얼굴 점(MediaPipe, 도구에서만) + 조합형 얼굴 · 선수별 사진 상태 · 촬영 가이드 · 1단계 윤희건 완료, 게임 코드 수정 없음 · 그림 `face_current_*.jpg` · `face_lab_yoon.jpg`), `공_물리_보고서.md`(4번 공 물리 조사 — 중력 · 공기 저항 · 마그누스 · 바운드 · 굴림 · 문제: 굴러갈 때 마찰이 2프레임에 1번 → AI 땅볼 패스 1.67배 더 굴러감 · 예측 어긋남 / 제안 A~E, 그림 `phys_*.png` — **적용함**(아래 「공 물리 · 감아차기 · 파워슛 높이」), 결과 7절 · 그림 `phys_finesse_20m.png`) · `모델_움직임_판정_설계.md`(선수 모델 · 동작 · 판정 개선 **설계만** — 확률 판정 13곳 목록과 접촉 방식 · 필요한 동작(Quaternius UAL CC0 · Mixamo) · 사용자 할 일(블렌더 없이) · 적용 구조(03_player_model 약속 정리 · 닿는 순간 발사) · 라이선스 · 단계 M1~M5 / J1~J3 · 측정 방법 · 9장 결정 7개 → **모두 추천대로**(9-1) · J1 적용함) · `모델_M1_결과.md`(선수 모델 1단계 결과 — 원본 분석 · 동작 정보 · 닿는 순간 0.1cm · 삼각형 5배 · 정해 주셔야 할 것 5개 · 그림 `m1_*.jpg`) · `모델_M2_결과.md`(선수 모델 2단계 — 게임에 적용 · 기본 이동만 동작 파일 · 나머지는 예전 동작 옮김 · 조금 가늘게 · 성능 · 밸런스 숫자 변화 없음(모델 코드 0번 호출) · 임의로 정한 값 · 그림 `m2_*.jpg`) · `모델_옷_결과.md`(옷 따로 입히기 — 방법 · 뚫림 위치표(위팔 겨드랑이 · 밑단 속 반바지 · 발목) · 끝 마감 2-1 · 성능(1명 삼각형 +36% · 23명 그리기 116 → 122) · 임의로 정한 값 · 그림 `cloth_*.jpg`) · `골키퍼_보고서.md`(판정 범위 · 반응 · TUNE.gk · 선방률 표 · 문제: 키퍼 능력치가 22명 평균 때문에 0.40~0.58로 눌림 · 정면 공 몸 통과 · 먼 높은 공 머리 위로) · 그림 `docs/img/`. **보고서의 수정 제안은 사용자 확인 전까지 적용 안 함** |
 | fonts/pretendard/ | 글꼴 Pretendard(OFL, LICENSE.txt) — 굵기 400~900만, 글자를 나눠 담은 버전(필요한 글자만 불러옴). index.html에서 `pretendard.css`를 불러옴 · 인터넷 없이 됨 |
 
 ### players.json 저장 형식 (사용자가 정한 것 — 항상 이 모양 유지)
@@ -52,7 +52,8 @@ Three.js(r160)로 만든 브라우저 3D 축구 게임. 빌드 도구 없음 —
 |---|---|
 | 01_core.js | DOM · 상수 · 이동 속도(`SPEED_UP` · `STAT_REF`) · 게임 속도(`TIME_SCALE`) · 공 물리 설정값(`BALL_PHYS`) · Three.js 기본 · 공통 수학 함수 |
 | 02_stadium.js | 경기장 · 잔디(`GRASS`) · 홈구장 8곳(`STADIUMS`) |
-| 03_player_model.js | 선수 3D 모델 · 뼈대 · 동작(`ANIM`) · SD 3D 겉모습(`LOOK3D`) |
+| 03_player_model.js | 선수 3D 모델(예전 코드 모델 · `createPlayerMesh`가 새 모델로 넘김 · `finishPlayerMesh` 이름표/링) · 뼈대 · 동작(`ANIM` · `animatePlayer` — 새 모델도 이 자세를 옮겨 씀) · SD 3D 겉모습(`LOOK3D`) |
+| 03_player_glb.js | **새 선수 모델(M2)**: `MODEL_MODE` · 설정 `MODEL3D`(가늘게 · 재생 빠르기 · 섞는 빠르기 · 머리 모양 · 축구화 · 옷감) · 옷감/피부 셰이더(시험 페이지와 같음) · `initGlb` · `buildGlbHuman`(선수 · 심판) · `createPlayerMeshGlb` · `driveGlb`(서기/걷기/조깅/질주 섞기 + 예전 자세 옮기기 `GLB_MAP`) · `GLB`(못 불러오면 null) · `animDt`(16_camera_loop가 매 화면 정함) |
 | 04_ball_state.js | 축구공 텍스처 · 공 · 심판 · 경기 상태 · 팀/스탯 커스텀 · 리그 표지 |
 | 05_account.js | 계정 (로컬 로그인 · 저장 · `ACCOUNT_RESET_V`) |
 | 06_stats.js | `STAT_GAP` · `statMul` · `STAT_FX` · 경기 기록 · 포메이션 · 리플레이 |
@@ -297,7 +298,8 @@ Three.js(r160)로 만든 브라우저 3D 축구 게임. 빌드 도구 없음 —
 
 **그래픽 (겉모습만 — 판정과 무관):**
 - 잔디: `makePitchTexture`(줄무늬 · 얼룩 · 마모 · 라인) 위에 `addGrassDetail`이 셰이더로 잔디결 · 얼룩 색 차이 · 보는 각도에 따른 깎은 줄무늬를 덧입힘. 설정값 `GRASS`. 추가 드로우콜 없음.
-- 선수 · 심판 모델: `buildBodyGeometry`(공유 몸 모양, 재질 8칸 `MI`) + `buildHuman`(선수마다 뼈대 14개 `BONE_DEF`, 스키닝 메시 1개). 1명당 약 3,200 삼각형.
+- **선수 · 심판 모델 = 새 3D 모델(M2, `js/03_player_glb.js` · 결과 docs/모델_M2_결과.md)**: Quaternius 몸 + 따로 입힌 옷(상의 = 팀 색 · 칼라/끝동/양말 띠 = 반바지 색 · 라운드 칼라 · 검정 축구화) · 체형 조금 가늘게 · 등번호 가슴 뼈 · 키퍼 흰 장갑 · SD는 faces.js 얼굴 · 머리 · 안경을 새 머리 뼈에. 서기 · 걷기 · 조깅 · 질주 = 동작 파일(속도로 섞고 재생 빠르기 0.6~1.6배), 나머지(차기 · 태클 · 다이빙 · 환호 · 쓰러짐 · 악수 · 공 들기 등) = 아래 예전 `animatePlayer` 자세를 새 뼈대로 옮김(들어갈 때 22/초 · 나올 때 12/초). 성능(22명+심판): 동작 계산 0.34 → 1.76ms · 그리기 호출 236 → 175 · 삼각형 102만 → 141만. 아래는 예전 코드 모델(`MODEL_MODE = 'code'`):
+- 선수 · 심판 모델(예전): `buildBodyGeometry`(공유 몸 모양, 재질 8칸 `MI`) + `buildHuman`(선수마다 뼈대 14개 `BONE_DEF`, 스키닝 메시 1개). 1명당 약 3,200 삼각형.
   - 기존 관절 이름(`rig` · `legL/R` · `armL/R`) 유지 — 캐릭터가 +z를 볼 때 몸 오른쪽 = -x (legR · armR이 -x). 팔 · 다리 z 회전은 이 기준 부호 + `bones`(무릎 `shinL/R` · 팔꿈치 `foreL/R` · `hips/spine/chest/head`).
   - 동작은 `animatePlayer` 한 곳 (설정값 `ANIM`): 걷기 · 달리기(무릎 · 팔꿈치 · 몸 기울기 · 비틀기 · 오르내림), 차기(끌어올림 → 휘두름), 슬라이딩 · 쪼그려 앉기 · 키퍼 다이빙 · 환호 · 쓰러짐 · 악수 · 휘슬.
   - 키 · 몸무게가 보이는 크기에 반영 (`BODY`: 키 181cm 기준 0.95~1.05배, BMI 23 기준 두께 ±1.5%/BMI, 0.93~1.08배). 충돌 · 헤딩 높이 등 판정 값은 그대로.
@@ -325,7 +327,7 @@ Three.js(r160)로 만든 브라우저 3D 축구 게임. 빌드 도구 없음 —
 ## 아직 안 만든 것 / 보류
 - 선수 가치(가격) — 사용자가 "추후 만들 예정"이라고 함 (현재 없음).
 - 스킬 변경 · 실시간 매치 · 이벤트 — "제작중" 표시만 있음.
-- 3D 모델 파일(CC0) 선수 — M1(시험 페이지 · 합친 파일) 끝남, 게임 적용은 M2부터(`docs/모델_M1_결과.md` 5장 답을 받은 뒤).
+- 3D 모델 파일(CC0) 선수 — M2(게임 적용 · 기본 이동) 끝남. M3 차기 동작(서서 차는 슛 동작은 M3 때 다시 정함 · 사용자 결정) · 드리블 터치 작은 동작(touchAnim)은 새 모델에서 아직 안 보임 · 내 컴퓨터 FPS 확인 후 50 아래면 가벼운 모델.
 - 에펙컵 빠른 진행 — 요청 없었음(리그만 있음).
 
 ## 구현 시 주의

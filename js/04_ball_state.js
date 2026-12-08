@@ -249,6 +249,17 @@ function createReferee() {
   const black = solidMat(0x111111, 0.6);
   const skin = solidMat(0xe0ac69, 0.7);
   const hairMat = solidMat(0x2b1a10, 0.9);
+  if (GLB) { // 새 3D 모델: 노란 상의 · 검정 칼라/소매 끝동 · 반바지 · 양말 (등번호 없음)
+    const H = buildGlbHuman({ kit: { shirt: 0xfacc15, collar: 0x111111, cuff: 0x111111, shorts: 0x111111, socks: 0x111111, band: 0x111111 },
+      skin: 0xe0ac69, hands: 0xe0ac69, hair: 0x2b1a10, hairStyle: 'hair_buzzed', num: 0 });
+    const whistle = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.025, 0.05), solidMat(0xcbd5e1, 0.3));
+    whistle.position.set(0.05, 0.1, 0.17); // 가슴 앞 (새 모델 가슴 뼈 기준 · 임의로 정한 자리)
+    H.glb.chestA.add(whistle);
+    const { group, rig, legL, legR, armL, armR } = H;
+    Object.assign(group.userData, { rig, legL, legR, armL, armR, bones: H.bones, glb: H.glb, handL: H.handL, handR: H.handR });
+    scene.add(group);
+    return { x: 0, z: 8, vx: 0, vz: 0, mesh: group, shirt, foulTimer: 0, num: 0, isReferee: true };
+  }
   const H = buildHuman([shirt, black, black, skin, hairMat, bootMat, gloveMat, black], false, null);
   // 목에 건 호루라기
   const whistle = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.025, 0.05), solidMat(0xcbd5e1, 0.3));
