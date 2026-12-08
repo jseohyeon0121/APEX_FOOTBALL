@@ -1,18 +1,18 @@
-# assets/models — 선수 3D 모델 · 동작 파일 자리
+# assets/models — 선수 3D 모델 · 동작 파일
 
-여기에 **게임용으로 합친 파일만** 올려요. 원본 파일은 올리지 않아요.
-- `apex_player.glb`: Quaternius 사람 모델 (CC0)
-- `apex_anims.glb`: Quaternius UAL 동작과 Mixamo 동작을 합친 파일
+여기에는 **게임용으로 합친 파일만** 있어요. 원본 파일은 올리지 않아요.
 
-**올리지 말 것:**
-- Mixamo에서 받은 원본 `.fbx` 파일. 원본 파일은 배포하면 안 되기 때문이에요.
-- Quaternius에서 받은 원본 압축 파일
+| 파일 | 내용 | 출처 · 라이선스 |
+|---|---|---|
+| `apex_player.glb` (약 0.9MB) | 사람 모델 1개: 몸(유니폼 부위 번호를 정점 색에 담음) · 눈 · 눈썹 · 머리 3종(짧게 · 가르마 · 긴 머리) · 수염. 뼈 65개(UE 이름) | Quaternius **Universal Base Characters** (Superhero_Male, Standard) · Hairstyles — **CC0 1.0** (퍼블릭 도메인) |
+| `apex_anims.glb` (약 0.5MB) | 동작 8개 (메시 없음, 같은 뼈대) — idle · walk · jog · sprint · shot · shot_L · run_shot · run_shot_L | idle · walk · jog · sprint = Quaternius **Universal Animation Library** (CC0 1.0) / 슛 4개 = **Mixamo** 동작을 이 뼈대로 옮기고(리타겟) 좌우대칭한 것 |
 
-**올리는 방법:**
-1. GitHub 웹에서 이 폴더를 열어요.
-2. **Add file → Upload files**를 누르고, 합치기 도구(`tools/anim_lab/pack.html`)로 만든 파일 두 개를 끌어다 놓아요.
-3. **Commit changes**를 눌러요.
+- 만든 도구: `tools/anim_lab/build.js` (원본은 비공개 저장소에만 있음 · 자세한 건 `tools/anim_lab/README.md`)
+- 동작 정보(길이 · 반복 여부 · 차는 발 · 발이 공에 닿는 시각 · 동작 자체 속도 · 이동 경로)는 `apex_anims.glb` 안의 `Armature` 노드 extras(`apex.clips`)에 있어요.
+- 결과 · 그림: `docs/모델_M1_결과.md`
 
-파일 하나는 25MB까지 올릴 수 있어요. 자세한 내용은 `docs/모델_움직임_판정_설계.md` 3장에 있어요.
+**동작(애니메이션)은 이 게임 전용이에요. 따로 꺼내서 다른 곳에 쓰지 마세요.** (Mixamo 동작은 원본 파일을 따로 배포하면 안 됨 — Adobe 약관)
 
-지금은 이 폴더가 비어 있어서 게임은 코드로 만든 모델을 써요.
+Models & animations (idle · walk · jog · sprint) by **Quaternius** (https://quaternius.com) — CC0 1.0 Universal.
+
+**올리지 말 것:** Mixamo에서 받은 원본 `.fbx` · Quaternius 원본 압축 파일 (원본은 비공개 저장소 `APEX_MODEL_SRC`에 있음).

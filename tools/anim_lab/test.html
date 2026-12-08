@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>선수 모델 시험</title>
+<!-- 1단계(M1) 시험 페이지 — 게임과 분리. 게임은 이 페이지를 읽지 않음. assets/models의 apex_player.glb · apex_anims.glb를 씀 -->
+<link rel="stylesheet" href="../../fonts/pretendard/pretendard.css">
+<script type="importmap">{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/" } }</script>
+<style>
+  :root { --bg: #0b1226; --panel: #121b36; --line: #24325c; --muted: #9fb0d6; --text: #e6ecff; --acc: #facc15; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 14px/1.45 Pretendard, system-ui, sans-serif; }
+  #wrap { display: flex; height: 100%; }
+  #view { flex: 1; position: relative; min-width: 0; }
+  #view canvas { display: block; width: 100%; height: 100%; }
+  #side { width: 320px; overflow-y: auto; background: var(--panel); border-left: 1px solid var(--line); padding: 12px 14px 24px; }
+  h1 { font-size: 17px; margin: 0 0 2px; font-weight: 800; }
+  .sub { color: var(--muted); font-size: 12px; margin-bottom: 8px; }
+  h2 { font-size: 13px; margin: 14px 0 6px; color: var(--acc); font-weight: 800; }
+  label { display: flex; align-items: center; gap: 8px; margin: 4px 0; }
+  label > span:first-child { width: 72px; color: var(--muted); flex: none; }
+  input[type=range] { flex: 1; min-width: 0; }
+  select, input[type=number] { flex: 1; min-width: 0; background: #0b1226; color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 4px 6px; font: inherit; }
+  .val { width: 64px; text-align: right; font-variant-numeric: tabular-nums; flex: none; }
+  .btns { display: flex; flex-wrap: wrap; gap: 6px; }
+  button { background: #1d2a52; color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; font: inherit; font-weight: 700; cursor: pointer; }
+  button:hover { border-color: var(--acc); }
+  button.on { background: var(--acc); color: #111; }
+  .sw { display: flex; flex-wrap: wrap; gap: 5px; }
+  .sw i { width: 22px; height: 22px; border-radius: 50%; cursor: pointer; border: 2px solid transparent; }
+  .sw i.on { border-color: #fff; }
+  #hud { position: absolute; left: 10px; top: 10px; background: rgba(8,12,28,.78); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; font-size: 12.5px; line-height: 1.6; pointer-events: none; font-variant-numeric: tabular-nums; }
+  #hud b { color: var(--acc); }
+  #flash { position: absolute; left: 50%; top: 18%; transform: translateX(-50%); background: var(--acc); color: #111; font-weight: 800; padding: 6px 14px; border-radius: 999px; opacity: 0; transition: opacity .25s; pointer-events: none; }
+  #load { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); text-align: center; padding: 16px; }
+  .note { color: var(--muted); font-size: 12px; margin-top: 6px; }
+  @media (max-width: 760px) { #wrap { flex-direction: column; } #view { height: 58vh; flex: none; } #side { width: auto; border-left: 0; border-top: 1px solid var(--line); } }
+</style></head>
+<body>
+<div id="wrap">
+  <div id="view"><div id="load">모델 불러오는 중…</div><div id="hud"></div><div id="flash">발이 공에 닿음</div></div>
+  <div id="side">
+    <h1>선수 모델 시험 (1단계)</h1>
+    <div class="sub">게임과 분리된 페이지 · Quaternius 모델 + 동작(Quaternius UAL · Mixamo)</div>
+
+    <h2>달리기</h2>
+    <label><span>속도</span><input id="spd" type="range" min="0" max="11.5" step="0.05" value="0"><span class="val" id="spdV"></span></label>
+    <div class="btns">
+      <button data-spd="0">서기</button><button data-spd="1.4">걷기</button><button data-spd="4.2">드리블(방향키)</button>
+      <button data-spd="7.43">방향키 7.43</button><button data-spd="10.85">E 질주 10.85</button>
+    </div>
+    <div class="note">게임 속 속도(m/s). 동작은 속도에 맞춰 서기 · 걷기 · 조깅 · 질주를 섞고 재생 빠르기를 바꿈. 바닥이 그 속도로 지나감(발이 미끄러지는지 확인).</div>
+
+    <h2>차기 — 발이 공에 닿는 순간</h2>
+    <div class="btns">
+      <button data-kick="shot">오른발 슛</button><button data-kick="shot_L">왼발 슛</button>
+      <button data-kick="run_shot">달리며 슛 (오른발)</button><button data-kick="run_shot_L">달리며 슛 (왼발)</button>
+    </div>
+    <label><span>느리게</span><input id="slow" type="range" min="0.1" max="1" step="0.05" value="1"><span class="val" id="slowV"></span></label>
+    <div class="note">공은 동작에서 계산한 '닿는 순간'의 발 앞에 놓임. 그 순간 공이 날아가고 위에 표시가 뜸. HUD에 그때 발과 공 사이 거리.</div>
+
+    <h2>모든 동작 보기</h2>
+    <label><span>동작</span><select id="clipSel"><option value="">— 고르기 —</option></select></label>
+    <div class="note">파일 안의 동작을 하나씩 반복 재생 (속도 막대 무시).</div>
+
+    <h2>유니폼</h2>
+    <div class="sw" id="teams"></div>
+    <label style="margin-top:6px"><span>골키퍼</span><input id="gk" type="checkbox"></label>
+    <label><span>등번호</span><input id="num" type="number" min="1" max="99" value="10"></label>
+
+    <h2>겉모습</h2>
+    <div class="sw" id="skins"></div>
+    <label style="margin-top:6px"><span>머리</span><select id="hair"><option value="hair_buzzed">짧게 깎음</option><option value="hair_parted">가르마</option><option value="hair_long">긴 머리</option><option value="">없음</option></select></label>
+    <label><span>수염</span><input id="beard" type="checkbox"></label>
+    <label><span>SD 얼굴</span><select id="sd"><option value="">없음 (기본 얼굴)</option></select></label>
+    <label><span>키</span><input id="ht" type="range" min="165" max="200" step="1" value="181"><span class="val" id="htV"></span></label>
+    <label><span>몸무게</span><input id="wt" type="range" min="55" max="100" step="1" value="75"><span class="val" id="wtV"></span></label>
+    <div class="note">키 · 몸무게는 게임과 같은 규칙(키 181cm 기준 0.95~1.05배 · BMI 23 기준 두께 ±1.5%/BMI).</div>
+
+    <h2>카메라</h2>
+    <div class="btns"><button data-cam="side">옆</button><button data-cam="front">앞</button><button data-cam="back">뒤</button><button data-cam="foot">발 가까이</button></div>
+
+    <h2>렉 측정</h2>
+    <div class="btns"><button id="crowd">23명 (선수 22 + 심판)</button><button id="solo">1명으로</button></div>
+    <div class="note">23명이 경기장에서 뛸 때 화면 FPS · 그리기 횟수 · 삼각형 수를 HUD에 표시. 내 컴퓨터에서 직접 확인해 주세요.</div>
+  </div>
+</div>
+<script type="module" src="test.js"></script>
+</body></html>

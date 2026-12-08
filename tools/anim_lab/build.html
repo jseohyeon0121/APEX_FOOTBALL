@@ -1,0 +1,73 @@
+<!doctype html><meta charset="utf-8"><title>APEX 모델 합치기 (build.js가 사용)</title>
+<!-- build.js(Node + Playwright)가 여는 페이지. 원본은 http://src/ 로, 결과는 base64로 돌려줌. 직접 열 필요 없음 -->
+<script type="importmap">{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/" } }</script>
+<script type="module">
+import * as THREE from 'three';
+import * as R from './retarget.js';
+
+const b64 = buf => { const u = new Uint8Array(buf); let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); };
+const cache = {};
+async function source(spec) {
+  const key = spec.file;
+  if (!cache[key]) cache[key] = spec.file.endsWith('.fbx') ? await R.loadFbx('http://src/' + spec.file) : await R.loadGltf('http://src/' + spec.file);
+  const g = cache[key];
+  const clip = spec.anim ? g.animations.find(a => a.name === spec.anim) : g.animations[0];
+  if (!clip) throw new Error('동작 없음: ' + spec.file + ' ' + (spec.anim || ''));
+  return { scene: g.scene, clip, kind: spec.file.endsWith('.fbx') ? 'mixamo' : 'ue' };
+}
+
+window.build = async cfg => {
+  const charG = await R.loadGltf('http://src/' + cfg.character);
+  const tgt = R.targetRig(charG);
+  const report = { clips: {} }, meta = {}, clips = [];
+  for (const c of cfg.clips) {
+    const src = await source(c);
+    let res = R.sampleRetarget(tgt, src);
+    let travel = { travelSpeed: 0, residual: 0 };
+    if (c.inPlace) travel = R.removeTravel(res);
+    let base = res, other = c.mirror ? R.mirrorFrames(res) : null, kick = c.kick || null, foundFoot = null;
+    if (c.kick) { // 이름은 '오른발 기준'(c.kick) — 원본이 반대 발이면 대칭본과 바꿈
+      foundFoot = R.kickFootOf(tgt, res);
+      if (foundFoot !== c.kick && other) [base, other] = [other, base];
+    }
+    const variants = [[c.name, base, kick]];
+    if (other) variants.push([c.mirror, other, kick ? (kick === 'r' ? 'l' : 'r') : null]);
+    for (const [name, r, kick] of variants) {
+      const a = R.analyze(tgt, r, kick);
+      meta[name] = { dur: +r.dur.toFixed(3), loop: !!c.loop, kick: kick || undefined, travelSpeed: +travel.travelSpeed.toFixed(2), ...a,
+        travel: travel.travel ? (r === res ? travel.travel : travel.travel.map(([x, z]) => [-x, z])) : undefined,
+        from: c.label + (r === res ? '' : ' (좌우대칭)') };
+      report.clips[name] = { ...meta[name], travel: undefined, residual: +travel.residual.toFixed(3), originalFoot: foundFoot || undefined };
+      clips.push(R.toClip(tgt, r, name));
+    }
+  }
+  const arm = R.bareArmature(tgt); arm.userData.apex = { clips: meta, fps: R.PACK.fps, version: 1 };
+  const anims = await R.exportGlb(arm, clips);
+
+  // ===== 사람 모델 =====
+  const sc = charG.scene; let body, eyes, brows;
+  sc.traverse(o => { if (!o.isSkinnedMesh) return; if (/SuperHero/i.test(o.name)) body = o; else if (/Eyes/.test(o.name)) eyes = o; else if (/Eyebrows/.test(o.name)) brows = o; });
+  report.regions = R.paintRegions(body);
+  R.stripAttrs(body.geometry, ['position', 'normal', 'skinIndex', 'skinWeight', 'color']);
+  body.name = 'body'; body.material = new THREE.MeshStandardMaterial({ name: 'kit', vertexColors: true, roughness: 0.6 });
+  R.stripAttrs(eyes.geometry, ['position', 'normal', 'uv', 'skinIndex', 'skinWeight']);
+  eyes.name = 'eyes'; eyes.material = new THREE.MeshStandardMaterial({ name: 'eyes', map: eyes.material.map, roughness: 0.3 });
+  R.stripAttrs(brows.geometry, ['position', 'normal', 'skinIndex', 'skinWeight']);
+  brows.name = 'brows'; brows.material = new THREE.MeshStandardMaterial({ name: 'hair', color: 0x2a1c14, roughness: 0.9 });
+  const byName = {}; sc.traverse(o => { if (o.isBone) byName[o.name] = o; });
+  const hairMat = brows.material;
+  for (const [file, nm] of cfg.hair) {
+    const hg = await R.loadGltf('http://src/' + file); let hm; hg.scene.traverse(o => { if (o.isSkinnedMesh) hm = o; });
+    R.stripAttrs(hm.geometry, ['position', 'normal', 'skinIndex', 'skinWeight']);
+    const m = new THREE.SkinnedMesh(hm.geometry, hairMat); m.name = nm;
+    body.parent.add(m);
+    m.bind(new THREE.Skeleton(hm.skeleton.bones.map(b => byName[b.name]), hm.skeleton.boneInverses), hm.bindMatrix);
+  }
+  let tris = {}; sc.traverse(o => { if (o.isMesh) tris[o.name] = (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3; });
+  report.tris = tris;
+  sc.userData.apex = { regions: R.REGION, version: 1 };
+  const player = await R.exportGlb(sc);
+  return { report, anims: b64(anims), player: b64(player) };
+};
+window.ready = true;
+</script>
