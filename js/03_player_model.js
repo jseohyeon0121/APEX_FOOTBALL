@@ -379,6 +379,7 @@ const ANIM = {
 };
 function animatePlayer(p) {
   const u = p.mesh.userData, B = u.bones;
+  if (u.glb?.rigProc) { const r = u.glb.rigProc; u.rig.rotation.x = r.rx; u.rig.rotation.z = r.rz; u.rig.position.y = r.py; } // 새 모델: 지난 화면에 동작 파일 때문에 빼 둔 몸 통째 회전을 되돌린 뒤 계산
   const spd = Math.hypot(p.vx, p.vz);
   p.animPhase = (p.animPhase || 0) + spd * 1.9;
   const amp0 = clamp(spd * 4.4, 0, 0.95);

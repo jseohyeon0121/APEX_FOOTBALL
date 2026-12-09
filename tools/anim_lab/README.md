@@ -17,9 +17,9 @@
 ```
 node tools/anim_lab/build.js
 ```
-- `SRC` = 원본 폴더(비공개 저장소 `APEX_MODEL_SRC`를 받은 곳, 기본 `../apex_model_src`) · `OUT` = 결과 폴더(기본 `assets/models`) · `ALL=1` = Mixamo 동작 전부(확인용 — 공개 저장소에는 1단계 동작만) · `THREE` = 인터넷이 막힌 곳에서 three 패키지 폴더.
+- `SRC` = 원본 폴더(비공개 저장소 `APEX_MODEL_SRC`를 받은 곳, 기본 `../apex_model_src`) · `OUT` = 결과 폴더(기본 `assets/models`) · 동작은 원본에 있는 것 전부(M3부터 게임이 다 씀) · `THREE` = 인터넷이 막힌 곳에서 three 패키지 폴더.
 - Node.js + Playwright 필요(`tools/balance/README.md`와 같음). 서버 없이 Playwright가 파일을 바로 넘겨요. 원본은 이 컴퓨터 안에서만 읽어요.
-- 넣을 동작 목록은 `build.js` 맨 위 `CLIPS`(1단계) · `LATER`(나중 단계).
+- 넣을 동작 목록은 `build.js` 맨 위 `CLIPS`(기본 이동 · 슛) · `LATER`(M3 — 패스 · 헤딩 · 태클 · 스로인 · 키퍼 등, 좌우대칭 이름 포함).
 
 ## 어떻게 옮기나 (`retarget.js`, 설정값 `PACK`)
 - 두 뼈대 모두 기본 자세가 T자 · +z 정면이라, **뼈마다 '기본 자세에서 돌아간 만큼(월드 회전)'을 그대로 옮겨요.** 뼈 이름 표 `MX`(Mixamo → UE 이름). Quaternius UAL 동작도 같은 방법으로 다시 뽑아서 몸 비율 차이를 맞춰요.

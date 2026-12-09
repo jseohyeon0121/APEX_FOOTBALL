@@ -54,10 +54,10 @@ function updateSpIntro() {
   } else if (S.t <= T3) { // 공을 내려놓음
     p.vx = p.vz = 0;
     const k = (S.t - T2) / (T3 - T2);
-    p.crouch = Math.sin(k * Math.PI);
+    p.crouch = Math.sin(k * Math.PI); p.placeK = k; // placeK = 새 모델 공 내려놓기 동작 진행 (겉모습만)
     placeBallDown(p, k, S.spot);
   } else { // 자리로 물러남
-    p.crouch = 0;
+    p.crouch = 0; p.placeK = null;
     ball.x = S.spot.x; ball.z = S.spot.z; ball.y = BALL_R;
     const k = Math.min(1, (S.t - T3) / (T4 - T3));
     const nx = lerp(p.x, S.stand.x, 0.12), nz = lerp(p.z, S.stand.z, 0.12);
@@ -84,7 +84,7 @@ function endSpIntro() {
   if (!S) return;
   spIntro = null;
   const p = S.taker;
-  p.x = S.stand.x; p.z = S.stand.z; p.faceX = S.stand.fx; p.faceZ = S.stand.fz; p.vx = p.vz = 0; p.crouch = 0;
+  p.x = S.stand.x; p.z = S.stand.z; p.faceX = S.stand.fx; p.faceZ = S.stand.fz; p.vx = p.vz = 0; p.crouch = 0; p.placeK = null;
   ball.x = S.spot.x; ball.z = S.spot.z; ball.y = BALL_R; ball.vx = ball.vz = ball.vy = 0;
   ball.owner = p;
   referee.whistle = 0;
@@ -119,6 +119,8 @@ function onGoal(blueScored) {
 
   const ownGoal = lastToucher && lastToucher.isBlue !== blueScored;
   lastGoalBlue = blueScored;
+  { const gk = (blueScored ? teamB : teamA).find(q => q.role === 'GK' && !q.sentOff); // 새 모델: 실점한 키퍼가 고개 숙이는 동작 (겉모습만 · 다이빙 중이면 안 함)
+    if (gk && !(gk.dive > 0) && !(gk.lying > 0)) glbCue(gk, 'gk_miss', [[0, GLB_ACT.T.miss]], { exit: GLB_ACT.T.miss + 0.8 }); }
   if (ctMode) { ctEvent('goal', blueScored); showMsg('⚽ GOAL!', 1300); sndNet(1); phase = 'fk_wait'; return; } // 조작 튜토리얼: 세리머니 · 리플레이 없이 바로 다음
   if (fkMode) fkResult(blueScored);
   const ti = blueScored ? 0 : 1;
@@ -625,7 +627,7 @@ function endPenCut() {
   const c = setpiece?.cut;
   if (!c) return;
   const p = setpiece.taker;
-  p.x = c.back.x; p.z = c.back.z; p.vx = p.vz = 0; p.crouch = 0;
+  p.x = c.back.x; p.z = c.back.z; p.vx = p.vz = 0; p.crouch = 0; p.placeK = null;
   [p.faceX, p.faceZ] = norm2(c.spot.x - p.x, c.spot.z - p.z);
   ball.x = c.spot.x; ball.z = c.spot.z; ball.y = BALL_R;
   setpiece.cut = null;
@@ -650,11 +652,11 @@ function updatePenCut() {
   } else if (c.t <= 58) {                            // 쭈그려 앉아 공을 내려놓음
     p.vx = p.vz = 0;
     const k = (c.t - 36) / 22;
-    p.crouch = Math.sin(Math.PI * k);
+    p.crouch = Math.sin(Math.PI * k); p.placeK = k;
     [p.faceX, p.faceZ] = norm2(c.spot.x - p.x, c.spot.z - p.z);
     placeBallDown(p, k, c.spot);
   } else if (c.t <= c.T) {                           // 뒷걸음으로 도움닫기 자리로
-    p.crouch = 0;
+    p.crouch = 0; p.placeK = null;
     walk(c.place, c.back, (c.t - 58) / (c.T - 58));
     [p.faceX, p.faceZ] = norm2(c.spot.x - p.x, c.spot.z - p.z);
     ball.x = c.spot.x; ball.z = c.spot.z; ball.y = BALL_R;

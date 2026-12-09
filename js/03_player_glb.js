@@ -25,6 +25,36 @@ const MODEL3D = {
 };
 let animDt = 1 / 60; // 이번 화면에서 흐른 게임 시간(초) — loop가 매 화면 정함 (동작 재생용)
 
+// ===================== 동작 파일 쓰는 곳 (M3 · 겉모습만 — 공이 나가는 순간 · 판정 · 이동은 그대로) =====================
+// 게임이 공을 차거나 · 잡거나 · 던지는 그 순간에, 동작 파일의 '발 · 손 · 머리가 공에 닿는 순간'이 오게 맞춰 틀어 줌.
+const GLB_ACT = {
+  kickRun: 3.0,        // m/s — 이보다 빠르게 달리며 차면 달리며 차기(run_shot), 아니면 서서 슛(shot) · 패스(pass) — 임의로 정한 값
+  kickLead: 0.05,      // 공이 이미 나간 뒤 시작하는 차기 · 헤딩 · 던지기: 닿는 순간보다 이만큼(초) 앞에서 시작 (휘두름이 살짝 보이게) — 임의로 정한 값
+  runLead: 7 / 60,     // 프리킥 · 페널티 도움닫기: 게임이 닿기 7프레임 전에 동작을 시작함 → 닿는 순간 = 공이 나가는 순간 (게임 값 그대로)
+  exitSpeed: 1.5,      // m/s — 닿는 순간 + exitAfter 뒤에 이보다 빨리 움직이면 동작을 끝까지 안 하고 섞어 빠짐 — 임의로 정한 값
+  exitAfter: 0.25,     // 초 — 임의로 정한 값
+  fadeIn: 30, fadeOut: 8, // 동작으로 들어가는 / 빠지는 빠르기 (1초에) — 임의로 정한 값
+  throwDist: 18,       // m — 키퍼가 손으로 내주는 땅볼이 이보다 멀면 던지기(gk_throw), 가까우면 굴려 주기(gk_pass) — 임의로 정한 값
+  scoopY: 0.45,        // m — 키퍼가 이보다 낮은 공을 잡으면 줍기(gk_scoop) — 임의로 정한 값
+  highY: 1.9,          // m — 이보다 높은 공을 잡으면 뛰어 잡기(gk_catch) — 임의로 정한 값
+  side: [0.4, 4.5],    // m/s — 키퍼가 옆으로 움직이는 속도가 이 사이면 옆걸음(gk_side) — 임의로 정한 값
+  sideK: 0.7,          // 옆으로 움직이는 비율(옆 속도 ÷ 속도)이 이보다 크면 옆걸음 — 임의로 정한 값
+  slowJog: true,       // 걷기와 조깅 사이(약 2.35m/s)에 Mixamo 느린 조깅(mx_jog)을 섞음
+  mxJogPhase: 0.21,    // 느린 조깅의 걸음 위상을 조깅에 맞춤 (왼발이 가장 앞에 오는 때 — 동작 파일을 재서 정함)
+  // 동작 안의 중요한 순간(초) — 동작 파일을 재서 정함 (발 닿는 순간은 파일 안 contactT)
+  T: {
+    header: 0.5,                         // 머리가 공에 닿음
+    throw_in: 1.6, gk_throw: 1.63, gk_pass: 1.13, // 손에서 공이 떠남
+    dive: [0.35, 1.35, 3.2],             // 몸이 뜸 · 땅에 닿음 · 끝(일어남)
+    catchUp: [0.5, 0.85, 1.35, 1.75],    // 뛰어 잡기: 뜀 · 가장 높이 · 땅에 닿음 · 끝
+    scoop: [0.68, 0.8, 1.55],            // 줍기: 손이 내려감 · 손이 땅(공) · 끝(가슴에 안음)
+    block: [0.5, 1.15, 3.4],             // 몸으로 막기: 쓰러지기 시작 · 땅 · 끝(일어남)
+    tackle: [0.3, 1.1, 1.7],             // 슬라이딩: 몸이 내려감 · 미끄러짐 끝 · 끝(일어남)
+    place: [0.6, 3.4],                   // 공 내려놓기: 이 구간을 게임의 내려놓기 진행(0~1)에 맞춤 (공이 땅에 닿는 1.95초 = 진행 0.48)
+    miss: 1.1,                           // 실점: 뛰어오른 뒤 내려와 고개 숙이는 부분부터
+  },
+};
+
 // ===================== 옷감 · 피부 재질 (시험 페이지와 같은 셰이더) =====================
 // 이어 붙여도 이음매 없는 높이 맵 → R · G = 기울기, B = 높이. slope = 기울기 최대값
 function glbHeightTex(N, fn) {
@@ -195,10 +225,12 @@ function initGlb({ player, anims }) {
   // 손바닥 자리 (공 드는 장면): 손 뼈 → 가운데 손가락 뿌리 쪽
   const palm = {}; for (const sd of ['l', 'r']) palm[sd] = tpl.getObjectByName('hand_' + sd).worldToLocal(wp('middle_01_' + sd)).multiplyScalar(MODEL3D.palm);
   const CLIP = Object.fromEntries(anims.animations.map(c => [c.name, c]));
+  // 골반을 붙여 둘 자리 = 서기 동작의 골반 (이 뼈대는 골반 좌표 x = 옆 · y = 앞뒤 · z = 높이)
+  const hipV = CLIP.idle?.tracks.find(t => /pelvis\.position$/.test(t.name))?.values, PIN = { x: hipV ? hipV[0] : 0, y: hipV ? hipV[1] : 0 };
   return {
     tpl, M, CM: META.clips, CLIP, PART: APX.parts, CLOTH: APX.cloth, NP: Object.keys(APX.parts).length,
     scale: MODEL3D.height / top, headPos, faceLocal: upright('Head'), chestLocal: upright('spine_03'),
-    Wref, WrestRoot, PARENT, palm, tex: glbFabricTex(),
+    Wref, WrestRoot, PARENT, palm, PIN, tex: glbFabricTex(),
     NAT: { walk: META.clips.walk.naturalSpeed, jog: META.clips.jog.naturalSpeed, sprint: META.clips.sprint.naturalSpeed },
   };
 }
@@ -240,14 +272,14 @@ function buildGlbHuman(o) {
   const anchor = (n, m) => { const a = new THREE.Object3D(); m.decompose(a.position, a.quaternion, a.scale); bone(n).add(a); return a; };
   const headA = anchor('Head', G.faceLocal), chestA = anchor('spine_03', G.chestLocal);
   const handL = new THREE.Object3D(), handR = new THREE.Object3D(); handL.position.copy(G.palm.l); handR.position.copy(G.palm.r); B.hand_l.add(handL); B.hand_r.add(handR);
-  // 동작: 기본 이동 4개 (차기 동작 파일은 M3에서)
+  // 동작: 반복 동작(서기 · 걷기 · 느린 조깅 · 조깅 · 질주 · 경기 중 대기 자세 · 키퍼 옆걸음)은 늘 켜 두고 비중만 바꿈 · 한 번 하는 동작(차기 등)은 그때 켬
   const mixer = new THREE.AnimationMixer(root), acts = {};
-  for (const n of ['idle', 'walk', 'jog', 'sprint']) { const a = mixer.clipAction(G.CLIP[n]); a.timeScale = 0; a.play(); a.setEffectiveWeight(0); acts[n] = a; }
+  for (const n of GLB_LOOPS) if (G.CLIP[n]) { const a = mixer.clipAction(G.CLIP[n]); a.timeScale = 0; a.play(); a.setEffectiveWeight(0); acts[n] = a; }
   // 예전 동작 계산용 가상 뼈대 (animatePlayer가 이 뼈들을 돌림 → 새 뼈대로 옮김)
   const V = {}; for (const [name] of BONE_DEF) V[name] = new THREE.Object3D();
   V.armL.rotation.z = 0.12; V.armR.rotation.z = -0.12;
   const seed = ((o.num || 0) * 0.618034 + (o.look ? 0.31 : 0)) % 1; // 걸음 · 숨쉬기 시작 위치를 선수마다 다르게 (게임 난수는 안 씀 — 경기 결과에 영향 없게)
-  const glb = { root, M, B, mixer, acts, phase: seed, idleT: seed * 3, procW: 0, headA, chestA, look,
+  const glb = { root, M, B, mixer, acts, phase: seed, idleT: seed * 3, sideT: 0, procW: 0, headA, chestA, look, one: null, cueSeen: null, lastDive: 0, lastPose: null, rigProc: null,
     hipRest: B.pelvis.position.clone(), lq: {}, wq: {}, oq: {} };
   for (const n of GLB_PROC) { glb.lq[n] = new THREE.Quaternion(); glb.wq[n] = new THREE.Quaternion(); }
   for (const n in OLD_PARENT) glb.oq[n] = new THREE.Quaternion();
@@ -275,43 +307,152 @@ function disposeGlbHuman(u) {
 }
 
 // ===================== 매 화면: 동작 =====================
+const GLB_LOOPS = ['idle', 'walk', 'mx_jog', 'jog', 'sprint', 'off_idle', 'gk_idle', 'gk_side', 'gk_side_R'];
 const _gq = new THREE.Quaternion(), _gq2 = new THREE.Quaternion();
-/** 이 선수가 지금 예전 동작(차기 · 태클 · 다이빙 등)을 해야 하나 */
+/** 이 선수가 지금 예전 동작(차기 · 태클 · 다이빙 등)을 해야 하나 (동작 파일이 없는 자세 · 동작 파일이 끝난 뒤) */
 function glbProcPose(p) {
   return p.kickAnim > 0 || !!p.tackle || p.dive > 0 || p.lying > 0 || p.cheer > 0 || p.crouch > 0 || p.stun > 0 || p.shake > 0 || !!p.whistle
     || !!carryOf(p) || (p.role === 'GK' && (p.gkPose === 'spread' || p.gkPose === 'up'));
 }
-/** animatePlayer 끝에서 부름: 기본 이동 동작 섞기 → 예전 동작 옮겨 섞기 */
+/**
+ * 한 번 하는 동작 예약 (게임 코드가 부름 — 겉모습만, 선수에 표시만 남김 · 새 모델이 아니면 아무것도 안 함)
+ * keys = [[게임 경과 초, 동작 시각], …] : 그 사이는 선으로 이어서 재생, 마지막 뒤로는 보통 빠르기
+ * o = { end(동작 끝 시각), exit(이 시각 뒤엔 움직이면 빠짐), keepY(게임의 점프 높이를 그대로 둠), pin(골반 앞뒤 · 옆 이동을 지움), fast(빨리 들어감) }
+ */
+function glbCue(p, name, keys, o = {}) {
+  if (!GLB || !GLB.CM[name]) return;
+  p.glbCue = { name, keys, end: o.end ?? GLB.CM[name].dur, exit: o.exit ?? 0, keepY: !!o.keepY, pin: !!o.pin, kick: !!o.kick, f: simFrame };
+}
+/** 공을 차는 · 던지는 순간 (kickFrom 등): 어떤 동작인지 고르고 닿는 순간을 지금에 맞춤 */
+function glbKickCue(p, o = {}) {
+  if (!GLB) return;
+  if (!o.lead && p.glbCue?.kick && simFrame - p.glbCue.f <= 12) return; // 도움닫기(프리킥 · 페널티)에서 이미 시작함
+  const A = GLB_ACT, CM = GLB.CM, left = o.lead ? p.preferredFoot === 'left' : (p.kickLeft ?? p.preferredFoot === 'left');
+  const s = Math.hypot(p.vx || 0, p.vz || 0) * 60;
+  let name, at;
+  if (o.thrown) { name = 'throw_in'; at = A.T.throw_in; }
+  else if (o.hand) { // 키퍼가 손에 든 공: 띄우면 드롭킥 · 땅볼은 가까우면 굴려 주기 · 멀면 던지기
+    if (o.lofted) name = left ? 'gk_dropkick_L' : 'gk_dropkick';
+    else if ((o.dist || 0) > A.throwDist) { name = 'gk_throw'; at = A.T.gk_throw; }
+    else { name = 'gk_pass'; at = A.T.gk_pass; }
+  } else if (s > A.kickRun) name = left ? 'run_shot_L' : 'run_shot';
+  else name = o.isShot ? (left ? 'shot_L' : 'shot') : (left ? 'pass_L' : 'pass');
+  at = at ?? CM[name].contactT ?? 0;
+  const lead = o.lead ?? A.kickLead;
+  glbCue(p, name, [[0, Math.max(0, at - lead)]], { exit: at + A.exitAfter, kick: true });
+}
+/** 키퍼가 공을 잡는 순간 (gkCatch): 낮은 공 = 줍기 · 높은 공 = 뛰어 잡기 (다이빙 · 점프 동작 중이면 그대로) */
+function glbCatchCue(p, y) {
+  if (!GLB) return;
+  const u = p.mesh?.userData?.glb, cur = u?.one?.name || '';
+  if (/^gk_(dive|catch|block)/.test(cur)) return;
+  const T = GLB_ACT.T;
+  if (y < GLB_ACT.scoopY) glbCue(p, 'gk_scoop', [[0, T.scoop[0]], [0.1, T.scoop[1]]], { end: T.scoop[2], exit: T.scoop[2] });
+  else if (y > GLB_ACT.highY) glbCue(p, 'gk_catch', [[0, T.catchUp[1]]], { end: T.catchUp[3], exit: T.catchUp[2] });
+}
+/** 한 번 하는 동작 시작 */
+function glbStartOne(g, cue) {
+  const G = GLB;
+  if (g.one && g.one.name !== cue.name) g.one.act.stop();
+  const act = g.mixer.clipAction(G.CLIP[cue.name]);
+  if (!act.isRunning()) { act.reset(); act.timeScale = 0; act.play(); }
+  g.one = { ...cue, act, e: 0, w: g.one ? g.one.w : 0, off: false };
+}
+/** 한 번 하는 동작: 지금 동작 시각 (keys를 선으로 잇고, 뒤로는 보통 빠르기) */
+function glbOneTime(one) {
+  const K = one.keys, e = one.e;
+  for (let i = 1; i < K.length; i++) if (e <= K[i][0]) { const [g0, c0] = K[i - 1], [g1, c1] = K[i]; return c0 + (c1 - c0) * (e - g0) / Math.max(1e-6, g1 - g0); }
+  const [gl, cl] = K[K.length - 1]; return cl + (e - gl);
+}
+/** animatePlayer 끝에서 부름: 반복 동작 섞기 → 한 번 하는 동작 → 예전 동작 옮겨 섞기 */
 function driveGlb(p, u) {
-  const G = GLB, g = u.glb, dt = Math.max(0, p.animDt ?? animDt), NAT = G.NAT, CM = G.CM;
+  const G = GLB, g = u.glb, dt = Math.max(0, p.animDt ?? animDt), NAT = G.NAT, CM = G.CM, A = GLB_ACT, T = A.T;
   const s = Math.hypot(p.vx || 0, p.vz || 0) * 60; // m/s (게임 시간 기준)
-  // 속도 → 서기 · 걷기 · 조깅 비중, E 질주(p.sprK, 예전과 같은 부드러운 값)는 질주 동작으로
-  const w = { idle: 0, walk: 0, jog: 0, sprint: 0 }, sk = p.sprK || 0;
+  const inMatch = phase === 'play' || phase === 'setpiece', gk = p.role === 'GK';
+  // ---- 게임 상태로 시작하는 한 번 하는 동작 (다이빙 · 키퍼 점프 · 몸으로 막기 · 공 내려놓기)
+  if ((p.dive || 0) > g.lastDive + 0.5) { // 다이빙 시작: 게임 다이빙 시간(p.dive 프레임) 동안 뜸 → 땅, 그 뒤 일어남
+    const n = (p.diveDir ?? 1) > 0 ? 'gk_dive' : 'gk_dive_L';
+    glbCue(p, n, [[0, T.dive[0]], [p.dive / 60, T.dive[1]]], { end: T.dive[2], exit: T.dive[1], keepY: true, pin: true });
+  }
+  g.lastDive = p.dive || 0;
+  if (gk && p.gkPose !== g.lastPose) {
+    if (p.gkPose === 'up') glbCue(p, 'gk_catch', [[0, T.catchUp[0]], [11 / 60, T.catchUp[1]]], { end: T.catchUp[3], exit: T.catchUp[2] }); // 게임 점프는 11프레임에 가장 높음
+    else if (p.gkPose === 'spread' && typeof ball !== 'undefined') { // 공이 있는 쪽으로 쓰러지며 막음
+      const lx = p.faceZ || 0, lz = -(p.faceX || 0), side = (ball.x - p.x) * lx + (ball.z - p.z) * lz;
+      glbCue(p, side >= 0 ? 'gk_block' : 'gk_block_R', [[0, T.block[0]], [0.25, T.block[1]]], { end: T.block[2], exit: T.block[1], pin: true });
+    }
+    g.lastPose = p.gkPose;
+  }
+  const cue = p.glbCue;
+  if (cue && cue !== g.cueSeen) { g.cueSeen = cue; glbStartOne(g, cue); }
+  const placing = p.crouch > 0 && p.placeK != null;
+  if (placing && g.one?.name !== 'gk_place') glbStartOne(g, { name: 'gk_place', keys: [[0, T.place[0]]], end: T.place[1], exit: 99, keepY: false, pin: true });
+  // ---- 반복 동작: 속도 → 서기 · 걷기 · 느린 조깅 · 조깅 비중, E 질주(p.sprK)는 질주 동작
+  const w = { idle: 0, walk: 0, mx_jog: 0, jog: 0, sprint: 0, off_idle: 0, gk_idle: 0, gk_side: 0, gk_side_R: 0 }, sk = p.sprK || 0;
+  const MJ = A.slowJog && g.acts.mx_jog ? CM.mx_jog.travelSpeed : 0;
   if (s < MODEL3D.idleSpeed) w.idle = 1;
   else if (s < NAT.walk) { const k = (s - MODEL3D.idleSpeed) / (NAT.walk - MODEL3D.idleSpeed); w.idle = 1 - k; w.walk = k; }
-  else if (s < NAT.jog) { const k = (s - NAT.walk) / (NAT.jog - NAT.walk); w.walk = 1 - k; w.jog = k; }
+  else if (MJ && s < MJ) { const k = (s - NAT.walk) / (MJ - NAT.walk); w.walk = 1 - k; w.mx_jog = k; }
+  else if (s < NAT.jog) { const a = MJ ? 'mx_jog' : 'walk', s0 = MJ || NAT.walk, k = (s - s0) / (NAT.jog - s0); w[a] = 1 - k; w.jog = k; }
   else w.jog = 1;
   if (sk > 0) { for (const n in w) w[n] *= 1 - sk; w.sprint = sk; }
-  // 걸음 주기 맞추기: 걷기 · 조깅 · 질주를 같은 걸음 위상으로 (발이 미끄러지지 않게 속도 ÷ 동작 자체 속도로 재생)
+  // 경기 중 서 있을 땐 대기 자세 (키퍼 = 키퍼 준비 자세 · 필드 선수 = 공격 대기 자세)
+  if (inMatch && w.idle > 0) { const n = gk ? 'gk_idle' : 'off_idle'; if (g.acts[n]) { w[n] = w.idle; w.idle = 0; } }
+  // 키퍼가 옆으로 움직임 → 옆걸음
+  if (inMatch && gk && s > A.side[0] && s < A.side[1] && g.acts.gk_side) {
+    const lat = ((p.vx || 0) * (p.faceZ || 0) - (p.vz || 0) * (p.faceX || 0)) * 60; // + = 몸 왼쪽
+    if (Math.abs(lat) > A.sideK * s) { const k = clamp((s - A.side[0]) / 0.4, 0, 1); for (const n in w) w[n] *= 1 - k; w[lat > 0 ? 'gk_side' : 'gk_side_R'] = k; }
+  }
+  // 걸음 주기 맞추기: 걷기 · 느린 조깅 · 조깅 · 질주를 같은 걸음 위상으로 (발이 미끄러지지 않게 속도 ÷ 동작 자체 속도로 재생)
+  const natOf = n => (n === 'mx_jog' ? MJ : NAT[n]);
   let cyc = 0;
-  for (const n of ['walk', 'jog', 'sprint']) if (w[n] > 0) cyc += w[n] * clamp(s / NAT[n], MODEL3D.rateMin, MODEL3D.rateMax) / CM[n].dur;
-  const wl = w.walk + w.jog + w.sprint; if (wl > 0) cyc /= wl;
+  for (const n of ['walk', 'mx_jog', 'jog', 'sprint']) if (w[n] > 0) cyc += w[n] * clamp(s / natOf(n), MODEL3D.rateMin, MODEL3D.rateMax) / CM[n].dur;
+  const wl = w.walk + w.mx_jog + w.jog + w.sprint; if (wl > 0) cyc /= wl;
   g.phase = (g.phase + cyc * dt) % 1; g.idleT += dt;
-  for (const n in g.acts) { const a = g.acts[n]; a.time = n === 'idle' ? g.idleT % CM.idle.dur : g.phase * CM[n].dur; a.setEffectiveWeight(w[n]); }
+  if (w.gk_side || w.gk_side_R) g.sideT += dt * clamp(s / CM.gk_side.travelSpeed, MODEL3D.rateMin, MODEL3D.rateMax);
+  // ---- 한 번 하는 동작 진행 · 비중
+  const one = g.one;
+  let W1 = 0;
+  if (one) {
+    one.e += dt;
+    let t = one.name === 'gk_place' ? lerp(T.place[0], T.place[1], clamp(p.placeK ?? 1, 0, 1)) : glbOneTime(one);
+    const over = t >= one.end - 1e-3 || (one.name === 'gk_place' && !placing);
+    if (over || (t > one.exit && s > A.exitSpeed) || p.lying > 0 || p.cheer > 0 || p.shake > 0) one.off = true;
+    one.w += ((one.off ? 0 : 1) - one.w) * Math.min(1, dt * (one.off ? A.fadeOut : A.fadeIn));
+    one.act.time = Math.min(t, CM[one.name].dur - 1e-3); one.act.setEffectiveWeight(one.w);
+    if (one.off && one.w < 0.01) { one.act.stop(); g.one = null; } else W1 = one.w;
+  }
+  for (const n in g.acts) {
+    const a = g.acts[n], wn = w[n] * (1 - W1);
+    a.time = n === 'idle' || n === 'off_idle' || n === 'gk_idle' ? g.idleT % CM[n].dur
+      : n === 'gk_side' || n === 'gk_side_R' ? g.sideT % CM[n].dur
+        : n === 'mx_jog' ? ((g.phase + A.mxJogPhase) % 1) * CM[n].dur : g.phase * CM[n].dur;
+    a.setEffectiveWeight(wn);
+  }
   g.mixer.update(0);
-  // 예전 동작 옮기기 (차기 · 태클 · 다이빙 · 쓰러짐 · 환호 · 공 들기 · 악수 · 휘슬 · 키퍼 자세)
+  // 골반 앞뒤(y) · 옆(x) 이동 지우기 (게임이 선수 자리를 움직이므로 — 느린 조깅 · 옆걸음 · 다이빙 · 쓰러지기)
+  const pinK = (w.mx_jog + w.gk_side + w.gk_side_R) * (1 - W1) + (g.one?.pin ? W1 : 0);
+  if (pinK > 0.001) { const P = g.B.pelvis.position; P.x = lerp(P.x, G.PIN.x, pinK); P.y = lerp(P.y, G.PIN.y, pinK); } // 높이(z)는 동작 그대로
+  // 동작 파일이 몸 전체를 움직이는 동안엔 예전 방식의 몸 통째 회전 · 높이(다이빙 기울기 · 슬라이딩 · 쪼그림)를 빼 둠 (다음 화면 계산 전에 되돌림)
+  if (W1 > 0) {
+    const R = u.rig; g.rigProc = { rx: R.rotation.x, rz: R.rotation.z, py: R.position.y };
+    const k = 1 - W1; R.rotation.x *= k; R.rotation.z *= k;
+    if (!g.one?.keepY) R.position.y *= k;
+  } else g.rigProc = null;
+  // 예전 동작 옮기기 (동작 파일이 없는 자세: 서서 태클 · 쓰러짐 · 환호 · 공 들기 · 악수 · 휘슬 · 비틀거림 · 드리블 터치 없음)
   const want = glbProcPose(p) ? 1 : 0;
   g.procW += (want - g.procW) * Math.min(1, dt * (want ? MODEL3D.procIn : MODEL3D.procOut));
-  if (g.procW < 0.002) { g.procW = 0; return; }
+  const pw = g.procW * (1 - W1);
+  if (pw < 0.002) { if (g.procW < 0.002) g.procW = 0; return; }
   const V = u.bones, O = g.oq;
   for (const n in OLD_PARENT) { const par = OLD_PARENT[n]; O[n].copy(V[n].quaternion); if (par) O[n].premultiply(O[par]); }
   for (const n of GLB_PROC) {
     const W = g.wq[n].copy(O[GLB_MAP[n]]).multiply(G.Wref[n]);
     const par = G.PARENT[n], Wp = n === 'pelvis' ? G.WrestRoot : g.wq[par];
     _gq.copy(Wp).invert().multiply(W);
-    g.B[n].quaternion.slerp(_gq, g.procW);
+    g.B[n].quaternion.slerp(_gq, pw);
   }
-  g.B.pelvis.position.lerp(g.hipRest, g.procW);
+  g.B.pelvis.position.lerp(g.hipRest, pw);
 }
 
 // ===================== 시작: 모델 준비 =====================

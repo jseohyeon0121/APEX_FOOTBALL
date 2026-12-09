@@ -40,6 +40,7 @@ function startTackle(p, kind) {
   let [dx, dz] = getInputDir();
   if (!dx && !dz) [dx, dz] = norm2(ball.x - p.x, ball.z - p.z);
   p.tackle = { kind, t: kind === 'slide' ? TUNE.tackle.slideT : TUNE.tackle.standT, dx, dz, hit: false };
+  if (kind === 'slide') { const T = GLB_ACT.T.tackle; glbCue(p, p.preferredFoot === 'left' ? 'tackle_L' : 'tackle', [[0, T[0]], [TUNE.tackle.slideT / 60, T[1]]], { end: T[2], exit: T[1], pin: true }); } // 새 모델 슬라이딩 동작 (겉모습만)
   p.faceX = dx; p.faceZ = dz;
   emitEvent('tackle_start', { kind, by: p, msg: `${kind === 'slide' ? '슬라이딩' : '스탠딩'} 태클 시도 — ${pname2(p)}` });
   return true;
@@ -435,7 +436,7 @@ function knockOn(p) {
   const v0 = knockV0(d, vr, vNow, STAT_FX.accel.lo + sm(p, 'accel') * STAT_FX.accel.k, Math.max(0, (ball.x - p.x) * dx + (ball.z - p.z) * dz)); // 지금 속도에서 가속하며 쫓아감 · 공이 이미 앞에 있는 거리 포함 // 찬 선수는 공이 자기보다 느려진 뒤에야 잡음 (tryPossess)
   p.faceX = dx; p.faceZ = dz;
   kickFrom(p, v0, ball.x + dx * 10, ball.z + dz * 10, {});
-  p.kickAnim = 12; p.kickLeft = p.preferredFoot === 'left';
+  p.kickAnim = 12; p.kickLeft = p.preferredFoot === 'left'; p.glbCue = null; // 치고 달리기는 동작 파일 없이 예전 짧은 차기 자세
   p.knockCd = simFrame + K.cd;
   ball.knockBy = p; // 루즈볼: 누구든 먼저 닿으면 가짐 (찬 선수는 따라잡았을 때만 — tryPossess)
   if (ctMode) ctEvent('knock', p);

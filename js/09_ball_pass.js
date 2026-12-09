@@ -272,6 +272,7 @@ const shotFromBall = p => phase !== 'setpiece' && ball.owner === p && Math.hypot
 function kickFrom(owner, power, tx, tz, opts = {}) {
   const fromSet = phase === 'setpiece';
   const wasThrow = fromSet && setpiece?.type === 'throw';
+  const handKick = ball.holdByGk === owner; // 키퍼가 손에 든 공 (동작 고르기용 · 겉모습만)
   const atBall = fromSet || (opts.isShot && shotFromBall(owner)) || (ball.owner === owner && ball.y < 0.6 && !ball.holdByGk); // 드리블 중이면 실제 공 자리에서 참 (공 순간이동 없음)
   const ox = atBall ? ball.x : owner.x;
   const oz = atBall ? ball.z : owner.z;
@@ -314,6 +315,7 @@ function kickFrom(owner, power, tx, tz, opts = {}) {
   owner.faceX = dx;
   owner.faceZ = dz;
   owner.kickAnim = 14;
+  glbKickCue(owner, { isShot: !!opts.isShot, thrown: wasThrow, hand: handKick, lofted: (opts.vy || 0) > 0.08, dist: Math.hypot(tx - owner.x, tz - owner.z) }); // 새 모델 동작 (겉모습만)
   if (owner.role === 'GK') owner.holdTicks = 0;
   if (fromSet) {
     // 프리킥: 찬 뒤에도 차기 전 카메라 화면을 그대로 유지
@@ -473,7 +475,7 @@ function updateFkRun() {
   r.p.vx = nx - r.p.x; r.p.vz = nz - r.p.z;
   r.p.x = nx; r.p.z = nz;
   [r.p.faceX, r.p.faceZ] = norm2(ball.x - r.p.x, ball.z - r.p.z);
-  if (r.t === r.T - 7) r.p.kickAnim = 14;
+  if (r.t === r.T - 7) { r.p.kickAnim = 14; glbKickCue(r.p, { isShot: !!r.k.isShot, lead: GLB_ACT.runLead }); }
   if (r.t >= r.T) {
     fkRun = null;
     runKickRec = recTotal;
@@ -495,7 +497,7 @@ function updatePenRun() {
   r.p.vz = nz - r.p.z;
   r.p.x = nx; r.p.z = nz;
   [r.p.faceX, r.p.faceZ] = norm2(ball.x - r.p.x + (r.p.isBlue ? 0.6 : -0.6), ball.z - r.p.z);
-  if (r.t === r.T - 7) r.p.kickAnim = 14; // 다리를 뒤로 뺐다가
+  if (r.t === r.T - 7) { r.p.kickAnim = 14; glbKickCue(r.p, { isShot: true, lead: GLB_ACT.runLead }); } // 다리를 뒤로 뺐다가
   if (r.t >= r.T) {                       // 발이 공에 닿는 순간 슛
     penRun = null;
     runKickRec = recTotal;

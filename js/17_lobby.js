@@ -208,6 +208,7 @@ function lobbyKick(kind, power, hold = 0) {
   ball.owner = null; ball.holdByGk = null; ball.trap = null; ball.knuckle = false; ball.curl = curl; ball.powerShot = isPower;
   ball.lastShot = false; ball.kt = 0; ball.kph = Math.random() * Math.PI * 2;
   p.faceX = dx; p.faceZ = dz; p.kickAnim = 14; p.kickLeft = p.preferredFoot === 'left'; p.drib = null;
+  glbKickCue(p, { isShot: true, lead: GLB_ACT.kickLead }); // 새 모델 슛 동작 (겉모습만)
   lobby.shot = true; lobby.knock = false; lobby.ballT = 0; lobby.outT = 0;
   sndKick(Math.min(1.4, spd / 1.3));
 }

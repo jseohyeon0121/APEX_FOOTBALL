@@ -75,12 +75,14 @@ function tryHeading(p, force = false) {
   }
   pendingReceiver = null;
   p.kickAnim = 0;
+  glbCue(p, 'header', [[0, GLB_ACT.T.header - GLB_ACT.kickLead]], { exit: GLB_ACT.T.header + GLB_ACT.exitAfter, keepY: true }); // 새 모델 헤딩 동작 (겉모습만)
   if (p.isBlue) setActive(p);
   return true;
 }
 
 // ===== 소유 / 드리블 =====
 function gkCatch(p) {
+  glbCatchCue(p, ball.y); // 새 모델: 낮은 공 줍기 · 높은 공 뛰어 잡기 동작 (겉모습만)
   if (ball.lastShot && ball.shotTeamBlue !== p.isBlue) { registerSave(p); triggerSaveReplay(); }
   ball.holdByGk = p;
   ball.owner = p;
