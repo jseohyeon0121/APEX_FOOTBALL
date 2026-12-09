@@ -331,6 +331,13 @@ function updateDribble() {
     if (el > 1e-6) { ball.x += ex / el * mv; ball.z += ez / el * mv; }
     return;
   }
+  if (owner.dturn && !owner.dturn.seen) owner.dturn = null; // 이번 프레임에 몸 턴이 안 돌았음(조작 선수가 바뀜 등) → 턴 취소
+  if (owner.dturn) { owner.dturn.seen = false; dturnBall(owner); return; } // 반대 방향 턴 중: 공을 발 앞에 붙여 같이 돎
+  if (owner.dturnEnd) { // 턴 끝: 새 방향으로 짧게 툭 (붙여서 몰기로 이어짐)
+    const E = owner.dturnEnd; owner.dturnEnd = null;
+    const u = Math.max(Math.hypot(owner.vx, owner.vz), 0.03) + D.closeAdd;
+    ball.vx = E.nx * u; ball.vz = E.nz * u; dr.close = D.closeF; dr.cd = D.touchCdClose;
+  }
   // 굴러감 (마지막 터치 방향 그대로)
   ball.x += ball.vx; ball.z += ball.vz;
   ball.vx *= D.fric; ball.vz *= D.fric;
@@ -360,7 +367,8 @@ function updateDribble() {
   else if (dr.close > 0) dr.close--;
   const close = dr.close > 0, rev = turnCos < -0.35; // rev: 거의 반대 방향 = 발바닥으로 끌어 돌림
   const reachT = close ? (rev ? D.touchRRev : D.touchRClose) : D.touchR;
-  if ((gap <= reachT || (along <= D.touchR && along > -D.touchBack && lat <= D.touchSide)) && dr.cd <= 0) { // 발 앞 · 옆 · 바로 뒤에 있는 공에 닿음
+  const turnWait = owner.dturnWant >= simFrame - 1; // 반대 방향 턴을 하려고 공까지 다가가는 중: 터치하지 않음
+  if (!turnWait && (gap <= reachT || (along <= D.touchR && along > -D.touchBack && lat <= D.touchSide)) && dr.cd <= 0) { // 발 앞 · 옆 · 바로 뒤에 있는 공에 닿음
     const [vw, vs] = ownRunSpeeds(owner), sk = clamp((spd - vw) / Math.max(0.01, vs - vw), 0, 1); // 0 = 천천히(방향키) · 1 = 전력 질주(E) — 이 선수 자신의 걷기 · 질주 속도 기준 (예전: 모든 선수 공통 기준이라 질주 중에도 거의 0)
     const far = close ? D.farClose : lerp(D.farSlow, D.farSprint, sk) * clamp(1.25 - statMul(owner, 'dribbling') * STAT_FX.dribble.far, 0.75, 1.15);
     let u = dribTouchSpeed(spd, Math.max(0, along), far);
@@ -420,6 +428,74 @@ const DRIBBLE = {
   turnSlowCos: 0.3,  // 몸 방향과 누른 방향 사이가 이보다 벌어지면(약 73° 이상) 공을 몰며 감속
   turnSlow: 0.55,    // 그때 목표 속도 배율
 };
+// ===================== 드리블 반대 방향 턴 (사용자 요청 · 사람 조작 선수 + 로비만, AI는 그대로 · 숫자는 여기서 바꾸면 됨) =====================
+// 공을 몰다가 공이 굴러가는 방향(공이 서 있으면 몸 방향)과 135° 이상 반대로 방향키를 누르면 자동으로 턴.
+//  느릴 때(4m/s 미만) = 발바닥으로 끌어 돌리기(드래그백) 0.40초 · 빠를 때(E 포함) = 접기(컷) 0.30초 — 도는 쪽이 주발 안쪽이면 인사이드, 아니면 아웃사이드
+//  턴하는 동안 공은 발 앞 0.35m에 붙어 따라옴(순간이동 없음 · 놓치지 않음) · 시간은 드리블 + 민첩성으로 0.85~1.15배
+const DTURN = {
+  ang: 135,         // 이 각도(°) 이상 반대로 누르면 턴
+  slow: 4,          // 이 속도(경기 속 m/s) 미만이면 발바닥 끌기, 이상이면 접기
+  dragT: 0.40,      // 발바닥 끌기 시간(초, 경기 시간)
+  cutT: 0.30,       // 접기 시간(초)
+  kLo: 0.85, kHi: 1.15, kStat: 1.5, // 시간 배율 = 1 − ((드리블 + 민첩성)/2 − 0.8) × kStat, kLo~kHi 사이 (능력치가 높을수록 빠름)
+  ballGap: 0.35,    // 턴하는 동안 공과 발 사이(m)
+  ballMax: 0.09,    // 턴하는 동안 공이 한 프레임에 움직이는 최대 거리(m) — 순간이동처럼 보이지 않게
+  reach: 1.6,       // 공이 몸에서 이 거리 안일 때만 턴 (그보다 멀면 보통 드리블)
+  startGap: 0.7,    // 공이 이보다 멀면(E 질주로 공이 앞에 나가 있음) 반대 터치 없이 공까지 다가간 뒤 턴 시작
+  cd: 0.25,         // 턴이 끝난 뒤 다음 턴까지(초)
+  endSpd: { drag: 0.55, cut: 0.7 }, // 턴이 끝날 때 새 방향 속도 = 목표 속도 × 이 값 (그 뒤는 보통 가속)
+  stopAt: { drag: 0.45, cut: 0.35 }, // 턴 시간 중 이 비율까지 옛 방향 속도를 줄여 멈추고, 그 뒤 새 방향으로 가속
+};
+/** 사람 조작 선수: 반대 방향 턴을 시작할지 (steerHuman에서 부름 · 공을 몰고 있을 때만) */
+function dturnTry(p, dx, dz) {
+  const T = DTURN;
+  if (p.dturn || ball.owner !== p || ball.holdByGk || phase === 'setpiece' || (p.dturnCd || 0) > simFrame) return false;
+  const gap = Math.hypot(ball.x - p.x, ball.z - p.z);
+  if (p.drib?.settle > 0 || ball.trap || gap > T.reach) return false;
+  const bsp = Math.hypot(ball.vx, ball.vz);
+  const [rx, rz] = bsp > 0.02 ? [ball.vx / bsp, ball.vz / bsp] : norm2(p.faceX || 1, p.faceZ || 0); // 공이 굴러가는 방향 · 서 있으면 몸 방향
+  const [nx, nz] = norm2(dx, dz);
+  if (rx * nx + rz * nz > Math.cos(T.ang * Math.PI / 180)) return false;
+  if (gap > T.startGap) { p.dturnWant = simFrame; return false; } // 공까지 먼저 다가감 (그동안 반대로 툭 차지 않음 — updateDribble)
+  const v = Math.hypot(p.vx, p.vz);
+  const kind = v * 60 < T.slow ? 'drag' : 'cut';
+  const sk = (statMul(p, 'dribbling') + statMul(p, 'agility')) / 2;
+  const F = Math.max(6, Math.round((kind === 'drag' ? T.dragT : T.cutT) * 60 * clamp(1 - (sk - 0.8) * T.kStat, T.kLo, T.kHi)));
+  // 도는 쪽: 짧은 쪽으로 (거의 정반대면 주발 안쪽으로) · 오른발 안쪽 = 몸 왼쪽(+1 = 반시계)
+  const [fx, fz] = norm2(p.faceX || rx, p.faceZ || rz);
+  const cr = fx * nz - fz * nx, ms = p.preferredFoot === 'left' ? -1 : 1;
+  const dir = Math.abs(cr) > 0.17 ? Math.sign(cr) : ms;
+  const a0 = Math.atan2(fz, fx); let a1 = Math.atan2(nz, nx), da = a1 - a0;
+  while (dir > 0 && da <= 0) da += Math.PI * 2; while (dir < 0 && da >= 0) da -= Math.PI * 2;
+  p.dturn = { kind, inside: dir === ms, t: 0, F, a0, da, ox: fx, oz: fz, nx, nz, v0: v, left: p.preferredFoot === 'left' };
+  p.touchAnim = 0;
+  return true;
+}
+/** 턴 중 몸 (경기 · 로비의 사람 조작 선수 — 방향키를 떼도 끝까지) */
+function dturnBody(p, targetSpd) {
+  const d = p.dturn, T = DTURN;
+  if (ball.owner !== p || ball.holdByGk || phase === 'setpiece' || p.stun > 0 || p.tackle) { p.dturn = null; return; }
+  d.t++; d.seen = true;
+  const k = Math.min(1, d.t / d.F), e = k * k * (3 - 2 * k);
+  const a = d.a0 + d.da * e;
+  p.faceX = Math.cos(a); p.faceZ = Math.sin(a);
+  const st = T.stopAt[d.kind];
+  if (k < st) { const q = 1 - k / st, sp = d.v0 * q * q; p.vx = d.ox * sp; p.vz = d.oz * sp; }
+  else { const sp = targetSpd * T.endSpd[d.kind] * (k - st) / (1 - st); p.vx = d.nx * sp; p.vz = d.nz * sp; }
+  if (d.t >= d.F) { p.dturnEnd = { nx: d.nx, nz: d.nz }; p.dturn = null; p.dturnCd = simFrame + Math.round(T.cd * 60); }
+}
+/** 턴 중 공: 발 앞 ballGap에 붙여 몸과 같이 돌림 (발바닥 끌기 = 옛 방향 앞 → 발밑 → 새 방향 앞 · 접기 = 몸 방향을 따라 돎) */
+function dturnBall(owner) {
+  const d = owner.dturn, T = DTURN;
+  const k = Math.min(1, d.t / d.F), e = k * k * (3 - 2 * k);
+  let tx, tz;
+  if (d.kind === 'drag') { const u = T.ballGap * (1 - 2 * e); tx = owner.x + d.ox * u; tz = owner.z + d.oz * u; if (u < 0) { tx = owner.x + d.nx * -u; tz = owner.z + d.nz * -u; } }
+  else { tx = owner.x + owner.faceX * T.ballGap; tz = owner.z + owner.faceZ * T.ballGap; }
+  const ex = tx - ball.x, ez = tz - ball.z, el = Math.hypot(ex, ez), mv = Math.min(el, T.ballMax);
+  const mx = el > 1e-6 ? ex / el * mv : 0, mz = el > 1e-6 ? ez / el * mv : 0;
+  ball.x += mx; ball.z += mz; ball.vx = mx; ball.vz = mz; ball.y = BALL_R; ball.vy = 0;
+}
+
 // ===================== 드리블 속도 3단계 (사용자 결정 · 숫자는 여기서 바꾸면 됨) =====================
 // ① 방향키만 = 걷는 정도의 가벼운 드리블(공을 발 가까이) ② E = 공 없이 뛸 때와 거의 같은 속도로 몰고 감 ③ E 도중 Shift = 공을 길게 차 두고 쫓아감 (쫓는 속도 = ②와 같음)
 // 속도 배율 = base + 드리블 능력치(statMul) × drib (최대 1) — 능력치 · 속력 · 가속력 차이는 그대로 반영

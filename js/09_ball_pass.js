@@ -365,11 +365,14 @@ function setpieceKickParams(p, action, power, preview = false) {
   else if (kind === 'drop') { side = 0; spinTop = 1.05; vyAdd = 0.05; spdK = 0.97; }
   const loftAdj = p.isBlue ? setLoft * 0.09 : 0;
   if (cross) {
-    const L = loftedLaunch(dist, power);
+    let L = loftedLaunch(dist, power), curlK = 1;
+    if (setpiece && setpiece.type === 'corner') { // 코너킥 크로스: 같은 곳에 CROSS_HEIGHT_K배 높이로 (오래 떠 있는 만큼 회전으로 더 휘지 않게 옆 회전을 줄임)
+      const T0 = L.T; L = loftHeightK(dist, L, CROSS_HEIGHT_K); curlK = Math.pow(T0 / L.T, CORNER_CURL_P);
+    }
     return {
       tx, tz, spd: L.spd * (0.96 + statMul(p, 'crossing') * 0.04) * (kind === 'knuckle' ? 1.03 : 1),
       lift: 0.05, vy: L.vy + loftAdj, isShot: false,
-      spin: { side: side * 0.8, top: kind === 'drop' ? 0.5 : -0.05 }, knuckle,
+      spin: { side: side * 0.8 * curlK, top: kind === 'drop' ? 0.5 : -0.05 }, knuckle,
     };
   }
   if (shot) {
@@ -622,12 +625,42 @@ function changeKicker() {
 //  짧은 패스 · 긴 패스 · 로빙(크로스) · 스루 · 로빙 스루 모두 doPass() 하나를 거침
 //  (사람 · AI 공통). 종류별로 '받을 선수 고르기 · 목표 지점 · 공 궤적 · 정확도'만 다름
 // =====================================================================
+// ===== 패스 세기 · 로빙 체공 · 크로스 높이 (사용자 요청) =====
+const PASS_SPEED_K = { short: 1.25 }; // 사람 S 짧은 패스(경기 중 게이지) 출발 속도 배율 — 받는 지점(게이지 거리)은 그대로, 더 빠르게 도착 · 멈추는 곳은 더 멂
+const LOB_AIR_K = 1.3;                // 사람 A 로빙(경기 중 게이지) 체공 시간 배율 — 떨어지는 지점 그대로 (중력은 그대로라 높이 약 1.69배)
+const CROSS_HEIGHT_K = 2.5;           // 모든 크로스 최고 높이 배율 (사람 A 크로스 · AI 크로스 · 코너킥 A) — 떨어지는 지점 그대로 (체공 약 1.6배)
+const CORNER_CURL_P = 0.75;           // 코너킥: 오래 떠 있는 만큼 옆 회전을 (예전 체공 ÷ 새 체공)^이 값 배로 줄여 떨어지는 곳을 예전과 맞춤 (측정으로 고른 값)
+const MEET_Y = 1.8;                   // 높아진 크로스 · 로빙 A를 받는 선수가 기다리는 곳 = 공이 내려오며 이 높이(m)가 되는 자리 (예전: 땅에 떨어지는 지점 — 가파르게 내려오는 공은 머리 높이를 약 3m 앞에서 지나감)
+
+/** 방금 찬 공(ball)이 내려오면서 처음 y ≤ h가 되는 곳 (실제 물리로) — 없으면 null */
+function loftMeetPoint(h) {
+  const st = { x: ball.x, z: ball.z, y: ball.y, vx: ball.vx, vy: ball.vy, vz: ball.vz, wx: ball.wx, wy: ball.wy, wz: ball.wz, knuckle: ball.knuckle, inGoal: 0 };
+  let up = false;
+  for (let i = 0; i < 400; i++) { stepBallPhysics(st); if (st.y > h + 0.3) up = true; if (up && st.vy < 0 && st.y <= h) return { x: st.x, z: st.z }; }
+  return null;
+}
+
+/** 띄운 공 L(같은 거리 d에 떨어지는 궤적)의 실제 최고 높이를 k배로 — 공기 저항 때문에 체공² 비례가 아니라서 실제 물리로 2번 맞춤 */
+function loftHeightK(d, L, k) {
+  const y0 = BALL_R + 0.05;
+  const peak = (spd, vy) => { const st = makeLaunch(0, 0, y0, 1, 0, spd, vy, null); let top = y0; for (let i = 0; i < 400 && st.vy > -0.001; i++) { stepBallPhysics(st); top = Math.max(top, st.y); } return top; };
+  const want = peak(L.spd, L.vy) * k;
+  let T = L.T * Math.sqrt(k), vy = 0, spd = L.spd;
+  for (let i = 0; i < 3; i++) {
+    vy = GRAVITY * (T - 1) / 2;
+    spd = airSpdFor(d, vy, 0, L.spd * L.T / T);
+    if (i === 2) break;
+    T = 1 + (T - 1) * Math.pow(want / peak(spd, vy), 0.55);
+  }
+  return { spd, vy, T };
+}
+
 /** 조정값 — 개발자 그라운드에서 실시간으로 바꿀 수 있음 */
 const TUNE = {
   short: { gMin: 5, gMax: 34, arrive: 0, minSpd: 0.5, err: 0.12, errPerM: 0.01 },
   long: { gMin: 14, gMax: 58, minD: 14, maxD: 62, arrive: 0, minSpd: 0.75, err: 0.28, errPerM: 0.022, lead: 2.6, maxSpd: 1.2, cone: 0.35 },
   lob: { gMin: 8, gMax: 55, minD: 8, maxD: 55, apex: 4.2, err: 0.2, errPerM: 0.014, cone: 0.3, slow: 1.25 }, // 예전 apex 2.6 · err 0.3 · errPerM 0.02 (더 높이 · 천천히 · 정확하게)
-  cross: { gMin: 12, gMax: 50, apex: 2.4, err: 0.4, errPerM: 0.02 },
+  cross: { gMin: 12, gMax: 50, apex: 2.4, err: 0.4, errPerM: 0.02 }, // 최고 높이는 CROSS_HEIGHT_K배 (loftHeightK)
   through: { gMin: 8, gMax: 42, err: 0.25, errPerM: 0.015, cone: 0.25 },
   lobThrough: { gMin: 12, gMax: 55, apex: 5.0, err: 0.28, errPerM: 0.018, beyond: 4, cone: 0.25 }, // 예전 apex 3.6 · err 0.4 · errPerM 0.025
   moveErr: 0.6,   // 패스하는 선수가 빠를수록 오차 (전력질주 = +60%)
@@ -882,6 +915,7 @@ function doPass(p, kind, power = 0.5, opts = {}) {
   let aim, kick, landT = 0, runTarget = null;
   // 띄운 공은 발 앞 0.9m에서 출발하므로 그만큼 빼고 계산 (낙하지점이 밀리지 않게)
   const Lf = (tx, tz, apex, T0 = 0) => { const [dx, dz] = norm2(tx - sx, tz - sz); return loftTo(sx + dx * off, sz + dz * off, tx, tz, apex, T0); };
+  const Lc = (tx, tz, T0 = 0) => loftHeightK(Math.max(0.5, Math.hypot(tx - sx, tz - sz) - off), Lf(tx, tz, TUNE.cross.apex, T0), CROSS_HEIGHT_K); // 크로스: 같은 곳에 CROSS_HEIGHT_K배 높이
 
   if (kind === 'short' || kind === 'long') {
     const c = TUNE[kind];
@@ -922,12 +956,12 @@ function doPass(p, kind, power = 0.5, opts = {}) {
     for (let i = 0; i < 3; i++) {
       a = predictAt(t, T / BALL_SPEED, 0.8, 7);
       a.x += atk * 1.2;
-      const fl = Lf(a.x, a.z, TUNE.cross.apex, (24 + Math.hypot(a.x - sx, a.z - sz) * 0.45) * crossT);
+      const fl = Lc(a.x, a.z, (24 + Math.hypot(a.x - sx, a.z - sz) * 0.45) * crossT);
       T = fl.T;
     }
     const [dx, dz] = norm2(a.x - sx, a.z - sz);
     aim = inField(...Object.values(jitter(a.x, a.z, dx, dz, passError(p, 'cross', Math.hypot(a.x - sx, a.z - sz), input ? dx * dir[0] + dz * dir[1] : 0.8, power, aiExtra))));
-    const f2 = Lf(aim.x, aim.z, TUNE.cross.apex, (24 + Math.hypot(aim.x - sx, aim.z - sz) * 0.45) * crossT);
+    const f2 = Lc(aim.x, aim.z, (24 + Math.hypot(aim.x - sx, aim.z - sz) * 0.45) * crossT);
     kick = [f2.spd, aim.x, aim.z, { lift: 0.05, vy: f2.vy }]; landT = f2.T;
   } else if (kind === 'through') {
     const lead = opts.lead || throughLeadPoint(p, t, power, input ? dir : [0, 0]);
@@ -948,7 +982,8 @@ function doPass(p, kind, power = 0.5, opts = {}) {
   } else return null;
 
   // 유저 패스: 세기와 거리는 받는 선수까지의 거리가 아니라 '게이지'로 정함 (방향만 받는 선수 쪽)
-  if (isUser && phase === 'play' && PASS_GAUGE[kind]) {
+  const userGauge = isUser && phase === 'play' && !!PASS_GAUGE[kind];
+  if (userGauge) {
     const [g0, g1] = PASS_GAUGE[kind];
     const gp = kind === 'through' || kind === 'lobThrough' ? power * THROUGH_GAUGE_K : power; // 스루패스는 게이지 75%로
     let dg = lerp(g0, g1, clamp(gp, 0, 1)) * (0.96 + passSkill(p, kind) * 0.05);
@@ -959,9 +994,10 @@ function doPass(p, kind, power = 0.5, opts = {}) {
     aim = inField(sx + ux * dg, sz + uz * dg, 0.6);
     const d3 = Math.hypot(aim.x - sx, aim.z - sz);
     if (kind === 'short' || kind === 'long' || kind === 'through') {
-      kick = [rollV0((d3 - off) * 1.25 + 3), aim.x, aim.z, {}]; // 게이지 거리에 힘 있게 도착하고 조금 더 굴러가 멈추도록 (실제 물리로 계산)
+      kick = [rollV0((d3 - off) * 1.25 + 3) * (PASS_SPEED_K[kind] || 1), aim.x, aim.z, {}]; // 게이지 거리에 힘 있게 도착하고 조금 더 굴러가 멈추도록 (실제 물리로 계산) · S는 PASS_SPEED_K배 빠르게
     } else {
-      const f3 = Lf(aim.x, aim.z, TUNE[kind].apex);
+      let f3 = kind === 'cross' ? Lc(aim.x, aim.z) : Lf(aim.x, aim.z, TUNE[kind].apex);
+      if (kind === 'lob') f3 = Lf(aim.x, aim.z, TUNE.lob.apex, f3.T * LOB_AIR_K); // 로빙 A: 같은 곳에 더 오래 떠서
       kick = [f3.spd, aim.x, aim.z, { lift: 0.05, vy: f3.vy }]; landT = f3.T;
     }
     if (runTarget) runTarget = { x: aim.x, z: aim.z, ttl: runTarget.ttl };
@@ -972,7 +1008,10 @@ function doPass(p, kind, power = 0.5, opts = {}) {
   emitEvent('pass', { kind, from: p, to: t, msg: `${PASS_NAME[kind]} ${pname2(p)} → ${pname2(t)}` });
   // 5. 받는 선수는 도착 예상 지점으로
   t.expectPass = 110;
-  if (landT) t.lobLand = { x: aim.x, z: aim.z, ttl: Math.ceil(landT + 20) };
+  if (landT) {
+    const m = kind === 'cross' || (kind === 'lob' && userGauge) ? loftMeetPoint(MEET_Y) : null; // 높아진 크로스 · 로빙 A: 공이 받을 높이로 내려오는 곳에서 기다림
+    t.lobLand = { x: m ? m.x : aim.x, z: m ? m.z : aim.z, ttl: Math.ceil(landT + 20) };
+  }
   if (runTarget) t.runTarget = runTarget;
   if (p.isBlue) { pendingReceiver = t; if (isUser) setActive(t); }
   return t;

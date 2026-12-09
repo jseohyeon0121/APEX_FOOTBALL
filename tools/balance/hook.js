@@ -34,7 +34,8 @@
   wrap('checkFouls', (f, t, a) => { inCharge = true; try { return f.apply(t, a); } finally { inCharge = false; } });
   wrap('awardFoul', (f, t, a) => { inc(inCharge ? 'foulCharge' : 'foulTackle'); if (a[4]) inc('yellowAsk'); return f.apply(t, a); });
   wrap('issueCard', (f, t, a) => { inc(a[1] ? 'yellow' : 'red'); return f.apply(t, a); });
-  wrap('tryHeading', (f, t, a) => { const r = f.apply(t, a); if (r) inc('header'); return r; });
+  wrap('tryHeading', (f, t, a) => { const cr = ball.pass && ball.pass.kind === 'cross' ? ball.pass.team : null; const r = f.apply(t, a); if (r) { inc('header'); if (cr !== null) inc(a[0].isBlue === cr ? 'crossHeadAtt' : 'crossHeadDef'); } return r; });
+  wrap('gkCatch', (f, t, a) => { const cr = ball.pass && ball.pass.kind === 'cross'; const r = f.apply(t, a); if (cr && ball.holdByGk === a[0]) inc('crossGk'); return r; }); // 크로스를 키퍼가 잡음
   wrap('tackleChance', (f, t, a) => { if (a[2] === 'auto') inc('bodyTry'); return f.apply(t, a); }); // 예전 버전 (몸으로 뺏기 = 확률)
   wrap('bodyDuelWon', (f, t, a) => { inc('bodyTry'); if (C && B.trace) (C.duel ||= []).push(+duelMargin(...a).toFixed(3)); return f.apply(t, a); }); // 새 버전 (몸으로 뺏기 = 공까지 거리)
   wrap('cardYellow', (f, t, a) => { if (C && B.trace) (C.card ||= []).push(+cardPts(...a).toFixed(3)); return f.apply(t, a); });
@@ -52,9 +53,11 @@
     const K = CARD;
     return (behind ? K.behind : 0) + (slide ? K.slide : 0) + foulImpact(off, vic) * K.impactK + (statMul(off, 'aggression') - 0.65) * K.aggK;
   }
-  window.onGameEvent = e => {
+  onGameEvent = e => { // 게임의 let onGameEvent (window 속성이 아니라서 window.onGameEvent로는 연결 안 됨)
     if (!C) return;
     if (e.type === 'aerial') { inc('aerial'); if (e.won) inc('aerialDef'); }
+    else if (e.type === 'pass' && e.kind === 'cross') inc('cross');
+    else if (e.type === 'pass_result' && e.kind === 'cross') inc('cross_' + e.result);
     else if (e.type === 'tackle_start') inc('tackleTry');
     else if (e.type === 'tackle_win') { inc('tackleWin'); frameTackle = true; }
     else if (e.type === 'tackle_fail') inc('tackleFail');

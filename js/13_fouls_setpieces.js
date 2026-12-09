@@ -141,6 +141,7 @@ function steerHuman(p, dx, dz, targetSpd, dtSec, drib) {
   const agi = (T.lo + sm(p, 'agility') * T.agi + sm(p, 'balance') * T.bal) * (drib ? 0.85 + sm(p, 'dribbling') * T.drib : 1); // 민첩성 · 밸런스 (공을 몰면 드리블)
   const turnRate = 1 - Math.pow(0.9, dtSec * 60 * agi);
   let [sx, sz] = [dx, dz];
+  if (drib && dturnTry(p, dx, dz)) { dturnBody(p, targetSpd); return; } // 반대 방향 턴 (DTURN)
   if (drib) {
     // 드리블: 공은 터치 때만 방향이 바뀜 → 방향키를 틀면 먼저 공이 굴러갈 자리로 가서(공 뒤쪽) 새 방향으로 터치
     p.dribAim = { x: dx, z: dz, f: simFrame };
@@ -155,7 +156,8 @@ function steerHuman(p, dx, dz, targetSpd, dtSec, drib) {
   const cur = Math.hypot(p.vx, p.vz);
   const blend = targetSpd > cur ? STAT_FX.accel.lo + statMul(p, 'accel') * STAT_FX.accel.k : 0.35; // 가속력: 최고 속력까지 걸리는 시간
   // 공을 몰며 크게 꺾으면(좌우 연타 · 반대로) 속도를 줄여 공을 발에 붙여 둠
-  const turnK = drib && (p.faceX * dx + p.faceZ * dz) < DRIBBLE.turnSlowCos ? DRIBBLE.turnSlow : 1;
+  // (반대 방향 턴을 하려고 공에 다가가는 중(dturnWant)엔 줄이지 않음 — 줄이면 앞서 굴러가는 공을 못 따라잡아 턴이 안 나왔음)
+  const turnK = drib && p.dturnWant !== simFrame && (p.faceX * dx + p.faceZ * dz) < DRIBBLE.turnSlowCos ? DRIBBLE.turnSlow : 1;
   const next = lerp(cur, targetSpd * turnK, blend);
   p.vx = p.faceX * next;
   p.vz = p.faceZ * next;
@@ -295,7 +297,8 @@ function updatePlayer(p, isActive, dtSec) {
         const cur = Math.hypot(p.vx, p.vz);
         const next = (dx || dz) ? lerp(cur, targetSpd, 0.2) : cur * 0.75;
         p.vx = p.faceX * next; p.vz = p.faceZ * next;
-      } else if (dx || dz) steerHuman(p, dx, dz, targetSpd, dtSec, ball.owner === p && !ball.holdByGk);
+      } else if (p.dturn) dturnBody(p, targetSpd); // 반대 방향 턴 중 (방향키를 떼도 끝까지)
+      else if (dx || dz) steerHuman(p, dx, dz, targetSpd, dtSec, ball.owner === p && !ball.holdByGk);
       else { p.vx *= 0.75; p.vz *= 0.75; }
     }
   } else if (ctHold(p)) { /* 조작 튜토리얼: 표시된 자리에 서 있음 */ }

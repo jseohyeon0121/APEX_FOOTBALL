@@ -430,6 +430,24 @@ function animatePlayer(p) {
     armO.rotation.x = -0.5; armO.rotation.z = left ? -0.85 : 0.85;
     lean -= 0.18 * Math.sin(t * Math.PI);
   }
+  let turnDip = 0;
+  if (p.dturn && !(p.kickAnim > 0)) {
+    // 드리블 반대 방향 턴 (DTURN): 발바닥 끌기 = 주발을 공 위로 뻗었다가 몸 쪽 · 뒤로 끌어옴 · 접기 = 무릎을 굽혀 낮추며 주발로 공을 감싸 돌림(인사이드 = 몸 안쪽으로 · 아웃사이드 = 바깥으로) · 두 팔은 옆으로 벌려 균형
+    const d = p.dturn, k = Math.min(1, d.t / d.F), sw = Math.sin(k * Math.PI), left = d.left;
+    const leg = left ? u.legL : u.legR, other = left ? u.legR : u.legL, out = left ? 1 : -1; // 다리 z 회전: 왼다리 + / 오른다리 − = 바깥
+    if (d.kind === 'drag') {
+      leg.rotation.x = lerp(-0.6, 0.3, k * k * (3 - 2 * k)); other.rotation.x = 0.05;
+      if (left) { kneeL = 0.25 + 0.45 * sw; kneeR = 0.35; } else { kneeR = 0.25 + 0.45 * sw; kneeL = 0.35; }
+      leg.rotation.z = 0; lean = lean * (1 - sw) - 0.06 * sw; turnDip = 0.05 * sw;
+    } else {
+      leg.rotation.x = -0.5 * sw; other.rotation.x = 0.15 * sw;
+      leg.rotation.z = (d.inside ? -0.45 : 0.4) * out * sw;
+      if (left) { kneeL = 0.45 * sw + 0.2; kneeR = 0.55 * sw + 0.2; } else { kneeR = 0.45 * sw + 0.2; kneeL = 0.55 * sw + 0.2; }
+      lean = lerp(lean, 0.12, sw); turnDip = 0.1 * sw;
+    }
+    u.armL.rotation.x *= 1 - sw; u.armR.rotation.x *= 1 - sw;
+    u.armL.rotation.z = 0.12 + 0.55 * sw; u.armR.rotation.z = -0.12 - 0.55 * sw;
+  } else if (p.role !== 'GK') { u.legL.rotation.z *= 0.6; u.legR.rotation.z *= 0.6; } // 턴 뒤 다리 옆 벌림을 되돌림
   // 키퍼 다이빙: 몸을 옆으로 날리며 두 팔을 머리 위(날아가는 쪽)로 쭉 뻗음 · 높은 공은 덜 눕고 더 높이
   let armsUp = false;
   if (p.role === 'GK') {
@@ -453,6 +471,7 @@ function animatePlayer(p) {
   }
   // 걸음마다 살짝 오르내림 (발이 땅을 밀 때 높아짐)
   u.rig.position.y = (p.jumpY || 0) + (u.glb ? 0 : Math.abs(Math.cos(ph)) * ANIM.bob * amp * (1 + (SP.bob - 1) * sk)); // 새 모델은 달리기 동작 파일에 오르내림이 들어 있음
+  u.rig.position.y -= turnDip; // 턴할 때 무릎을 굽혀 살짝 낮아짐
   if (p.cheer > 0) {
     const w = Math.sin(simTime / 140 + p.num) * 0.25;
     u.armL.rotation.x = -2.7 * Math.min(1, p.cheer) + w;

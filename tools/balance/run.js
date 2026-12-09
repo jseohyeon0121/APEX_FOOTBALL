@@ -57,6 +57,7 @@ function summarize(R) {
       '태클 시도': +evM('tackleTry').toFixed(2), '태클 성공': +evM('tackleWin').toFixed(2),
       '파울(태클/몸)': +evM('foulTackle').toFixed(2), '파울(차징)': +evM('foulCharge').toFixed(2),
       헤딩: +evM('header').toFixed(2), 공중볼경합: +evM('aerial').toFixed(2), '공중볼 수비 승': +evM('aerialDef').toFixed(2),
+      크로스: +evM('cross').toFixed(2), '크로스 성공': +(evM('cross_success') + evM('cross_success_other')).toFixed(2), '크로스 가로채기': +evM('cross_intercept').toFixed(2), '크로스 공격 헤딩': +evM('crossHeadAtt').toFixed(2), '크로스 수비 헤딩': +evM('crossHeadDef').toFixed(2), '크로스 키퍼 잡음': +evM('crossGk').toFixed(2),
       '첫 터치 튐': +evM('heavyTouch').toFixed(2), '드리블 놓침': +evM('dribLose').toFixed(2), 루즈볼: +evM('loose').toFixed(2),
     },
     오류: R.filter(r => r.err).map(r => r.err).slice(0, 3),

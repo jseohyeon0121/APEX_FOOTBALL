@@ -90,7 +90,8 @@ function updateLobbyPlay() {
   const owns = !lobby.shot;
   if (owns) { ball.owner = p; ball.holdByGk = null; }
   p.sprinting = sprint && moving;
-  if (moving) steerHuman(p, dx, dz, humanTopSpeed(p, sprint), FIXED_DT, owns);
+  if (p.dturn) dturnBody(p, humanTopSpeed(p, sprint)); // 반대 방향 턴 중 (경기와 같음)
+  else if (moving) steerHuman(p, dx, dz, humanTopSpeed(p, sprint), FIXED_DT, owns);
   else { p.vx *= 0.75; p.vz *= 0.75; }
   const A = LOBBY.area;
   const nx = clamp(p.x + p.vx, A.x0, A.x1), nz = clamp(p.z + p.vz, -A.z, A.z); // 중앙선 · 골라인 · 터치라인에서 막힘

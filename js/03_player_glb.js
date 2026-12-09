@@ -21,6 +21,19 @@ const MODEL3D = {
   // 옷감 · 끝 마감 무늬 (시험 페이지 tools/anim_lab/test.js FABRIC · FINISH와 같은 값)
   fabric: { wrTile: 0.5, wrAmp: 0.012, knitTile: 0.012, knitAmp: 0.00035, shade: 0.22,
     rough: [0.82, 0.88, 0.78, 0.9, 0.9, 0.42, 0.5, 0.75, 0.55, 0.88], knit: [1, 0.6, 0.9, 1.3, 0.6, 0.12, 0.08, 0, 0, 0.6] },
+  // 걸음 모양 (사용자 요청 '동작 자연스럽게 · 걷기/달리기 확실히 구분' — 겉모습만, 이동 속도 · 판정 그대로) — 임의로 정한 값
+  //  보폭(leg) = 다리 흔드는 폭 배율(걸음 평균 자세 기준) → 재생 빠르기 = 속도 ÷ (동작 자체 속도 × leg) 라서 보폭이 크면 걸음 수가 줄고 발은 안 미끄러짐
+  //  arm = 팔 흔드는 폭 · elbow = 팔꿈치를 더 굽힘(°) · lean = 상체 앞 숙임을 더함(°, − = 세움) · bob = 몸 오르내림 배율
+  gait: {
+    walkMax: 1.6,     // m/s(게임 시간) — 이보다 느리면 걷기 동작만 (그 위로 느린 조깅 · 조깅과 섞음)
+    blend: 7,         // 서기 · 걷기 · 조깅 · 질주 비중이 바뀌는 빠르기 (1초에) — 갑자기 바뀌지 않게
+    jog: { leg: 0.94, arm: 0.45, elbow: -8, lean: -10, bob: 1 },      // 방향키 = 가벼운 달리기: 보폭 · 팔 작게 · 상체 세움
+    sprint: { leg: 1.3, arm: 1.3, elbow: 14, lean: -6, bob: 1 },      // E 질주: 보폭 · 팔 크게 · 팔꿈치 더 굽힘 (상체는 동작 자체가 많이 숙여서 조금 세움)
+    // bob(오르내림 배율)은 1 = 동작 그대로 — 줄이면 디딤발이 땅에서 떠서 미끄러져 보임 (다리 길이를 다시 맞추는 계산이 없어서)
+    accLean: 1.1, accMax: 9,   // 빨라질 때 앞으로 · 느려질 때 뒤로 기울기: 가속 1m/s²당 °, 최대 °
+    roll: 0.9, rollMax: 7,     // 돌 때 안쪽으로 기울기: 옆 가속 1m/s²당 °, 최대 °
+    smooth: 10,                // 기울기가 따라가는 빠르기 (1초에)
+  },
   finish: { ribPitch: 0.0045, ribAmp: 0.0005, ribShade: 0.14, stitchHalf: 0.0006, stitchDash: 0.004, stitchOn: 0.62, stitchDark: 0.42, stitchDepth: 0.0004 },
 };
 let animDt = 1 / 60; // 이번 화면에서 흐른 게임 시간(초) — loop가 매 화면 정함 (동작 재생용)
@@ -164,6 +177,7 @@ const glbHairCache = new Map();
 const glbHairMat = hex => { if (!glbHairCache.has(hex)) glbHairCache.set(hex, new THREE.MeshStandardMaterial({ color: hex, roughness: 0.9 })); return glbHairCache.get(hex); };
 
 // ===================== 모델 준비 (불러온 파일 → 공통 틀) =====================
+const GAIT_BONES = ['thigh_l', 'calf_l', 'foot_l', 'thigh_r', 'calf_r', 'foot_r', 'upperarm_l', 'lowerarm_l', 'upperarm_r', 'lowerarm_r'];
 const GLB_PROC = ['pelvis', 'spine_01', 'spine_02', 'spine_03', 'neck_01', 'Head', 'clavicle_l', 'upperarm_l', 'lowerarm_l', 'hand_l', 'clavicle_r', 'upperarm_r', 'lowerarm_r', 'hand_r',
   'thigh_l', 'calf_l', 'foot_l', 'ball_l', 'thigh_r', 'calf_r', 'foot_r', 'ball_r']; // 예전 동작을 옮겨 받는 뼈 (부모 → 자식 순서)
 // 새 뼈 → 예전 모델 뼈 (BONE_DEF) : 예전 뼈가 돈 만큼 같이 돎
@@ -227,7 +241,23 @@ function initGlb({ player, anims }) {
   const CLIP = Object.fromEntries(anims.animations.map(c => [c.name, c]));
   // 골반을 붙여 둘 자리 = 서기 동작의 골반 (이 뼈대는 골반 좌표 x = 옆 · y = 앞뒤 · z = 높이)
   const hipV = CLIP.idle?.tracks.find(t => /pelvis\.position$/.test(t.name))?.values, PIN = { x: hipV ? hipV[0] : 0, y: hipV ? hipV[1] : 0 };
+  // 걸음 모양용: 반복 동작마다 뼈의 걸음 평균 자세 (다리 · 팔 흔드는 폭을 이 자세 기준으로 늘리고 줄임) · 골반 평균 높이 · 팔꿈치 굽히는 축
+  const GAIT = {}, avgQ = (tr, dur) => { const I = tr.createInterpolant(), acc = [0, 0, 0, 0], r = []; for (let i = 0; i < 24; i++) { const v = I.evaluate(dur * i / 24); const sg = i && (v[0] * acc[0] + v[1] * acc[1] + v[2] * acc[2] + v[3] * acc[3]) < 0 ? -1 : 1; for (let j = 0; j < 4; j++) acc[j] += v[j] * sg; } return new THREE.Quaternion(...acc).normalize(); };
+  for (const cn of ['walk', 'mx_jog', 'jog', 'sprint']) {
+    const C = CLIP[cn]; if (!C) continue; const q = {}; let pz = null;
+    for (const tr of C.tracks) { const [bn, prop] = tr.name.split('.'); if (prop === 'quaternion' && GAIT_BONES.includes(bn)) q[bn] = avgQ(tr, C.duration); if (bn === 'pelvis' && prop === 'position') { let sum = 0; const I = tr.createInterpolant(); for (let i = 0; i < 24; i++) sum += I.evaluate(C.duration * i / 24)[2]; pz = sum / 24; } }
+    GAIT[cn] = { q, pz };
+  }
+  // 팔꿈치 굽히는 축 (아래팔 뼈 기준): 기본 자세의 위팔 → 아래팔 → 손 방향에서 구함 (굽히면 손이 앞 · 위로)
+  const elbowAxis = {};
+  for (const sd of ['l', 'r']) {
+    const lo = tpl.getObjectByName('lowerarm_' + sd), u0 = wp('lowerarm_' + sd).sub(wp('upperarm_' + sd)).normalize(), h0 = wp('hand_' + sd).sub(wp('lowerarm_' + sd)).normalize();
+    const fwd = new THREE.Vector3(0, 0, 1), axW = new THREE.Vector3().crossVectors(u0, fwd).normalize(); // 몸 앞(+z 모델 공간)으로 굽히는 축
+    const qW = new THREE.Quaternion(); lo.getWorldQuaternion(qW); elbowAxis[sd] = axW.applyQuaternion(qW.invert()).normalize();
+    if (h0.lengthSq() < 0.5) elbowAxis[sd].set(1, 0, 0);
+  }
   return {
+    GAIT, elbowAxis,
     tpl, M, CM: META.clips, CLIP, PART: APX.parts, CLOTH: APX.cloth, NP: Object.keys(APX.parts).length,
     scale: MODEL3D.height / top, headPos, faceLocal: upright('Head'), chestLocal: upright('spine_03'),
     Wref, WrestRoot, PARENT, palm, PIN, tex: glbFabricTex(),
@@ -311,7 +341,7 @@ const GLB_LOOPS = ['idle', 'walk', 'mx_jog', 'jog', 'sprint', 'off_idle', 'gk_id
 const _gq = new THREE.Quaternion(), _gq2 = new THREE.Quaternion();
 /** 이 선수가 지금 예전 동작(차기 · 태클 · 다이빙 등)을 해야 하나 (동작 파일이 없는 자세 · 동작 파일이 끝난 뒤) */
 function glbProcPose(p) {
-  return p.kickAnim > 0 || !!p.tackle || p.dive > 0 || p.lying > 0 || p.cheer > 0 || p.crouch > 0 || p.stun > 0 || p.shake > 0 || !!p.whistle
+  return p.kickAnim > 0 || !!p.dturn || !!p.tackle || p.dive > 0 || p.lying > 0 || p.cheer > 0 || p.crouch > 0 || p.stun > 0 || p.shake > 0 || !!p.whistle
     || !!carryOf(p) || (p.role === 'GK' && (p.gkPose === 'spread' || p.gkPose === 'up'));
 }
 /**
@@ -390,9 +420,11 @@ function driveGlb(p, u) {
   // ---- 반복 동작: 속도 → 서기 · 걷기 · 느린 조깅 · 조깅 비중, E 질주(p.sprK)는 질주 동작
   const w = { idle: 0, walk: 0, mx_jog: 0, jog: 0, sprint: 0, off_idle: 0, gk_idle: 0, gk_side: 0, gk_side_R: 0 }, sk = p.sprK || 0;
   const MJ = A.slowJog && g.acts.mx_jog ? CM.mx_jog.travelSpeed : 0;
+  const GT = MODEL3D.gait, WM = Math.max(NAT.walk, Math.min(GT.walkMax, (MJ || NAT.jog) - 0.3)); // 걷기 동작만 쓰는 속도 상한
   if (s < MODEL3D.idleSpeed) w.idle = 1;
   else if (s < NAT.walk) { const k = (s - MODEL3D.idleSpeed) / (NAT.walk - MODEL3D.idleSpeed); w.idle = 1 - k; w.walk = k; }
-  else if (MJ && s < MJ) { const k = (s - NAT.walk) / (MJ - NAT.walk); w.walk = 1 - k; w.mx_jog = k; }
+  else if (s < WM) w.walk = 1;
+  else if (MJ && s < MJ) { const k = (s - WM) / (MJ - WM); w.walk = 1 - k; w.mx_jog = k; }
   else if (s < NAT.jog) { const a = MJ ? 'mx_jog' : 'walk', s0 = MJ || NAT.walk, k = (s - s0) / (NAT.jog - s0); w[a] = 1 - k; w.jog = k; }
   else w.jog = 1;
   if (sk > 0) { for (const n in w) w[n] *= 1 - sk; w.sprint = sk; }
@@ -403,10 +435,18 @@ function driveGlb(p, u) {
     const lat = ((p.vx || 0) * (p.faceZ || 0) - (p.vz || 0) * (p.faceX || 0)) * 60; // + = 몸 왼쪽
     if (Math.abs(lat) > A.sideK * s) { const k = clamp((s - A.side[0]) / 0.4, 0, 1); for (const n in w) w[n] *= 1 - k; w[lat > 0 ? 'gk_side' : 'gk_side_R'] = k; }
   }
-  // 걸음 주기 맞추기: 걷기 · 느린 조깅 · 조깅 · 질주를 같은 걸음 위상으로 (발이 미끄러지지 않게 속도 ÷ 동작 자체 속도로 재생)
+  // 비중을 부드럽게 (서기 ↔ 걷기 ↔ 조깅 ↔ 질주가 한 화면에 확 바뀌지 않게)
+  const ws = g.wSm || (g.wSm = { ...w }), bk = Math.min(1, dt * GT.blend);
+  for (const n in w) { ws[n] = (ws[n] ?? w[n]) + (w[n] - (ws[n] ?? w[n])) * bk; }
+  let wsum = 0; for (const n in ws) wsum += ws[n]; if (wsum > 1e-4) for (const n in w) w[n] = ws[n] / wsum;
+  // 걸음 모양: 방향키(가벼운 달리기) ↔ E(질주) — 뛰는 비중(runW)만큼만
+  const runW = (w.jog + w.sprint + w.mx_jog * 0.5), spW = w.sprint / Math.max(1e-4, w.jog + w.sprint + w.mx_jog), J = GT.jog, SPR = GT.sprint;
+  const gl = (k) => 1 + (lerp(J[k], SPR[k], spW) - 1) * runW, ga = (k) => lerp(J[k], SPR[k], spW) * runW;
+  const legA = gl('leg'), armA = gl('arm'), bobA = gl('bob');
+  // 걸음 주기 맞추기: 걷기 · 느린 조깅 · 조깅 · 질주를 같은 걸음 위상으로 (발이 미끄러지지 않게 속도 ÷ (동작 자체 속도 × 보폭 배율)로 재생)
   const natOf = n => (n === 'mx_jog' ? MJ : NAT[n]);
   let cyc = 0;
-  for (const n of ['walk', 'mx_jog', 'jog', 'sprint']) if (w[n] > 0) cyc += w[n] * clamp(s / natOf(n), MODEL3D.rateMin, MODEL3D.rateMax) / CM[n].dur;
+  for (const n of ['walk', 'mx_jog', 'jog', 'sprint']) if (w[n] > 0) cyc += w[n] * clamp(s / (natOf(n) * (n === 'walk' ? 1 : legA)), MODEL3D.rateMin, MODEL3D.rateMax) / CM[n].dur;
   const wl = w.walk + w.mx_jog + w.jog + w.sprint; if (wl > 0) cyc /= wl;
   g.phase = (g.phase + cyc * dt) % 1; g.idleT += dt;
   if (w.gk_side || w.gk_side_R) g.sideT += dt * clamp(s / CM.gk_side.travelSpeed, MODEL3D.rateMin, MODEL3D.rateMax);
@@ -430,6 +470,7 @@ function driveGlb(p, u) {
     a.setEffectiveWeight(wn);
   }
   g.mixer.update(0);
+  glbGaitShape(p, g, w, W1, dt, legA, armA, bobA, ga('elbow'), ga('lean'), s);
   // 골반 앞뒤(y) · 옆(x) 이동 지우기 (게임이 선수 자리를 움직이므로 — 느린 조깅 · 옆걸음 · 다이빙 · 쓰러지기)
   const pinK = (w.mx_jog + w.gk_side + w.gk_side_R) * (1 - W1) + (g.one?.pin ? W1 : 0);
   if (pinK > 0.001) { const P = g.B.pelvis.position; P.x = lerp(P.x, G.PIN.x, pinK); P.y = lerp(P.y, G.PIN.y, pinK); } // 높이(z)는 동작 그대로
@@ -453,6 +494,46 @@ function driveGlb(p, u) {
     g.B[n].quaternion.slerp(_gq, pw);
   }
   g.B.pelvis.position.lerp(g.hipRest, pw);
+}
+
+const _gaR = new THREE.Quaternion(), _gaQ = new THREE.Quaternion(), _gaAx = new THREE.Vector3(1, 0, 0);
+/** 걸음 모양 (겉모습만): 반복 동작을 섞은 결과에 — 다리 · 팔 흔드는 폭 · 팔꿈치 · 상체 숙임 · 오르내림 · 가속/회전 기울기 */
+function glbGaitShape(p, g, w, W1, dt, legA, armA, bobA, elbowAdd, leanAdd, s) {
+  const G = GLB, GT = MODEL3D.gait, B = g.B, k = 1 - W1;
+  // 가속 · 회전 기울기 (속도 변화로 계산, 부드럽게)
+  const vx = (p.vx || 0) * 60, vz = (p.vz || 0) * 60;
+  if (g.pv && dt > 0) {
+    const ax = (vx - g.pv[0]) / dt, az = (vz - g.pv[1]) / dt, sp = Math.hypot(vx, vz);
+    const fx = sp > 0.3 ? vx / sp : (p.faceX || 1), fz = sp > 0.3 ? vz / sp : (p.faceZ || 0);
+    const along = ax * fx + az * fz, side = -ax * fz + az * fx; // side + = 몸 왼쪽으로 꺾음
+    const tl = clamp(along * GT.accLean, -GT.accMax, GT.accMax), tr = clamp(side * GT.roll * Math.min(1, sp / 3), -GT.rollMax, GT.rollMax);
+    const sm = Math.min(1, dt * GT.smooth);
+    g.accLean = lerp(g.accLean || 0, tl, sm); g.roll = lerp(g.roll || 0, tr, sm);
+  }
+  g.pv = [vx, vz];
+  if (k < 0.01) return;
+  // 다리 · 팔 흔드는 폭: 섞인 반복 동작들의 걸음 평균 자세 기준으로 늘리고 줄임
+  const loco = w.walk + w.mx_jog + w.jog + w.sprint;
+  if (loco > 0.01) {
+    for (const bn of GAIT_BONES) {
+      const A = bn.startsWith('thigh') || bn.startsWith('calf') || bn.startsWith('foot') ? legA : armA;
+      if (Math.abs(A - 1) < 0.005) continue;
+      _gaR.set(0, 0, 0, 0); let first = null;
+      for (const cn of ['walk', 'mx_jog', 'jog', 'sprint']) { const q = w[cn] > 0 && G.GAIT[cn]?.q[bn]; if (!q) continue; if (!first) first = q; const sg = first.dot(q) < 0 ? -w[cn] : w[cn]; _gaR.x += q.x * sg; _gaR.y += q.y * sg; _gaR.z += q.z * sg; _gaR.w += q.w * sg; }
+      if (!first) continue; _gaR.normalize();
+      const Aeff = 1 + (A - 1) * Math.min(1, loco) * k;
+      _gaQ.copy(_gaR).slerp(B[bn].quaternion, Aeff); B[bn].quaternion.copy(_gaQ);
+    }
+    // 오르내림
+    let pz = 0, pw = 0; for (const cn of ['walk', 'mx_jog', 'jog', 'sprint']) if (w[cn] > 0 && G.GAIT[cn]?.pz != null) { pz += G.GAIT[cn].pz * w[cn]; pw += w[cn]; }
+    if (pw > 0.01) { pz /= pw; const P = B.pelvis.position; P.z = pz + (P.z - pz) * (1 + (bobA - 1) * Math.min(1, loco) * k); }
+    // 팔꿈치 더 굽힘 (+) / 펌 (−)
+    if (Math.abs(elbowAdd) > 0.1) for (const sd of ['l', 'r']) { _gaQ.setFromAxisAngle(G.elbowAxis[sd], elbowAdd * Math.PI / 180 * k); B['lowerarm_' + sd].quaternion.multiply(_gaQ); }
+  }
+  // 상체 숙임 (걸음 모양 + 가속) · 회전 기울기 (뼈대 좌표: x = 옆 축 → 앞뒤로 숙임, y = 앞 축 → 옆으로 기울임)
+  const lean = (leanAdd + (g.accLean || 0)) * k, roll = (g.roll || 0) * k;
+  if (Math.abs(lean) > 0.05) { _gaAx.set(1, 0, 0).applyQuaternion(_gaR.copy(B.pelvis.quaternion).invert()); _gaQ.setFromAxisAngle(_gaAx, lean * Math.PI / 180); B.spine_01.quaternion.premultiply(_gaQ); } // 옆 축(뼈대 x)을 골반 뼈 좌표로 바꿔서
+  if (Math.abs(roll) > 0.05) { _gaQ.setFromAxisAngle(_gaAx.set(0, 1, 0), roll * Math.PI / 180); B.pelvis.quaternion.premultiply(_gaQ); }
 }
 
 // ===================== 시작: 모델 준비 =====================
