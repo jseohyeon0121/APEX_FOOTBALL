@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SP 선수 능력치 입력</title>
+<link rel="stylesheet" href="../fonts/pretendard/pretendard.css">
+<style>
+:root{--navy:#0b0a08;--panel:#17150f;--line:rgba(230,194,90,.22);--muted:#b9ad8f;--gold:#e6c25a;--gold2:#b8891c}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 50% 0,#2a2418,#0b0a08 60%) fixed;color:#fbf7ea;font-family:Pretendard,'Malgun Gothic',sans-serif}
+header{position:sticky;top:0;z-index:5;background:#0e0d0a;border-bottom:1px solid var(--line);padding:12px 18px;display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+h1{font-size:19px;margin:0}h1 b{background:linear-gradient(180deg,#fff6d5,#e6c25a 55%,#a87b18);-webkit-background-clip:text;background-clip:text;color:transparent}.prog{color:var(--muted);font-size:13px}.gap{flex:1}
+button{font-family:inherit;border:0;border-radius:999px;padding:8px 16px;font-weight:800;cursor:pointer}
+.b1{background:linear-gradient(90deg,#8d6510,#e6c25a,#fff1c2,#e6c25a,#8d6510);color:#0a0a0b}.b2{background:#2a2620;color:#f4dc8a;border:1px solid var(--line)}
+.wrap{display:grid;grid-template-columns:260px 1fr;gap:16px;padding:16px 18px;align-items:start}
+.side{display:flex;flex-direction:column;gap:12px;position:sticky;top:70px}
+.list{display:flex;flex-direction:column;gap:6px}
+.pl{display:flex;align-items:center;gap:8px;padding:8px 10px;border-radius:10px;background:var(--panel);border:1px solid var(--line);cursor:pointer;color:#fbf7ea;text-align:left}
+.pl.on{border-color:var(--gold);box-shadow:0 0 0 1px var(--gold) inset}.ps{font-size:11px;font-weight:900;background:#2a2620;color:#f4dc8a;border-radius:4px;padding:1px 5px}
+.pl .nm{flex:1;font-weight:700}.pl .st{font-size:11px;color:var(--muted)}.pl .st.ok{color:#4ade80}
+#prev{display:grid;place-items:center;padding:18px 0;border-radius:14px;background:radial-gradient(ellipse at 50% 45%,#3a3226,#0b0a08 70%);border:1px solid var(--line)}
+.pvl{font-size:12px;color:var(--muted);text-align:center}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px 18px}
+.top{display:flex;gap:14px;align-items:center;margin-bottom:12px}.top h2{margin:0;font-size:22px}.ovr{font-size:30px;font-weight:900;color:var(--gold)}.ovrl{font-size:12px;color:var(--muted)}
+.info{display:grid;grid-template-columns:repeat(4,minmax(110px,1fr));gap:8px;margin-bottom:14px}
+label{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--muted);font-weight:700}
+input,select{font-family:inherit;font-size:15px;padding:6px 8px;border-radius:8px;border:1px solid var(--line);background:#0e0d0a;color:#fff;width:100%}
+input.def,select.def{color:#a39a85;font-style:italic}.dtag{font-size:10px;color:#fbbf24;font-weight:800;margin-left:4px}
+.grp{margin-top:10px}.grp h3{margin:0 0 6px;font-size:13px;color:var(--gold)}
+.stats{display:grid;grid-template-columns:repeat(8,minmax(92px,1fr));gap:8px}
+.stats label.key{color:#fde68a}.stats label.key input{border-color:rgba(251,191,36,.75)}
+input.bad{border-color:#ef4444;background:#3b0d12}
+.note{color:var(--muted);font-size:12.5px;line-height:1.6;margin-top:12px}.note b{color:#fde68a}
+@media (max-width:900px){.wrap{grid-template-columns:1fr}.side{position:static}.info{grid-template-columns:repeat(2,1fr)}.stats{grid-template-columns:repeat(3,1fr)}}
+</style></head><body>
+<header><h1><b>SP</b> 스페셜 선수 능력치 입력</h1><span class="prog" id="prog"></span><span class="gap"></span>
+<button class="b2" id="copy">내용 복사 (채팅에 붙여넣기용)</button><button class="b2" id="load">파일 불러오기</button><button class="b1" id="save">players_sp.json 저장</button><input type="file" id="file" accept=".json" hidden></header>
+<div class="wrap"><div class="side"><div class="list" id="list"></div><div id="prev"></div><div class="pvl">게임 카드 미리보기 (오버롤 · 포지션 · 이름이 바로 바뀜)</div></div><div class="card" id="card"></div></div>
+<script>
+// SP(Special) 카드 선수 능력치 입력 양식 — 게임과 분리 (게임은 players_sp.json만 읽음)
+// 사용법: 이 파일을 브라우저로 열어 숫자만 입력 → 자동 저장(이 브라우저) → [players_sp.json 저장] → 받은 파일을 게임 폴더(index.html 옆)에 넣기
+const FO = [["sprint", "속력"], ["accel", "가속력"], ["finishing", "골 결정력"], ["shotPower", "슛 파워"], ["longShots", "중거리 슛"], ["positioning", "위치 선정"], ["volleys", "발리슛"], ["penalty", "페널티 킥"], ["shortPass", "짧은 패스"], ["vision", "시야"], ["crossing", "크로스"], ["longPass", "긴 패스"], ["freekick", "프리킥"], ["curve", "커브"], ["dribbling", "드리블"], ["ballControl", "볼 컨트롤"], ["agility", "민첩성"], ["balance", "밸런스"], ["reactions", "반응 속도"], ["marking", "대인 수비"], ["standTackle", "태클"], ["interceptions", "가로채기"], ["heading", "헤더"], ["slideTackle", "슬라이딩 태클"], ["strength", "몸싸움"], ["stamina", "스태미너"], ["aggression", "적극성"], ["jump", "점프"], ["composure", "침착성"], ["gkDiving", "GK 다이빙"], ["gkHandling", "GK 핸들링"], ["gkKick", "GK 킥"], ["gkReflex", "GK 반응속도"], ["gkPos", "GK 위치 선정"]];
+const POS_KEYS = {"ST": ["sprint", "accel", "finishing", "shotPower", "longShots", "positioning", "volleys", "shortPass", "dribbling", "ballControl", "reactions", "heading", "strength"], "CAM": ["sprint", "accel", "finishing", "longShots", "positioning", "shortPass", "vision", "longPass", "dribbling", "ballControl", "agility", "reactions"], "CM": ["finishing", "longShots", "positioning", "shortPass", "vision", "longPass", "dribbling", "ballControl", "reactions", "standTackle", "interceptions", "stamina"], "RW": ["sprint", "accel", "finishing", "longShots", "positioning", "shortPass", "vision", "crossing", "dribbling", "ballControl", "agility", "reactions"], "CDM": ["shortPass", "vision", "longPass", "ballControl", "reactions", "marking", "standTackle", "interceptions", "slideTackle", "strength", "stamina", "aggression"], "RB": ["sprint", "accel", "shortPass", "crossing", "ballControl", "reactions", "marking", "standTackle", "interceptions", "heading", "slideTackle", "stamina"], "CB": ["sprint", "shortPass", "ballControl", "reactions", "marking", "standTackle", "interceptions", "heading", "slideTackle", "strength", "aggression", "jump"], "GK": ["gkDiving", "gkHandling", "gkKick", "gkReflex", "gkPos", "reactions"], "LW": ["sprint", "accel", "finishing", "longShots", "positioning", "shortPass", "vision", "crossing", "dribbling", "ballControl", "agility", "reactions"], "LB": ["sprint", "accel", "shortPass", "crossing", "ballControl", "reactions", "marking", "standTackle", "interceptions", "heading", "slideTackle", "stamina"]};
+const POS_LIST = ['ST', 'LW', 'RW', 'CAM', 'CM', 'CDM', 'LB', 'RB', 'CB', 'GK'];
+const STAT_MIN = 1, STAT_MAX = 200; // 입력 범위 (게임 능력치 한계 STAT_MAX 200과 같음)
+// 선수 목록: [이름, 포지션, 등번호, 사진] — 선수를 늘리려면 여기에 한 줄 추가 (sid = 순서)
+const BASE = [['문건주', 'ST', 10, 'img/faces/SP/문건주.png']];
+const DEF = { nation: '대한민국', age: 20, height: 178, weight: 72, foot: 'right', weakFoot: 3 }; // 기본값 (바꾸지 않으면 이 값으로 저장)
+const KEY = 'apexFootball.spInput.v1';
+let data; try { data = JSON.parse(localStorage.getItem(KEY)); } catch (e) {}
+if (!data || !Array.isArray(data.players)) data = { players: [] };
+BASE.forEach(([name, pos, num, photo], i) => { if (!data.players[i]) data.players[i] = { name, pos, num, ...DEF, fo: {}, touched: {} }; data.players[i].photo = photo; });
+let cur = 0;
+const $ = id => document.getElementById(id);
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(data)); } catch (e) {} };
+const filled = p => FO.filter(([k]) => Number.isFinite(p.fo[k])).length;
+const keysOf = pos => POS_KEYS[pos] || (pos === 'LM' || pos === 'RM' ? POS_KEYS.RW : POS_KEYS.CM);
+const ovr = p => { const ks = keysOf(p.pos); if (ks.some(k => !Number.isFinite(p.fo[k]))) return null; return Math.round(ks.reduce((a, k) => a + p.fo[k], 0) / ks.length); };
+// 미리보기: 게임 style.css를 그림자 DOM 안에서만 씀 (이 양식 모양은 안 바뀜)
+const prevRoot = $('prev').attachShadow({ mode: 'open' });
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+function renderPrev() {
+  const p = data.players[cur], o = ovr(p);
+  const spk = Array.from({ length: 7 }, (_, k) => `<i class="sp-spk k${k}"></i>`).join('');
+  const nm = esc(p.name), fs = nm.length > 4 ? `style="font-size:calc(var(--w) * ${Math.max(0.07, 0.118 * 4 / nm.length).toFixed(3)})"` : '';
+  prevRoot.innerHTML = `<link rel="stylesheet" href="../style.css"><style>:host{display:block}.fc{--w:200px}</style>
+  <div class="fc sp"><span class="fc-glow"></span><span class="sp-fx"><i class="sp-crest"></i><i class="sp-sheen"></i>${spk}</span><span class="fc-ovr">${o ?? '—'}</span><span class="fc-pos">${esc(p.pos)}</span>
+  <img class="fc-face ph" src="../${esc(p.photo)}" alt=""><span class="fc-no e1">1</span>
+  <span class="fc-bot"><span class="fc-bs">SP</span><span class="fc-nm" ${fs}>${nm}</span></span></div>`;
+}
+function renderList() {
+  $('list').innerHTML = data.players.map((p, i) => { const n = filled(p); return `<button class="pl ${i === cur ? 'on' : ''}" data-i="${i}"><span class="ps">${p.pos}</span><span class="nm">${esc(p.name)}</span><span class="st ${n === 34 ? 'ok' : ''}">${n}/34</span></button>`; }).join('');
+  $('list').querySelectorAll('.pl').forEach(b => b.onclick = () => { cur = +b.dataset.i; render(); });
+  const done = data.players.filter(p => filled(p) === 34).length;
+  $('prog').textContent = `다 채운 선수 ${done} / ${data.players.length}명 · 입력은 이 브라우저에 자동 저장`;
+  renderPrev();
+}
+function inp(k, v, attrs = '') { return `<input data-k="${k}" value="${esc(v)}" ${attrs}>`; }
+function render() {
+  const p = data.players[cur], o = ovr(p), keys = new Set(keysOf(p.pos));
+  const d = k => !p.touched[k] && DEF[k] !== undefined;
+  const field = (k, label, extra = '') => `<label>${label}${d(k) ? '<span class="dtag">기본값</span>' : ''}${inp(k, p[k], `class="${d(k) ? 'def' : ''}" ${extra}`)}</label>`;
+  const groups = [['공격', 0, 7], ['패스 · 킥', 7, 14], ['드리블 · 수비', 14, 21], ['수비 · 피지컬', 21, 29], ['골키퍼', 29, 34]];
+  $('card').innerHTML = `<div class="top"><h2>${esc(p.name)}</h2><span class="ps" style="padding:2px 8px">${p.pos}</span><span class="gap"></span><div style="text-align:right"><div class="ovrl">오버롤 (주 포지션 ${p.pos} 주요 능력치 ${keys.size}개 평균)</div><div class="ovr">${o ?? '—'}</div></div></div>
+  <div class="info"><label>주 포지션<select data-k="pos">${POS_LIST.map(x => `<option ${p.pos === x ? 'selected' : ''}>${x}</option>`).join('')}</select></label>
+  <label>등번호${inp('num', p.num, 'type="number" min="1" max="99"')}</label>${field('nation', '국적')}${field('age', '나이', 'type="number" min="15" max="45"')}
+  ${field('height', '키 (cm)', 'type="number" min="150" max="210"')}${field('weight', '몸무게 (kg)', 'type="number" min="45" max="120"')}
+  <label>주발${d('foot') ? '<span class="dtag">기본값</span>' : ''}<select data-k="foot" class="${d('foot') ? 'def' : ''}"><option value="right" ${p.foot === 'right' ? 'selected' : ''}>오른발</option><option value="left" ${p.foot === 'left' ? 'selected' : ''}>왼발</option></select></label>
+  ${field('weakFoot', '약발 (1~5, 5 = 양발)', 'type="number" min="1" max="5"')}</div>
+  ${groups.map(([g, a, b]) => `<div class="grp"><h3>${g}</h3><div class="stats">${FO.slice(a, b).map(([k, n]) => `<label class="${keys.has(k) ? 'key' : ''}">${n}<input data-fo="${k}" type="number" min="${STAT_MIN}" max="${STAT_MAX}" value="${p.fo[k] ?? ''}" placeholder="${STAT_MIN}~${STAT_MAX}"></label>`).join('')}</div></div>`).join('')}
+  <div class="note">· 숫자만 쓰면 돼요 (${STAT_MIN}~${STAT_MAX}). <b>노란 칸</b>은 이 선수 주 포지션의 오버롤에 들어가는 능력치예요. 주 포지션을 바꾸면 노란 칸도 바뀌어요.<br>· 회색 기울임 글씨는 <b>기본값</b>(국적 대한민국 · 나이 20 · 키 178 · 몸무게 72 · 오른발 · 약발 3)이에요. 그대로 두면 이 값으로 저장돼요.<br>· 능력치가 <b>모두 0(빈칸)</b>이면 게임에 안 나와요. 다 쓰면 위의 <b>players_sp.json 저장</b>을 눌러 받은 파일을 게임 폴더(index.html 옆)의 players_sp.json과 바꾸면 돼요 — 또는 [내용 복사]로 채팅에 붙여 넣어 주세요.</div>`;
+  $('card').querySelectorAll('[data-k]').forEach(el => el.oninput = el.onchange = () => { const k = el.dataset.k; let v = el.value; if (el.type === 'number') v = v === '' ? '' : Number(v); p[k] = v; p.touched[k] = true; if (k === 'pos') { save(); render(); return; } el.classList.remove('def'); el.parentElement.querySelector('.dtag')?.remove(); save(); renderList(); });
+  $('card').querySelectorAll('[data-fo]').forEach(el => el.oninput = () => { const k = el.dataset.fo, v = el.value === '' ? NaN : Math.round(Number(el.value)); const ok = el.value === '' || (v >= STAT_MIN && v <= STAT_MAX); el.classList.toggle('bad', !ok); if (ok) { if (Number.isFinite(v)) p.fo[k] = v; else delete p.fo[k]; save(); renderList(); const o2 = ovr(p); $('card').querySelector('.ovr').textContent = o2 ?? '—'; } });
+  renderList();
+}
+const outPlayer = (p, sid) => ({ sid, name: p.name, nation: p.nation, pos: p.pos, num: +p.num || 0, age: +p.age || DEF.age, foot: p.foot, weakFoot: Math.min(5, Math.max(1, +p.weakFoot || 3)), height: +p.height || DEF.height, weight: +p.weight || DEF.weight, photo: p.photo || '', fo: Object.fromEntries(FO.map(([k]) => [k, p.fo[k] ?? 0])) });
+const exportJson = onlyFilled => ({ type: 'SP', players: data.players.map((p, sid) => ({ p, sid })).filter(x => !onlyFilled || filled(x.p) === 34).map(({ p, sid }) => outPlayer(p, sid)) });
+$('save').onclick = () => {
+  const miss = data.players.filter(p => filled(p) < 34).map(p => `${p.name}(${34 - filled(p)}칸)`);
+  if (miss.length && !confirm(`아직 빈칸이 있어요: ${miss.join(', ')}\n빈칸은 0으로 저장돼요. 그래도 저장할까요?`)) return;
+  // 게임 파일 모양: 선수 1명 = 한 줄 (players_sd.json과 같은 방식)
+  const j = exportJson(false), txt = '{"type":"SP","players":[\n' + j.players.map(p => JSON.stringify(p)).join(',\n') + '\n]}\n';
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([txt], { type: 'application/json' })); a.download = 'players_sp.json'; a.click();
+};
+$('copy').onclick = async () => {
+  const j = exportJson(true), txt = JSON.stringify(j);
+  if (!j.players.length) { alert('아직 능력치 34칸을 다 쓴 선수가 없어요'); return; }
+  try { await navigator.clipboard.writeText(txt); alert(`다 쓴 선수 ${j.players.length}명 내용을 복사했어요 — 채팅에 붙여 넣어 주세요`); }
+  catch (e) { prompt('아래 내용을 전부 복사해서 채팅에 붙여 넣어 주세요', txt); }
+};
+// 예전에 저장한 players_sp.json 불러오기 (이어서 고칠 때)
+$('load').onclick = () => $('file').click();
+$('file').onchange = async () => {
+  const f = $('file').files[0]; if (!f) return;
+  try {
+    const j = JSON.parse(await f.text()); if (!Array.isArray(j.players)) throw 0;
+    for (const q of j.players) { const i = Number.isInteger(q.sid) ? q.sid : data.players.findIndex(p => p.name === q.name); if (i < 0) continue;
+      const p = data.players[i] || (data.players[i] = { fo: {}, touched: {} });
+      Object.assign(p, { name: q.name, pos: q.pos, num: q.num, nation: q.nation, age: q.age, height: q.height, weight: q.weight, foot: q.foot, weakFoot: q.weakFoot, photo: q.photo || p.photo });
+      p.touched = { nation: 1, age: 1, height: 1, weight: 1, foot: 1, weakFoot: 1 };
+      p.fo = {}; for (const [k] of FO) if (q.fo && q.fo[k] > 0) p.fo[k] = q.fo[k]; }
+    save(); render(); alert('불러왔어요');
+  } catch (e) { alert('players_sp.json 모양이 아니에요'); }
+  $('file').value = '';
+};
+render();
+</script></body></html>

@@ -82,8 +82,8 @@ const lvBadge = t => `<span class="tlv" title="훈련 레벨">${t?.lv || 0}</spa
 const FACE_CARD = 'data:image/svg+xml;utf8,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><defs><linearGradient id="sk" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f1f5f9"/><stop offset="1" stop-color="#cbd5e1"/></linearGradient></defs><path d="M6 64c2-14 12-20 26-20s24 6 26 20z" fill="#94a3b8"/><path d="M26 40h12v7c0 3-12 3-12 0z" fill="#b6c2d1"/><ellipse cx="32" cy="27" rx="12" ry="14" fill="url(#sk)"/><path d="M19 24c0-10 6-15 13-15s13 5 13 15c-3-5-8-7-13-7s-10 2-13 7z" fill="#475569"/></svg>`);
 function fcCard(i, s = slotStats(i), cls = '') {
   i = s.r;
-  const ty = cardTypeOf(i); // 카드 종류 (BS · SD) — SD는 같은 틀에 테두리 · 안쪽 판 · 종류 글자색만 다름
-  return `<div class="fc ${ty === 'SD' ? 'sd ' : ''}${cls}"><span class="fc-glow"></span><span class="fc-ovr">${s.ovr}</span><span class="fc-pos">${s.slot.label}</span>
+  const ty = cardTypeOf(i); // 카드 종류 (BS · SD · SP) — SD는 같은 틀에 테두리 · 안쪽 판 · 종류 글자색만 다름 · SP는 흰 · 금 · 검정 + 반짝임(spFx)
+  return `<div class="fc ${cardCls(ty)}${cls}"><span class="fc-glow"></span>${ty === 'SP' ? SP_FX : ''}<span class="fc-ovr">${s.ovr}</span><span class="fc-pos">${s.slot.label}</span>
     ${cardFace(cardTpl(i))}<span class="fc-no e${enhLv(s.t)}">${enhLv(s.t)}</span>
     <span class="fc-bot"><span class="fc-bs">${ty}</span><span class="fc-nm"${nameFit(pname(i))}>${pname(i)}</span></span></div>`;
 }
@@ -113,7 +113,7 @@ function renderItems() {
     <div class="it-btns"><button type="button" class="btn" data-open="${id}" data-n="1">열기</button><button type="button" class="btn ghost" data-open="${id}" data-n="999" ${v[id] > 1 ? '' : 'disabled'}>모두 열기</button></div></div>` : '';
   const card = (art, name, n) => n > 0 ? `<div class="it-card it-c"><div class="it-art">${art}</div>${name ? `<div class="sc-name">${name}</div>` : ''}<div class="sc-own">× ${n.toLocaleString()}</div></div>` : '';
   const sec = (title, cls, html) => html.trim() ? `<div class="it-sec">${title}</div><div class="it-grid ${cls}">${html}</div>` : '';
-  const html = sec('상자', '', `${box('trainBox', '훈련박스')}${box('breakBox', '훈련돌파박스')}${box('enhBox', '강화 박스')}${box('bsPack', 'BS 랜덤 선수팩')}${box('sdPack', 'SD 랜덤 선수팩')}`)
+  const html = sec('상자', '', `${box('trainBox', '훈련박스')}${box('breakBox', '훈련돌파박스')}${box('enhBox', '강화 박스')}${box('bsPack', 'BS 랜덤 선수팩')}${box('sdPack', 'SD 랜덤 선수팩')}${box('spPack', 'SP 스페셜 선수팩')}`)
     + sec('훈련 재료', 'g7', EXP_CARDS.map(e => card(expCardArt(e), '', v.exp[e] || 0)).join('') + card(ITEM_ART.breakTk, '', v.breakTk) + card(ITEM_ART.redistTk, '', v.redist) + card(ITEM_ART.spTkCard, '', v.spTk))
     + sec('강화 카드', 'g7', Array.from({ length: ENH_CARD_MAX }, (_, k) => k + 1).map(l => card(enhCardArt(l), '', v.enhCard[l] || 0)).join(''))
     + sec('한계 돌파 카드', 'g7', LB_CARD_EXPS.map(e => card(lbCardArt(e), '', v.lbCard[e] || 0)).join(''))

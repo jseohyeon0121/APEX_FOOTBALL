@@ -326,14 +326,14 @@ function devTap() {
     devTaps = 0;
     const v = ensureInv();
     // 개발자 지급 (예전 지급량 기준: 코인 ×100 · 나머지 ×10)
-    const DEV = { coins: 10000000, scoins: 10000, breakTk: 10000, redist: 200, spTk: 100, enhBox: 200, lbEach: 30, lb1000: 100, exp1000: 1000, expSmall: 100, bsPack: 100, sdPack: 100, trainBox: 100, breakBox: 100, enhCard: 10 };
+    const DEV = { coins: 10000000, scoins: 10000, breakTk: 10000, redist: 200, spTk: 100, enhBox: 200, lbEach: 30, lb1000: 100, exp1000: 1000, expSmall: 100, bsPack: 100, sdPack: 100, spPack: 100, trainBox: 100, breakBox: 100, enhCard: 10 };
     userSetup.coins = (userSetup.coins || 0) + DEV.coins;
     v.breakTk += DEV.breakTk;
     v.redist += DEV.redist;
     v.spTk += DEV.spTk;
     v.enhBox += DEV.enhBox;
     v.bsPack += DEV.bsPack;
-    v.sdPack += DEV.sdPack;
+    v.sdPack += DEV.sdPack; v.spPack = (v.spPack || 0) + DEV.spPack;
     userSetup.scoins = (userSetup.scoins || 0) + DEV.scoins;
     v.trainBox += DEV.trainBox;
     v.breakBox += DEV.breakBox;
@@ -343,6 +343,6 @@ function devTap() {
     for (const e of [100, 250, 500]) v.exp[e] += DEV.expSmall;
     saveSetup();
     updateLobby?.();
-    toast('🛠 개발자 모드: A코인 1,000만 · 돌파권 1만 · 재분배권 200 · 특훈 재분배권 100 · 강화 박스 200 · BS 선수팩 100 · 한계 돌파 카드(1000 ×100 · 나머지 ×30) · EXP 카드 · 훈련/돌파 박스 100 · 강화 카드 1~10강 ×10 지급', 4000);
+    toast('🛠 개발자 모드: A코인 1,000만 · 돌파권 1만 · 재분배권 200 · 특훈 재분배권 100 · 강화 박스 200 · BS · SD · SP 선수팩 100 · 한계 돌파 카드(1000 ×100 · 나머지 ×30) · EXP 카드 · 훈련/돌파 박스 100 · 강화 카드 1~10강 ×10 지급', 4000);
   }
 }

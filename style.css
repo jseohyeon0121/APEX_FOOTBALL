@@ -1499,3 +1499,69 @@ table.st .pts { font-weight: 900; color: #fff; }
 #coin-toss.done .cn-res { opacity: 1; transform: scale(1); }
 #coin-toss .cn-res b { text-shadow: 0 0 1px #fff, 0 1px 4px rgba(0,0,0,0.6); }
 #coin-toss .cn-skip { font-size: 12px; color: #64748b; }
+
+/* ===== SP(Special) 카드: 흰 · 금 · 검정 + 반짝임 · 지나가는 빛 (사용자 요청 · 겉모습만) =====
+   바깥 테두리 = 움직이는 금속 금색 · 안쪽 판 = 흰 진주빛 + 금색 휘날림 · 이름 띠 = 검정 + 금 글자
+   설정값처럼 바꿀 곳: --sp-sweep(빛 지나가는 주기) · --sp-twinkle(별 반짝임 주기) */
+.fc.sp { --sp-sweep: 3.6s; --sp-twinkle: 2.4s;
+  background: linear-gradient(125deg, #fff8dc 0%, #e9c766 14%, #9c7115 28%, #f7e3a0 42%, #b8891c 56%, #fff1c2 70%, #8d6510 84%, #e8c560 100%);
+  background-size: 260% 260%; animation: spGold 6s ease-in-out infinite alternate; }
+@keyframes spGold { from { background-position: 0% 0%; } to { background-position: 100% 100%; } }
+.fc.sp .fc-glow { background:
+   url("data:image/svg+xml;utf8,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%20200%20290%22%20preserveAspectRatio%3D%22none%22%3E%3Cpath%20d%3D%22M-30%20300%20C%2040%20220%2C%2060%20150%2C%20230%20-10%22%20fill%3D%22none%22%20stroke%3D%22%23d4a537%22%20stroke-opacity%3D%220.55%22%20stroke-width%3D%2216%22/%3E%3Cpath%20d%3D%22M-14%20300%20C%2054%20226%2C%2076%20160%2C%20230%2014%22%20fill%3D%22none%22%20stroke%3D%22%23fff%22%20stroke-opacity%3D%220.9%22%20stroke-width%3D%226%22/%3E%3Cpath%20d%3D%22M2%20300%20C%2070%20232%2C%2092%20170%2C%20230%2038%22%20fill%3D%22none%22%20stroke%3D%22%23b8891c%22%20stroke-opacity%3D%220.35%22%20stroke-width%3D%2210%22/%3E%3Cpath%20d%3D%22M120%20300%20C%20150%20250%2C%20170%20230%2C%20230%20200%22%20fill%3D%22none%22%20stroke%3D%22%23111%22%20stroke-opacity%3D%220.18%22%20stroke-width%3D%2212%22/%3E%3Cpath%20d%3D%22M-30%2080%20C%2010%2060%2C%2030%2020%2C%2040%20-10%22%20fill%3D%22none%22%20stroke%3D%22%23e9c766%22%20stroke-opacity%3D%220.4%22%20stroke-width%3D%228%22/%3E%3C/svg%3E") center / 100% 100% no-repeat,
+   radial-gradient(ellipse at 62% 46%, rgba(255,250,232,1), rgba(255,244,210,0.6) 40%, rgba(255,255,255,0) 70%),
+   linear-gradient(160deg, #ffffff, #f4efe2 45%, #e6dcc3 80%, #d8c9a2); }
+.fc.sp .fc-glow::before { content: ''; position: absolute; inset: 0; z-index: 1; pointer-events: none;
+  background: radial-gradient(circle at 18% 30%, #d4a537 0 1.2px, transparent 2px), radial-gradient(circle at 72% 12%, #e6c25a 0 1px, transparent 1.8px), radial-gradient(circle at 88% 64%, #d4a537 0 1.3px, transparent 2px), radial-gradient(circle at 34% 70%, #fff1c2 0 1px, transparent 1.8px), radial-gradient(circle at 56% 40%, #b8891c 0 1px, transparent 1.7px), radial-gradient(circle at 10% 82%, #e6c25a 0 1.2px, transparent 2px), radial-gradient(circle at 46% 18%, #d4a537 0 1px, transparent 1.8px), radial-gradient(circle at 80% 36%, #fff1c2 0 1.2px, transparent 2px);
+  animation: spDust 1.8s steps(2) infinite; }
+@keyframes spDust { 0%, 100% { opacity: 0.95; } 50% { opacity: 0.35; } }
+.fc.sp .fc-glow::after { content: ''; position: absolute; inset: 0; background: repeating-linear-gradient(115deg, rgba(212,165,55,0) 0 calc(var(--w) * 0.05), rgba(212,165,55,0.08) calc(var(--w) * 0.05) calc(var(--w) * 0.055)); }
+.fc.sp .fc-ovr { color: #1a1206; text-shadow: 0 1px 0 #fff, 0 0 6px rgba(255,236,170,0.9); }
+.fc.sp .fc-pos { color: #8a6412; text-shadow: 0 1px 0 #fff; }
+.fc.sp .fc-face { filter: drop-shadow(0 4px 10px rgba(60,40,0,0.35)); }
+.fc.sp .fc-bot { background: linear-gradient(180deg, #23201a, #0a0a0b 55%, #000); box-shadow: inset 0 calc(var(--w) * 0.012) 0 #e6c25a; }
+.fc.sp .fc-bot::before { content: ''; position: absolute; left: 0; right: 0; top: 0; height: calc(var(--w) * 0.012); background: linear-gradient(90deg, #8d6510, #fff1c2, #b8891c, #fff1c2, #8d6510); background-size: 200% 100%; animation: spGold 3s linear infinite alternate; }
+.fc.sp .fc-nm { color: transparent; background: linear-gradient(180deg, #fff6d5, #e6c25a 55%, #a87b18); -webkit-background-clip: text; background-clip: text; }
+.fc.sp .fc-bs { background: linear-gradient(135deg, #fff1c2, #d4a537 50%, #8d6510); color: #0a0a0b; }
+.fc.sp .fc-no.e0, .fc.sp .fc-no.e1 { background: linear-gradient(180deg, #2a2620, #0a0a0b); color: #f4dc8a; }
+.sp-fx { position: absolute; inset: 0; z-index: 4; pointer-events: none; overflow: hidden; } /* 얼굴 · 이름 띠 위로 빛이 지나감 */
+/* 위쪽 금색 문장 (별 3개 + 월계수 느낌의 줄) */
+.sp-crest { position: absolute; left: 50%; top: 4.2%; width: 34%; height: 7%; transform: translateX(-50%);
+  background: url("data:image/svg+xml;utf8,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%20120%2028%22%3E%3Cdefs%3E%3ClinearGradient%20id%3D%22g%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%220%22%20y2%3D%221%22%3E%3Cstop%20offset%3D%220%22%20stop-color%3D%22%23fff6d5%22/%3E%3Cstop%20offset%3D%22.5%22%20stop-color%3D%22%23d4a537%22/%3E%3Cstop%20offset%3D%221%22%20stop-color%3D%22%238d6510%22/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath%20d%3D%22M6%2020%20Q30%2028%2048%2018%20M114%2020%20Q90%2028%2072%2018%22%20fill%3D%22none%22%20stroke%3D%22url(%23g)%22%20stroke-width%3D%223%22%20stroke-linecap%3D%22round%22/%3E%3Cg%20fill%3D%22url(%23g)%22%3E%3Cpath%20d%3D%22M60%202l3.2%206.6%207.2%201-5.2%205%201.3%207.2L60%2018.4l-6.5%203.4%201.3-7.2-5.2-5%207.2-1z%22/%3E%3Cpath%20d%3D%22M38%208l2.2%204.5%205%20.7-3.6%203.5.9%205L38%2019.4l-4.5%202.3.9-5-3.6-3.5%205-.7z%22/%3E%3Cpath%20d%3D%22M82%208l2.2%204.5%205%20.7-3.6%203.5.9%205L82%2019.4l-4.5%202.3.9-5-3.6-3.5%205-.7z%22/%3E%3C/g%3E%3C/svg%3E") center / contain no-repeat;
+  filter: drop-shadow(0 1px 1px rgba(80,50,0,0.5)); }
+/* 지나가는 빛 (카드에 빛을 비추는 느낌) */
+.sp-sheen { position: absolute; inset: -20% -60%;
+  background: linear-gradient(105deg, transparent 38%, rgba(255,226,140,0) 41%, rgba(255,220,130,0.38) 46%, rgba(255,255,255,0.95) 49.5%, rgba(255,250,225,0.95) 50.5%, rgba(255,220,130,0.38) 54%, rgba(255,226,140,0) 59%, transparent 62%);
+  transform: translateX(-60%); animation: spSweep var(--sp-sweep) ease-in-out infinite; }
+@keyframes spSweep { 0% { transform: translateX(-60%); opacity: 0; } 8% { opacity: 1; } 45% { transform: translateX(60%); opacity: 1; } 52%, 100% { transform: translateX(60%); opacity: 0; } }
+/* 반짝이는 별 (4갈래) */
+.sp-spk { position: absolute; width: calc(var(--w) * 0.12); height: calc(var(--w) * 0.12); background: radial-gradient(circle, #fff 0 14%, #ffe9a8 26%, #d4a537 44%, rgba(212,165,55,0) 66%);
+  clip-path: polygon(50% 0, 57% 43%, 100% 50%, 57% 57%, 50% 100%, 43% 57%, 0 50%, 43% 43%); opacity: 0; animation: spTwinkle var(--sp-twinkle) ease-in-out infinite; }
+.sp-spk.k0 { left: 12%; top: 9%; animation-delay: 0s; } .sp-spk.k1 { left: 78%; top: 14%; animation-delay: .35s; transform: scale(1.3); }
+.sp-spk.k2 { left: 86%; top: 46%; animation-delay: .9s; } .sp-spk.k3 { left: 9%; top: 50%; animation-delay: 1.3s; }
+.sp-spk.k4 { left: 62%; top: 30%; animation-delay: 1.7s; } .sp-spk.k5 { left: 30%; top: 22%; animation-delay: 2.0s; }
+.sp-spk.k6 { left: 50%; top: 58%; animation-delay: .6s; }
+@keyframes spTwinkle { 0%, 100% { opacity: 0; transform: scale(0.3) rotate(0deg); } 18% { opacity: 1; transform: scale(1.15) rotate(25deg); } 36% { opacity: 0; transform: scale(0.4) rotate(45deg); } }
+.fc.sp:hover .sp-sheen { animation-duration: 1.6s; }
+.cbadge.sp { background: linear-gradient(135deg, #1a1712, #000); color: #f4dc8a; border-color: #d4a537; }
+/* 선수팩 결과: SP = 금 · 흰 빛 + 카드 둘레로 튀어 나가는 금 조각 */
+#pack-open.spx { --pk: #fff1c2; --pk2: #d4a537; }
+#pack-open.spx .pk-flash { background: radial-gradient(circle at 50% 45%, #fffdf2, #f4dc8a 55%, #b8891c); }
+.pkb-bg.sp { background: radial-gradient(ellipse at 50% 45%, #3a3226, #0b0a08 70%); border-color: rgba(230,194,90,0.7); box-shadow: 0 0 40px rgba(230,194,90,0.35), inset 0 0 60px rgba(230,194,90,0.15); }
+.pkb-card.sp { filter: drop-shadow(0 0 18px #fff1c2) drop-shadow(0 0 46px #d4a537); }
+.pkb-bg.sp ~ .pkb-name { background: linear-gradient(180deg, rgba(26,23,18,0.95), rgba(0,0,0,0.95)); border-color: #d4a537; box-shadow: 0 0 18px rgba(230,194,90,0.35); }
+.pkb-bg.sp ~ .pkb-name span { color: transparent; background: linear-gradient(180deg, #fff6d5, #e6c25a 55%, #a87b18); -webkit-background-clip: text; background-clip: text; text-shadow: none; }
+.pkb-bg.sp ~ .pkb-l em { color: #f4dc8a; }
+.sp-shards { position: absolute; left: 50%; top: 50%; width: 0; height: 0; z-index: -1; pointer-events: none; }
+.sp-shards i { position: absolute; left: 0; top: 0; width: 34px; height: 10px; background: linear-gradient(90deg, #fff8dc, #d4a537 60%, rgba(141,101,16,0)); clip-path: polygon(0 50%, 30% 0, 100% 45%, 100% 55%, 30% 100%); opacity: 0;
+  transform: rotate(var(--a)) translateX(30px); animation: spShard 1.6s cubic-bezier(.15,.8,.3,1) forwards, spShardFloat 3s ease-in-out 1.6s infinite alternate; }
+@keyframes spShard { 0% { opacity: 0; transform: rotate(var(--a)) translateX(20px) scale(0.3); } 25% { opacity: 1; } 100% { opacity: 0.85; transform: rotate(var(--a)) translateX(var(--d)) scale(var(--s)); } }
+@keyframes spShardFloat { from { transform: rotate(var(--a)) translateX(var(--d)) scale(var(--s)); } to { transform: rotate(calc(var(--a) + 4deg)) translateX(calc(var(--d) + 10px)) scale(var(--s)); opacity: 0.6; } }
+.sp-shards .sh0 { --a: -150deg; --d: 170px; --s: 1.6; } .sp-shards .sh1 { --a: -125deg; --d: 200px; --s: 1.1; } .sp-shards .sh2 { --a: -100deg; --d: 190px; --s: 0.8; }
+.sp-shards .sh3 { --a: -60deg; --d: 175px; --s: 1.4; } .sp-shards .sh4 { --a: -35deg; --d: 205px; --s: 1.9; } .sp-shards .sh5 { --a: -12deg; --d: 165px; --s: 0.9; }
+.sp-shards .sh6 { --a: 15deg; --d: 185px; --s: 1.2; } .sp-shards .sh7 { --a: 40deg; --d: 200px; --s: 1.7; } .sp-shards .sh8 { --a: 70deg; --d: 170px; --s: 0.7; }
+.sp-shards .sh9 { --a: 110deg; --d: 185px; --s: 1.3; } .sp-shards .sh10 { --a: 140deg; --d: 205px; --s: 1.8; } .sp-shards .sh11 { --a: 165deg; --d: 175px; --s: 1; }
+.sp-shards .sh12 { --a: -170deg; --d: 220px; --s: 0.6; } .sp-shards .sh13 { --a: 95deg; --d: 225px; --s: 0.6; }
+.sp-shards i:nth-child(3n) { background: linear-gradient(90deg, #ffffff, #f4efe2 60%, rgba(255,255,255,0)); }
+.sp-shards i:nth-child(4n) { background: linear-gradient(90deg, #2a2620, #0a0a0b 60%, rgba(0,0,0,0)); }
+@media (prefers-reduced-motion: reduce) { .fc.sp, .sp-sheen, .sp-spk, .sp-shards i, .fc.sp .fc-bot::before { animation: none !important; } .sp-spk { opacity: 0.7; } }

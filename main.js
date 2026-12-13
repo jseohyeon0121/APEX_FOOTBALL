@@ -39,12 +39,14 @@ const PLAYER_JSON = await fetch(new URL('players.json', BASE), { cache: 'no-cach
   .catch(e => { failScreen(`players.json을 불러오지 못했어요 (${e.message}) — 웹 서버(GitHub Pages · Live Server 등)로 열어 주세요`); throw e; });
 // SD(Sports Day) 카드 선수 (players.json과 따로 · 없으면 0명)
 const SD_JSON = await fetch(new URL('players_sd.json', BASE), { cache: 'no-cache' }).then(r => (r.ok ? r.json() : { players: [] })).catch(() => ({ players: [] }));
+// SP(Special) 카드 선수 (players_sp.json · 없으면 0명)
+const SP_JSON = await fetch(new URL('players_sp.json', BASE), { cache: 'no-cache' }).then(r => (r.ok ? r.json() : { players: [] })).catch(() => ({ players: [] }));
 
 const MODEL = await modelP;
 const codes = await codeP.catch(e => { failScreen(`게임 파일을 불러오지 못했어요 (${e.message}) — 웹 서버(GitHub Pages · Live Server 등)로 열어 주세요`); throw e; });
 
 // js/ 파일들이 같이 쓰는 시작 값 (01_core.js · 22_player_data.js가 꺼내 씀)
-window.APEX_BOOT = { THREE, SD_FACES, buildFaceGeometry, PLAYER_JSON, SD_JSON, BASE: BASE.href, MODEL, SkeletonUtils };
+window.APEX_BOOT = { THREE, SD_FACES, buildFaceGeometry, PLAYER_JSON, SD_JSON, SP_JSON, BASE: BASE.href, MODEL, SkeletonUtils };
 
 // 순서대로 한 번에 실행 (중간에 다른 일이 끼어들지 않음). 한 파일에서 오류가 나면 뒤 파일은 실행 안 함
 let failed = null;

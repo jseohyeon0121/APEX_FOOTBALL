@@ -4,16 +4,21 @@
 'use strict';
 // ===== 선수 카드 · 훈련 · 훈련 돌파 · 상점 · 내 아이템 =====
 const CARD_BADGE = 'BS'; // 기본 지급 선수 = BS(베이스) 카드
-const badgeHtml = (t = CARD_BADGE) => `<span class="cbadge${t === 'SD' ? ' sd' : ''}">${t}</span>`;
+const badgeHtml = (t = CARD_BADGE) => `<span class="cbadge${t === 'SD' ? ' sd' : t === 'SP' ? ' sp' : ''}">${t}</span>`;
+const cardCls = t => (t === 'SD' ? 'sd ' : t === 'SP' ? 'sp ' : ''); // 카드 종류별 .fc 클래스 (BS = 없음)
+// SP 카드 위에 얹는 반짝임: 지나가는 빛(sheen) · 반짝이는 별(spk) · 위쪽 금색 문장 — 모양 · 움직임은 style.css의 .fc.sp (겉모습만)
+const SP_FX = `<span class="sp-fx"><i class="sp-crest"></i><i class="sp-sheen"></i>${Array.from({ length: 7 }, (_, k) => `<i class="sp-spk k${k}"></i>`).join('')}</span>`;
 // ===================== 훈련 · 훈련 돌파 설정값 (숫자는 여기서 바꾸면 됨) =====================
 const TRAIN_BASE_MAX = 5;                 // 기본 최대 훈련 레벨
-const BREAK_MAX_BY = { BS: 5, SD: 8 };    // 카드 종류별 훈련 돌파 최대 횟수 (BS 최대 10레벨 · SD 최대 13레벨)
+const BREAK_MAX_BY = { BS: 5, SD: 8, SP: 15 }; // 카드 종류별 훈련 돌파 최대 횟수 (BS 최대 10레벨 · SD 최대 13레벨 · SP 최대 20레벨 — 사용자 결정)
 const BREAK_MAX = BREAK_MAX_BY.BS;        // (BS 기준 — 예전 코드 호환)
-const TRAIN_LV_CAP = TRAIN_BASE_MAX + Math.max(...Object.values(BREAK_MAX_BY)); // 저장 데이터 범위 (13)
+const TRAIN_LV_CAP = TRAIN_BASE_MAX + Math.max(...Object.values(BREAK_MAX_BY)); // 저장 데이터 범위 (20)
 const SP_UNLOCK_LV = 10;                  // 특훈 해금 훈련 레벨 (BS · SD 같음)
-// 돌파 n번째(1~8)의 [A코인, 돌파권] · 성공 확률(%) — 6~8번째(→11~13레벨)는 SD만 (사용자 확인 수치)
-const BREAK_COST = [[500, 10], [750, 12], [900, 15], [1200, 18], [1500, 22], [1800, 26], [2200, 30], [2700, 35]];
-const BREAK_RATE = [50, 30, 25, 20, 15, 12, 10, 8]; // 실패할 때마다 그 선수의 다음 확률 +1%
+// 돌파 n번째(1~15)의 [A코인, 돌파권] · 성공 확률(%) — 6~8번째(→11~13레벨)는 SD · SP (사용자 확인 수치)
+// 9~15번째(→14~20레벨)는 SP만 — 임의로 정한 값 (8번째 뒤로 비용은 조금씩 더 늘고 확률은 조금씩 줄게)
+const BREAK_COST = [[500, 10], [750, 12], [900, 15], [1200, 18], [1500, 22], [1800, 26], [2200, 30], [2700, 35],
+  [3300, 40], [4000, 46], [4800, 53], [5700, 61], [6700, 70], [7800, 80], [9000, 90]];
+const BREAK_RATE = [50, 30, 25, 20, 15, 12, 10, 8, 7, 6, 5, 4, 4, 3, 3]; // 실패할 때마다 그 선수의 다음 확률 +1%
 const cardTypeOf = r => userSetup.roster?.[r]?.type || 'BS';
 const brkMax = r => BREAK_MAX_BY[cardTypeOf(r)] ?? BREAK_MAX_BY.BS; // 이 카드의 훈련 돌파 최대 횟수
 const fullLv = r => TRAIN_BASE_MAX + brkMax(r);                      // 이 카드의 최대 훈련 레벨
@@ -46,19 +51,20 @@ const SHOP = [
   { id: 'bsPack', name: 'BS 랜덤 선수팩', price: 10000, ico: '🃏', desc: '모든 선수(8구단 + 이적시장 190명) 중 1명 · 모두 같은 확률 · 보관함으로' },
   { id: 'storeTk', name: '보관함 확장권', price: 10000, ico: '🗄', desc: '쓰면 보관함 최대 인원 +10명 (기본 100명 · 최대 200명) · 아이템 화면에서 사용' },
   { id: 'sdPack', name: 'SD 랜덤 선수팩', price: SD_PACK_PRICE, cur: 'S', ico: '🃏', desc: 'SD(Sports Day) 선수 중 1명 · 모두 같은 확률 · 보관함으로 · S코인으로 구매' },
+  { id: 'spPack', name: 'SP 스페셜 선수팩', price: SP_PACK_PRICE, cur: 'S', ico: '🃏', desc: 'SP(Special) 선수 중 1명 · 모두 같은 확률 · 보관함으로 · S코인으로 구매' },
 ];
 const EXP_CARDS = [1000, 500, 250, 100];
 const statLabel = k => FO_LABEL[k] || STAT_DEFS.find(d => d.key === k)?.label || k;
 const trainNeed = lv => ({ exp: 500 + 250 * (lv - 1), coin: 100 + 50 * (lv - 1) }); // lv = 올라갈 레벨
 function emptyTrain() { return { lv: 0, brk: 0, exp: 0, bonus: {}, brkFail: 0, sp: {}, enh: 1, lb: 0, lbExp: 0 }; }
-function emptyInv() { return { trainBox: 0, breakBox: 0, redist: 0, breakTk: 0, spTk: 0, enhBox: 0, bsPack: 0, sdPack: 0, exp: { 100: 0, 250: 0, 500: 0, 1000: 0 }, enhCard: { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0, 7: 0, 8: 0, 9: 0, 10: 0 }, lbCard: { 300: 0, 500: 0, 600: 0, 1000: 0, 1500: 0, 3000: 0, 4500: 0 } }; }
+function emptyInv() { return { trainBox: 0, breakBox: 0, redist: 0, breakTk: 0, spTk: 0, enhBox: 0, bsPack: 0, sdPack: 0, spPack: 0, exp: { 100: 0, 250: 0, 500: 0, 1000: 0 }, enhCard: { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0, 7: 0, 8: 0, 9: 0, 10: 0 }, lbCard: { 300: 0, 500: 0, 600: 0, 1000: 0, 1500: 0, 3000: 0, 4500: 0 } }; }
 function ensureInv() {
   if (!userSetup.inv) userSetup.inv = emptyInv();
   const v = userSetup.inv;
   v.exp = Object.assign({ 100: 0, 250: 0, 500: 0, 1000: 0 }, v.exp || {});
   v.enhCard = Object.assign({ 1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0, 7: 0, 8: 0, 9: 0, 10: 0 }, v.enhCard || {});
   v.lbCard = Object.assign({ 300: 0, 500: 0, 600: 0, 1000: 0, 1500: 0, 3000: 0, 4500: 0 }, v.lbCard || {});
-  for (const k of ['trainBox', 'breakBox', 'redist', 'breakTk', 'spTk', 'enhBox', 'bsPack', 'sdPack', 'storeTk']) v[k] = Math.max(0, Math.floor(v[k] || 0));
+  for (const k of ['trainBox', 'breakBox', 'redist', 'breakTk', 'spTk', 'enhBox', 'bsPack', 'sdPack', 'spPack', 'storeTk']) v[k] = Math.max(0, Math.floor(v[k] || 0));
   ensureRoster();
   return v;
 }
@@ -96,8 +102,27 @@ function sdDb() {
   return SD_MAP;
 }
 const sdPlayers = () => [...sdDb().values()];
-const isSdTid = tid => tid >= SD_TID0;
-const tplOf = tid => (isSdTid(tid) ? sdDb().get(tid) : playerDb()[tid]) || playerDb()[0];
+// ----- SP(Special) 카드 선수: players_sp.json (따로 · 사용자가 tools/sp_input.html로 능력치 입력) · 번호(tid) = SP_TID0 + sid -----
+// SD와 같은 방식: 능력치를 하나라도 쓴 선수만 게임에 들어감 (전부 0이면 숨김 — 사용자 결정)
+const SP_TID0 = 2000;
+const SP_JSON = APEX_BOOT.SP_JSON || { players: [] };
+let SP_MAP = null;
+function spDb() {
+  if (SP_MAP) return SP_MAP;
+  SP_MAP = new Map((SP_JSON.players || []).filter(p => p && p.fo && Object.values(p.fo).some(v => v > 0)).map((p, k) => {
+    const sid = Number.isInteger(p.sid) ? p.sid : k;
+    const t = { ...p, sid, tid: SP_TID0 + sid, type: 'SP', club: null, grp: null, fo: { ...p.fo } };
+    const ks = posKeys(t.pos); t.ovr = Math.round(ks.reduce((a, q) => a + (t.fo[q] || 0), 0) / ks.length);
+    return [t.tid, t];
+  }));
+  return SP_MAP;
+}
+const spPlayers = () => [...spDb().values()];
+const isSpTid = tid => tid >= SP_TID0;
+const isSdTid = tid => tid >= SD_TID0 && tid < SP_TID0;
+/** 카드 종류 (선수 번호로): BS · SD · SP */
+const kindOfTid = tid => (isSpTid(tid) ? 'SP' : isSdTid(tid) ? 'SD' : CARD_TYPE);
+const tplOf = tid => (isSpTid(tid) ? spDb().get(tid) : isSdTid(tid) ? sdDb().get(tid) : playerDb()[tid]) || playerDb()[0];
 /** 주발 · 약발 표시: 주발이 먼저 — "오른발 5 · 왼발 3" (weakFoot 5 = 양발잡이) */
 const footText = t => { const w = clamp(Math.round(t?.weakFoot ?? 3), 1, 5); return t?.foot === 'left' ? `왼발 5 · 오른발 ${w}` : `오른발 5 · 왼발 ${w}`; };
 // 선수 사진: players.json의 "photo" 칸(photos 폴더 안 파일 이름)을 실제 주소로 바꿔 줌. 빈 칸이면 null
@@ -120,7 +145,7 @@ const clubPlayers = colorId => playerDb().filter(t => t.club === colorId);
 // 라인업: 선발 11 · 교체 7 · 후보 2 (lineup.xi/subs/res = r 목록) · 그 밖의 카드는 보관함
 const ROSTER_V = 2;
 let cardUidSeq = 0;
-function newCard(tid) { const sd = isSdTid(tid); return { uid: Date.now().toString(36) + (++cardUidSeq).toString(36) + Math.floor(Math.random() * 1e6).toString(36), tid, season: sd ? '' : CARD_SEASON, type: sd ? 'SD' : CARD_TYPE }; } // SD는 시즌 표기 없음
+function newCard(tid) { const ty = kindOfTid(tid); return { uid: Date.now().toString(36) + (++cardUidSeq).toString(36) + Math.floor(Math.random() * 1e6).toString(36), tid, season: ty === CARD_TYPE ? CARD_SEASON : '', type: ty }; } // SD · SP는 시즌 표기 없음
 function ensureRoster() {
   let R = userSetup.roster;
   if (userSetup.rosterV !== ROSTER_V || !Array.isArray(R) || R.length < 11 || R.some(c => !Number.isInteger(c?.tid))) {
