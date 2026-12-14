@@ -9,7 +9,9 @@ const badgeHtml = (t = CARD_BADGE) => `<span class="cbadge${t === 'SD' ? ' sd' :
 const SP_DESIGN = 'd7';
 // SP 위쪽 문장: 'c1' 별 3개(지금) · 'c0' 없음 · 'c2' 큰 별 + 빛살 · 'c3' 왕관 · 'c4' SPECIAL 리본 · 'c5' 월계관 + 별 — 사용자가 '없음' 고름
 const SP_CREST = 'c0';
-const cardCls = t => (t === 'SD' ? 'sd ' : t === 'SP' ? `sp ${SP_DESIGN} ${SP_CREST} ` : ''); // 카드 종류별 .fc 클래스 (BS = 없음)
+// SP 테두리 무늬(d7, 보석 없음): 'f0' 지금(1판에서 보석만 뺌) · 'f1' 금 덩굴 · 'f2' 아르데코 · 'f3' 빛살 · 날개 · 'f4' 레이스 — 후보는 tools/sp_designs.html
+const SP_FRAME = 'f0';
+const cardCls = t => (t === 'SD' ? 'sd ' : t === 'SP' ? `sp ${SP_DESIGN} ${SP_CREST} ${SP_FRAME} ` : ''); // 카드 종류별 .fc 클래스 (BS = 없음)
 // SP 카드 위에 얹는 반짝임: 테두리 장식(frame) · 지나가는 빛(sheen) · 반짝이는 별(spk) · 위쪽 금색 문장 — 모양 · 움직임은 style.css의 .fc.sp (겉모습만)
 const SP_FX = `<span class="sp-fx"><i class="sp-frame"></i><i class="sp-crest"></i><i class="sp-sheen"></i>${Array.from({ length: 7 }, (_, k) => `<i class="sp-spk k${k}"></i>`).join('')}</span>`;
 // ===================== 훈련 · 훈련 돌파 설정값 (숫자는 여기서 바꾸면 됨) =====================
