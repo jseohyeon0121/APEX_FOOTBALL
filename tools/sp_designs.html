@@ -13,12 +13,15 @@ h1 { text-align: center; font-size: 22px; margin: 22px 0 4px; } p.s { text-align
 .it .fc { --w: 230px; }
 .it b { font-size: 17px; } .it b i { font-style: normal; display: inline-grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: linear-gradient(180deg, #fff1c2, #d4a537); color: #0a0a0b; margin-right: 6px; }
 .grid.cr { grid-template-columns: repeat(6, 150px); gap: 18px 22px; } .grid.cr .fc { --w: 140px; } .grid.cr b { font-size: 14px; } h2 { text-align: center; font-size: 18px; margin: 26px 0 4px; } h3 { text-align: center; font-size: 13px; color: #b9ad8f; margin: 4px 0 12px; font-weight: 600; }
+.grid.rg { grid-template-columns: repeat(4, 270px); gap: 24px 26px; } .grid.rg .fc { --w: 260px; }
 .grid.fr { grid-template-columns: repeat(5, 230px); gap: 24px 26px; } .grid.fr .fc { --w: 220px; }
 .it small { color: #b9ad8f; font-size: 12px; text-align: center; max-width: 250px; line-height: 1.5; }
-@media (max-width: 1260px) { .grid.fr { grid-template-columns: repeat(3, 230px); } }
-@media (max-width: 860px) { .grid.fr { grid-template-columns: repeat(2, 200px); } .grid.fr .fc { --w: 180px; } .grid { grid-template-columns: repeat(2, 200px); } .it .fc { --w: 180px; } .grid.cr { grid-template-columns: repeat(3, 120px); } .grid.cr .fc { --w: 110px; } }
+@media (max-width: 1260px) { .grid.rg { grid-template-columns: repeat(3, 270px); } .grid.fr { grid-template-columns: repeat(3, 230px); } }
+@media (max-width: 860px) { .grid.rg { grid-template-columns: repeat(2, 200px); } .grid.rg .fc { --w: 180px; } .grid.fr { grid-template-columns: repeat(2, 200px); } .grid.fr .fc { --w: 180px; } .grid { grid-template-columns: repeat(2, 200px); } .it .fc { --w: 180px; } .grid.cr { grid-template-columns: repeat(3, 120px); } .grid.cr .fc { --w: 110px; } }
 </style></head><body>
-<h1>SP 카드 디자인 후보</h1><h2 style="margin-top:6px">테두리 무늬 후보 (블랙 크리스탈 · 보석 없음)</h2><h3>고른 번호를 알려 주세요 · 테두리를 따라 도는 빛은 모두 같이 들어가요</h3>
+<h1>SP 카드 디자인 후보</h1><h2 style="margin-top:6px">가장 바깥 금 테두리 후보 (예전에 보석이 있던 띠)</h2><h3>고른 번호를 알려 주세요 · 안쪽 무늬는 지금 것(보석 없음) 그대로 · 테두리를 따라 도는 빛은 모두 같이 들어가요</h3>
+<div class="grid rg" id="r"></div>
+<h2 style="margin-top:6px">테두리 무늬 후보 (블랙 크리스탈 · 보석 없음)</h2><h3>고른 번호를 알려 주세요 · 테두리를 따라 도는 빛은 모두 같이 들어가요</h3>
 <div class="grid fr" id="f"></div>
 <h2>카드 디자인 후보</h2><p class="s" style="margin-top:4px">숫자 · 이름은 예시예요 · 반짝이 별 · 지나가는 빛 · 금가루는 모든 후보에 같이 들어가요</p>
 <div class="grid" id="g"></div>
@@ -36,8 +39,10 @@ const D = [
 ];
 const C = [['c1', '별 3개 (지금)'], ['c0', '없음'], ['c2', '큰 별 + 빛살'], ['c3', '왕관'], ['c4', 'SPECIAL 리본'], ['c5', '월계관 + 별']];
 let card; card = cls => `<div class="fc sp ${cls}"><span class="fc-glow"></span><span class="sp-fx"><i class="sp-frame"></i><i class="sp-crest"></i><i class="sp-sheen"></i>${spk}</span><span class="fc-ovr">92</span><span class="fc-pos">ST</span><img class="fc-face ph" src="../img/faces/SP/문건주.png" alt=""><span class="fc-no e1">1</span><span class="fc-bot"><span class="fc-bs">SP</span><span class="fc-nm">문건주</span></span></div>`;
+const RG = [['r0', '지금 (사선 새김 금)', '금 띠에 사선 무늬를 새김'], ['r1', '거울 금', '무늬 없이 매끈한 금 · 밝은 반사 줄 · 가장자리 가는 선'], ['r2', '꼬인 금줄', '밧줄처럼 꼬인 금 띠'], ['r3', '금 구슬 줄', '진한 금 띠 위에 작은 금 구슬이 줄지어'], ['r4', '검정 에나멜', '검정 띠 + 양쪽 금 선 + 가운데 작은 금 점'], ['r5', '그리스 무늬', '금 띠에 꺾인 선(메안더) 새김'], ['r6', '금 사슬', '납작한 고리와 세운 고리가 번갈아 이어진 금 사슬']];
 const F = [['f0', '지금 (보석만 뺌)', '얇은 금 꺾쇠 · 말린 줄기 · 안쪽 금 선 2줄'], ['f1', '금 덩굴', '모서리 · 꼭짓점 · 양옆을 따라 금 덩굴과 잎'], ['f2', '아르데코', '겹친 직선 꺾쇠 · 계단 · V 꺾쇠 · 테두리 띠'], ['f3', '빛살 · 날개', '모서리에서 퍼지는 빛살 · 꼭짓점 금 날개 · 고리'], ['f4', '레이스', '안쪽 선을 따라 물결 무늬 · 작은 점 · 모서리 부채']];
 const spk = Array.from({ length: 7 }, (_, k) => `<i class="sp-spk k${k}"></i>`).join('');
+document.getElementById('r').innerHTML = RG.map(([r, n, t], i) => `<div class="it">${card('d7 c0 f0 ' + r)}<b><i>${String.fromCharCode(65 + i)}</i>${n}</b><small>${t}</small></div>`).join('');
 document.getElementById('f').innerHTML = F.map(([f, n, t], i) => `<div class="it">${card('d7 c0 ' + f)}<b><i>${i + 1}</i>${n}</b><small>${t}</small></div>`).join('');
 document.getElementById('g').innerHTML = D.map(([d, n, t], i) => `<div class="it">${card(d + ' c1')}<b><i>${i + 1}</i>${n}</b><small>${t}</small></div>`).join('');
 document.getElementById('c').innerHTML = ['d1', 'd7'].map(d => C.map(([c, n]) => `<div class="it">${card(d + ' ' + c)}<b><i>${String.fromCharCode(65 + C.findIndex(x => x[0] === c))}</i>${n}</b></div>`).join('')).join('');
