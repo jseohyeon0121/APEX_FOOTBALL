@@ -453,9 +453,15 @@ function driveGlb(p, u) {
   const legA = gl('leg'), armA = gl('arm'), bobA = gl('bob');
   // 걸음 주기 맞추기: 걷기 · 느린 조깅 · 조깅 · 질주를 같은 걸음 위상으로 (발이 미끄러지지 않게 속도 ÷ (동작 자체 속도 × 보폭 배율)로 재생)
   const natOf = n => (n === 'mx_jog' ? MJ : NAT[n]) * (GT.natK[n] ?? 1); // 실제 발이 땅을 미는 속도로 보정 (natK)
-  let cyc = 0;
-  for (const n of ['walk', 'mx_jog', 'jog', 'sprint']) if (w[n] > 0) cyc += w[n] * clamp(s / (natOf(n) * (n === 'walk' ? 1 : legA)), MODEL3D.rateMin, MODEL3D.rateMax) * (n === 'walk' ? 1 : GT.runCad) / CM[n].dur;
-  const wl = w.walk + w.mx_jog + w.jog + w.sprint; if (wl > 0) cyc /= wl;
+  //  두 동작을 섞으면 실제 보폭 = 두 보폭의 비중 평균 → 걸음 주기 = 속도 ÷ (한 주기에 나가는 거리의 비중 평균)
+  //  (예전엔 동작마다 따로 구한 걸음 빠르기를 평균 → 늘 더 빨라서 느린 조깅 ↔ 조깅이 섞이는 4m/s 근처에서 디딤발이 뒤로 약 1.2m/s 미끄러졌음)
+  let cyc = 0, dSum = 0, cMin = 0, cMax = 0, wl = 0;
+  for (const n of ['walk', 'mx_jog', 'jog', 'sprint']) if (w[n] > 0) {
+    const cad = (n === 'walk' ? 1 : GT.runCad) / CM[n].dur;                     // 재생 빠르기 1일 때 1초에 도는 주기
+    dSum += w[n] * natOf(n) * (n === 'walk' ? 1 : legA) / cad;               // 재생 빠르기 1일 때 한 주기에 나가는 거리 (m)
+    cMin += w[n] * MODEL3D.rateMin * cad; cMax += w[n] * MODEL3D.rateMax * cad; wl += w[n];
+  }
+  if (wl > 0) cyc = clamp(s * wl / dSum, cMin / wl, cMax / wl);
   g.phase = (g.phase + cyc * dt) % 1; g.idleT += dt;
   if (w.gk_side || w.gk_side_R) g.sideT += dt * clamp(s / CM.gk_side.travelSpeed, MODEL3D.rateMin, MODEL3D.rateMax);
   // ---- 한 번 하는 동작 진행 · 비중
