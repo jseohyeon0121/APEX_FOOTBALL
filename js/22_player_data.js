@@ -5,7 +5,9 @@
 // ===== 선수 카드 · 훈련 · 훈련 돌파 · 상점 · 내 아이템 =====
 const CARD_BADGE = 'BS'; // 기본 지급 선수 = BS(베이스) 카드
 const badgeHtml = (t = CARD_BADGE) => `<span class="cbadge${t === 'SD' ? ' sd' : t === 'SP' ? ' sp' : ''}">${t}</span>`;
-const cardCls = t => (t === 'SD' ? 'sd ' : t === 'SP' ? 'sp ' : ''); // 카드 종류별 .fc 클래스 (BS = 없음)
+// SP 카드 디자인: 'd1' 흰 진주(지금) · 'd2' 블랙 골드 · 'd3' 화이트 마블 · 'd4' 골드 선버스트 · 'd5' 크리스탈 컷 · 'd6' 블랙·화이트 반반 (사용자가 고를 때까지 d1)
+const SP_DESIGN = 'd1';
+const cardCls = t => (t === 'SD' ? 'sd ' : t === 'SP' ? `sp ${SP_DESIGN} ` : ''); // 카드 종류별 .fc 클래스 (BS = 없음)
 // SP 카드 위에 얹는 반짝임: 지나가는 빛(sheen) · 반짝이는 별(spk) · 위쪽 금색 문장 — 모양 · 움직임은 style.css의 .fc.sp (겉모습만)
 const SP_FX = `<span class="sp-fx"><i class="sp-crest"></i><i class="sp-sheen"></i>${Array.from({ length: 7 }, (_, k) => `<i class="sp-spk k${k}"></i>`).join('')}</span>`;
 // ===================== 훈련 · 훈련 돌파 설정값 (숫자는 여기서 바꾸면 됨) =====================
@@ -119,6 +121,9 @@ function spDb() {
 }
 const spPlayers = () => [...spDb().values()];
 const isSpTid = tid => tid >= SP_TID0;
+// SD · SP 카드 소속 (구단 대신 학교 · 반 — 사용자 결정). 표시만 · 구단 필터 · 유니폼은 그대로(구단 없음)
+const CARD_SCHOOL = { SD: '여수고등학교 2-5반', SP: '여수고등학교 2-4반' };
+const orgOf = T => CARD_SCHOOL[kindOfTid(T.tid)] || clubName(T.club); // 소속 표시 글자 (BS = 구단 · 자유계약)
 const isSdTid = tid => tid >= SD_TID0 && tid < SP_TID0;
 /** 카드 종류 (선수 번호로): BS · SD · SP */
 const kindOfTid = tid => (isSpTid(tid) ? 'SP' : isSdTid(tid) ? 'SD' : CARD_TYPE);

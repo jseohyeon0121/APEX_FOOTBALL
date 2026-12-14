@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SP 카드 디자인 고르기</title>
+<link rel="stylesheet" href="../fonts/pretendard/pretendard.css">
+<link rel="stylesheet" href="../style.css">
+<style>
+/* SP 카드 디자인 후보 보기 (게임과 분리 · 게임 style.css를 그대로 씀) — 고른 번호를 알려 주면 js/22_player_data.js SP_DESIGN에 넣음 */
+html, body { height: auto; overflow: auto; }
+body { margin: 0; background: radial-gradient(ellipse at 50% 0, #2a2418, #070605 60%) fixed; color: #fbf7ea; font-family: Pretendard, sans-serif; }
+h1 { text-align: center; font-size: 22px; margin: 22px 0 4px; } p.s { text-align: center; color: #b9ad8f; margin: 0 0 18px; font-size: 13px; }
+.grid { display: grid; grid-template-columns: repeat(3, 260px); gap: 30px 40px; justify-content: center; padding: 0 16px 30px; }
+.it { display: flex; flex-direction: column; align-items: center; gap: 10px; }
+.it .fc { --w: 230px; }
+.it b { font-size: 17px; } .it b i { font-style: normal; display: inline-grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: linear-gradient(180deg, #fff1c2, #d4a537); color: #0a0a0b; margin-right: 6px; }
+.it small { color: #b9ad8f; font-size: 12px; text-align: center; max-width: 250px; line-height: 1.5; }
+@media (max-width: 860px) { .grid { grid-template-columns: repeat(2, 200px); } .it .fc { --w: 180px; } }
+</style></head><body>
+<h1>SP 카드 디자인 후보</h1><p class="s">숫자 · 이름은 예시예요 · 반짝이 별 · 지나가는 빛 · 금가루는 모든 후보에 같이 들어가요</p>
+<div class="grid" id="g"></div>
+<script>
+const D = [
+  ['d1', '흰 진주 (지금)', '흰 진주빛 판 + 금 · 흰 대각선 · 검정 이름 띠'],
+  ['d2', '블랙 골드', '검정 판 + 금 리본 · 금색 숫자 · 흰 이름 띠'],
+  ['d3', '화이트 마블', '흰 대리석 결(회색 · 금) · 두꺼운 금 테두리 · 금 이름 띠'],
+  ['d4', '골드 선버스트', '선수 뒤로 천천히 도는 금빛 햇살 · 검정 이름 띠'],
+  ['d5', '크리스탈 컷', '흰 · 연금색 다이아 면 · 검정 + 금 이중 테두리'],
+  ['d6', '블랙 · 화이트 반반', '검정 / 흰색을 금 사선으로 나눔 · 금 이름 띠'],
+];
+const spk = Array.from({ length: 7 }, (_, k) => `<i class="sp-spk k${k}"></i>`).join('');
+document.getElementById('g').innerHTML = D.map(([d, n, t], i) => `<div class="it"><div class="fc sp ${d}"><span class="fc-glow"></span><span class="sp-fx"><i class="sp-crest"></i><i class="sp-sheen"></i>${spk}</span><span class="fc-ovr">92</span><span class="fc-pos">ST</span>
+  <img class="fc-face ph" src="../img/faces/SP/문건주.png" alt=""><span class="fc-no e1">1</span><span class="fc-bot"><span class="fc-bs">SP</span><span class="fc-nm">문건주</span></span></div>
+  <b><i>${i + 1}</i>${n}</b><small>${t}</small></div>`).join('');
+</script></body></html>

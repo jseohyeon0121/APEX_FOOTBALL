@@ -46,7 +46,7 @@ function dexCard(T, cls = '', enh = 1, ovr = T.ovr) {
     ${cardFace(T)}<span class="fc-no e${enh}">${enh}</span>
     <span class="fc-bot"><span class="fc-bs">${ty}</span><span class="fc-nm"${nameFit(T.name)}>${escapeHtml(T.name)}</span></span></div>`;
 }
-const dexClubText = T => (dexKind(T) === CARD_TYPE ? clubName(T.club) : `${dexKind(T)} 카드`);
+const dexClubText = T => orgOf(T); // BS = 구단 · SD/SP = 학교 · 반 (CARD_SCHOOL)
 /** 걸려 있는 조건 목록 [키, 값, 태그 글자] — 태그를 누르면 그 조건만 해제 */
 function mktTags() {
   const f = mktUi, out = [];
@@ -155,7 +155,7 @@ function openMarketInfo(id) {
   const statCols = cols.map(col => `<div class="pdc">${col.map(k => `<div class="pdc-r ${keySet.has(k) ? 'key' : ''}"><span data-tip="${statTip(k)}" data-tipk="${k}">${FO_LABEL[k]}</span><b style="color:${statColor(fo[k])}">${fo[k]}${upTxt(fo[k] - m.fo[k])}</b></div>`).join('')}</div>`).join('');
   const g0 = foGroups(m.fo, m.pos === 'GK'), g1 = foGroups(fo, m.pos === 'GK');
   const ty = dexKind(m), sd = ty !== CARD_TYPE; // SD · SP = 구단 없는 카드
-  const info = [['소속', sd ? `없음 (${ty} 카드)` : clubName(m.club)], ['국적', m.nation], ['나이', `${m.age}세`], ['키', `${m.height}cm`], ['몸무게', `${m.weight}kg`], ['주발 · 약발', footText(m)], ['카드', sd ? CARD_KINDS[ty] : `${CARD_KINDS.BS} ${CARD_SEASON}`], ['보유', `${ownedCount(m.tid)}장`]];
+  const info = [['소속', orgOf(m)], ['국적', m.nation], ['나이', `${m.age}세`], ['키', `${m.height}cm`], ['몸무게', `${m.weight}kg`], ['주발 · 약발', footText(m)], ['카드', sd ? CARD_KINDS[ty] : `${CARD_KINDS.BS} ${CARD_SEASON}`], ['보유', `${ownedCount(m.tid)}장`]];
   const no = sd ? `${ty}-${String(m.sid + 1).padStart(3, '0')}` : String(m.tid + 1).padStart(3, '0');
   el.innerHTML = `<div class="pd-box">
     <button type="button" class="pd-x" id="pd-x">✕</button>

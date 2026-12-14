@@ -278,7 +278,7 @@ function openPackFx(tids, packId = 'bsPack') {
   const showMain = k => {
     const T = all[k], g = foGroups(T.fo, T.pos === 'GK');
     const c = TEAM_COLORS.find(x => x.id === T.club), ty = dexKind(T), sp = ty === 'SP';
-    const org = ty === 'SD' ? 'Sports Day' : sp ? 'Special' : clubName(T.club);
+    const org = orgOf(T); // 소속 (SD · SP = 학교 · 반)
     $('pk-banner').innerHTML = `<div class="pkb-bg${sp ? ' sp' : ''}" style="--cc:${sp ? '#b8891c' : c ? c.css : '#475569'}"></div>
       <div class="pkb-l"><b class="pkb-ovr">${T.ovr}</b><small>${T.pos} · ${escapeHtml(T.nation)}</small><em>${escapeHtml(org)}</em></div>
       <div class="pkb-card ${sp ? 'sp' : packTier(T.ovr)}">${sp ? SP_SHARDS : ''}${dexCard(T, 'big')}</div>
