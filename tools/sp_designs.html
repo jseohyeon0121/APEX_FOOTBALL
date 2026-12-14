@@ -31,7 +31,7 @@ const D = [
   ['d7', '블랙 크리스탈 컷', '검정 · 짙은 금 다이아 면 + 금 선 · 금 숫자 · 금 이름 띠'],
 ];
 const C = [['c1', '별 3개 (지금)'], ['c0', '없음'], ['c2', '큰 별 + 빛살'], ['c3', '왕관'], ['c4', 'SPECIAL 리본'], ['c5', '월계관 + 별']];
-let card; card = cls => `<div class="fc sp ${cls}"><span class="fc-glow"></span><span class="sp-fx"><i class="sp-crest"></i><i class="sp-sheen"></i>${spk}</span><span class="fc-ovr">92</span><span class="fc-pos">ST</span><img class="fc-face ph" src="../img/faces/SP/문건주.png" alt=""><span class="fc-no e1">1</span><span class="fc-bot"><span class="fc-bs">SP</span><span class="fc-nm">문건주</span></span></div>`;
+let card; card = cls => `<div class="fc sp ${cls}"><span class="fc-glow"></span><span class="sp-fx"><i class="sp-frame"></i><i class="sp-crest"></i><i class="sp-sheen"></i>${spk}</span><span class="fc-ovr">92</span><span class="fc-pos">ST</span><img class="fc-face ph" src="../img/faces/SP/문건주.png" alt=""><span class="fc-no e1">1</span><span class="fc-bot"><span class="fc-bs">SP</span><span class="fc-nm">문건주</span></span></div>`;
 const spk = Array.from({ length: 7 }, (_, k) => `<i class="sp-spk k${k}"></i>`).join('');
 document.getElementById('g').innerHTML = D.map(([d, n, t], i) => `<div class="it">${card(d + ' c1')}<b><i>${i + 1}</i>${n}</b><small>${t}</small></div>`).join('');
 document.getElementById('c').innerHTML = ['d1', 'd7'].map(d => C.map(([c, n]) => `<div class="it">${card(d + ' ' + c)}<b><i>${String.fromCharCode(65 + C.findIndex(x => x[0] === c))}</i>${n}</b></div>`).join('')).join('');

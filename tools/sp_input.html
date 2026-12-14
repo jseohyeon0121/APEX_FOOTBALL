@@ -61,7 +61,7 @@ function renderPrev() {
   const spk = Array.from({ length: 7 }, (_, k) => `<i class="sp-spk k${k}"></i>`).join('');
   const nm = esc(p.name), fs = nm.length > 4 ? `style="font-size:calc(var(--w) * ${Math.max(0.07, 0.118 * 4 / nm.length).toFixed(3)})"` : '';
   prevRoot.innerHTML = `<link rel="stylesheet" href="../style.css"><style>:host{display:block}.fc{--w:200px}</style>
-  <div class="fc sp"><span class="fc-glow"></span><span class="sp-fx"><i class="sp-crest"></i><i class="sp-sheen"></i>${spk}</span><span class="fc-ovr">${o ?? '—'}</span><span class="fc-pos">${esc(p.pos)}</span>
+  <div class="fc sp d7 c0"><span class="fc-glow"></span><span class="sp-fx"><i class="sp-frame"></i><i class="sp-crest"></i><i class="sp-sheen"></i>${spk}</span><span class="fc-ovr">${o ?? '—'}</span><span class="fc-pos">${esc(p.pos)}</span>
   <img class="fc-face ph" src="../${esc(p.photo)}" alt=""><span class="fc-no e1">1</span>
   <span class="fc-bot"><span class="fc-bs">SP</span><span class="fc-nm" ${fs}>${nm}</span></span></div>`;
 }
