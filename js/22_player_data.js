@@ -150,8 +150,15 @@ function lookOf(T) {
   const L = SD_FACES[T.name];
   return L ? { ...L, name: T.name } : null;
 }
+// SP 카드 큰 사진(머리 ~ 허벅지, 사용자 요청 '전체적인 모습이 잘 보이게'): 카드에만 씀 — 작은 얼굴(라인업 목록 등)은 "photo" 그대로
+// 선수 이름 → 사진 경로 (없으면 예전처럼 "photo"를 카드에 씀) · 카드 안 크기 · 자리는 style.css .fc-face.ph.full
+const SP_CARD_PHOTO = { '문건주': 'img/faces/SP/card/문건주.png' };
 /** 카드 얼굴: 사진이 있으면 사진, 없으면 회색 얼굴 그림 */
-const cardFace = T => { const u = photoUrlOf(T); return u ? `<img class="fc-face ph" src="${u}" alt="" loading="lazy">` : `<img class="fc-face" src="${FACE_CARD}" alt="">`; };
+const cardFace = T => {
+  const full = T?.type === 'SP' && SP_CARD_PHOTO[T.name];
+  if (full) return `<img class="fc-face ph full" src="${new URL(full, BASE_URL).href}" alt="" loading="lazy">`;
+  const u = photoUrlOf(T); return u ? `<img class="fc-face ph" src="${u}" alt="" loading="lazy">` : `<img class="fc-face" src="${FACE_CARD}" alt="">`;
+};
 const clubPlayers = colorId => playerDb().filter(t => t.club === colorId);
 
 // ----- 내 선수 카드: roster[r] = { uid, tid, season, type } · 훈련/강화/한계돌파는 train[r] -----

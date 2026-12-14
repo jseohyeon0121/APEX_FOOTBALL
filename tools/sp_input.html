@@ -58,6 +58,7 @@ const ovr = p => { const ks = keysOf(p.pos); if (ks.some(k => !Number.isFinite(p
 // 미리보기: 게임 style.css를 그림자 DOM 안에서만 씀 (이 양식 모양은 안 바뀜)
 // 게임 카드와 같은 클래스 (js/22_player_data.js의 SP_DESIGN · SP_CREST · SP_FRAME · SP_RING — 게임에서 바꾸면 여기도 같이)
 const PREV_CLS = 'sp d7 c0 f0 r4';
+// 카드 사진: img/faces/SP/card/이름.png(큰 사진, 게임 SP_CARD_PHOTO와 같은 파일)가 있으면 그것, 없으면 "photo"
 const prevRoot = $('prev').attachShadow({ mode: 'open' });
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 function renderPrev() {
@@ -66,7 +67,7 @@ function renderPrev() {
   const nm = esc(p.name), fs = nm.length > 4 ? `style="font-size:calc(var(--w) * ${Math.max(0.07, 0.118 * 4 / nm.length).toFixed(3)})"` : '';
   prevRoot.innerHTML = `<link rel="stylesheet" href="../style.css"><style>:host{display:block}.fc{--w:200px}</style>
   <div class="fc ${PREV_CLS}"><span class="fc-glow"></span><span class="sp-fx"><i class="sp-frame"></i><i class="sp-crest"></i><i class="sp-sheen"></i>${spk}</span><span class="fc-ovr${String(o ?? '').length >= 3 ? ' o3' : ''}">${o ?? '—'}</span><span class="fc-pos">${esc(p.pos)}</span>
-  <img class="fc-face ph" src="../${esc(p.photo)}" alt=""><span class="fc-no e1">1</span>
+  <img class="fc-face ph full" src="../img/faces/SP/card/${esc(p.name)}.png" onerror="this.onerror=null;this.className='fc-face ph';this.src='../${esc(p.photo)}'" alt=""><span class="fc-no e1">1</span>
   <span class="fc-bot"><span class="fc-bs">SP</span><span class="fc-nm" ${fs}>${nm}</span></span></div>`;
 }
 function renderList() {

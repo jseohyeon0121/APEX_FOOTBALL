@@ -30,7 +30,7 @@ Three.js(r160)로 만든 브라우저 3D 축구 게임. 빌드 도구 없음 —
 | faces.js | SD 선수 3D 얼굴 모델 (main.js가 import). `FACE_FX` 공통 설정 · `SD_FACES` 선수별 피부색 · 머리색 · 머리 모양 · 안경 · 얼굴 수치(얼굴 폭 · 턱 · 눈 크기/뜬 정도/기울기 · 눈썹 굵기/기울기 · 코 · 입 폭 · 웃음 · 입 모음) · `buildFaceGeometry` |
 | players_sd.json | SD(Sports Day) 카드 선수 13명 (players.json과 따로 · 사용자 결정 · 사용자가 준 파일 그대로, 정서현만 전체 −1 · GK 다이빙 · GK 킥 −2 — 사용자 요청). `{type:'SD', players:[{sid,name,pos,num,…,photo,fo}]}` — 능력치(fo)가 하나라도 0보다 큰 선수만 게임에 나옴. 게임 안 tid = `SD_TID0`(1000) + sid. `photo` = 경로(`img/faces/SD/이름.png`, 빈 칸 = 사진 없음: 정서현 · 우종건) |
 | players_sp.json | **SP(Special) 카드** 선수 (흰 · 금 · 검정 카드, 사용자 요청) — players_sd.json과 같은 모양 `{type:'SP', players:[{sid,name,pos,num,…,photo,fo}]}`. 능력치(fo)가 하나라도 0보다 큰 선수만 게임에 나옴(지금 문건주 1명 · 능력치 0 = 숨김). 게임 안 tid = `SP_TID0`(2000) + sid. **문건주 = 사용자가 `tools/sp_input.html`로 만들어 준 파일 그대로**(ST · 10번 · 30세 · 177cm · 72kg · 오른발 · 약발 3 · 대한민국 · 능력치 34개(헤더만 74 → 77, 사용자 요청) · 오버롤 83 — 예전 임시 85는 대체) |
-| img/faces/SP/ | SP 선수 사진 (배경 투명 PNG 400×500 — 사용자가 준 전신 사진을 상반신으로 자름) · `원본/` = 받은 원본 |
+| img/faces/SP/ | SP 선수 사진 (배경 투명 PNG 400×500 — 사용자가 준 전신 사진을 상반신으로 자름 · 작은 얼굴(라인업 목록 등)에 씀) · `card/` = **카드에만 쓰는 큰 사진**(머리 ~ 허벅지 400×607, 사용자 요청 '전체적인 모습이 잘 보이게' · `SP_CARD_PHOTO`(22_player_data, 이름 → 경로) · `.fc-face.ph.full`(카드 폭 64% · 오른쪽 2% · 아래 23%) · 입력 양식 미리보기도 같은 파일 · 그림 `docs/img/sp_full_photo.jpg` 왼쪽 = 전 · 오른쪽 = 후) · `원본/` = 받은 원본 |
 | img/faces/SD/ | SD 선수 얼굴 사진 (배경 투명 PNG 400×500, 사용자 제공) · `원본/` = 큰 원본 사진(게임은 안 씀) |
 | players.json | 선수 190명. 배열 순서 = tid. ovr은 저장 안 함(능력치로 자동 계산). `photo` = 사진 파일 이름(photos 폴더 기준, 빈 칸이면 없음) |
 | photos/ | 선수 사진 폴더 (현재 비어 있음, README.txt만). `playerPhotoUrl(tid)`(main.js)로 주소를 얻음 — 화면 표시는 아직 없음 |

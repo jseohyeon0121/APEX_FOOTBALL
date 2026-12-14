@@ -1447,6 +1447,8 @@ table.st .pts { font-weight: 900; color: #fff; }
 
 /* 선수 사진 (SD 선수 등 · 배경 투명 400×500) */
 .fc-face.ph { width: 58%; right: 5%; bottom: 25%; }
+/* SP 카드 큰 사진(머리 ~ 허벅지, SP_CARD_PHOTO): 더 크게 · 위로 길게 — 아래 끝은 이름 띠 뒤로 조금 숨음 */
+.fc-face.ph.full { width: 64%; right: 2%; bottom: 23%; }
 .face.ph { background: linear-gradient(180deg, #cbd5e1, #94a3b8); object-fit: cover; object-position: 50% 18%; }
 
 /* ===== 조작 튜토리얼 ===== */
