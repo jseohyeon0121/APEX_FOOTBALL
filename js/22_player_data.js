@@ -12,7 +12,7 @@ const SP_CREST = 'c0';
 // SP 테두리 무늬(d7, 보석 없음): 'f0' 지금(1판에서 보석만 뺌) · 'f1' 금 덩굴 · 'f2' 아르데코 · 'f3' 빛살 · 날개 · 'f4' 레이스 — 후보는 tools/sp_designs.html
 const SP_FRAME = 'f0';
 // SP 가장 바깥 금 테두리: 'r0' 지금(사선 새김 금) · 'r1' 거울 금 · 'r2' 꼬인 금줄 · 'r3' 금 구슬 줄 · 'r4' 검정 에나멜 · 'r5' 그리스 무늬 · 'r6' 금 사슬 — 후보는 tools/sp_designs.html
-const SP_RING = 'r0';
+const SP_RING = 'r4'; // 사용자가 E(검정 에나멜) 고름
 const cardCls = t => (t === 'SD' ? 'sd ' : t === 'SP' ? `sp ${SP_DESIGN} ${SP_CREST} ${SP_FRAME} ${SP_RING} ` : ''); // 카드 종류별 .fc 클래스 (BS = 없음)
 // SP 카드 위에 얹는 반짝임: 테두리 장식(frame) · 지나가는 빛(sheen) · 반짝이는 별(spk) · 위쪽 금색 문장 — 모양 · 움직임은 style.css의 .fc.sp (겉모습만)
 const SP_FX = `<span class="sp-fx"><i class="sp-frame"></i><i class="sp-crest"></i><i class="sp-sheen"></i>${Array.from({ length: 7 }, (_, k) => `<i class="sp-spk k${k}"></i>`).join('')}</span>`;
