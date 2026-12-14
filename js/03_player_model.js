@@ -385,7 +385,7 @@ function animatePlayer(p) {
   const amp0 = clamp(spd * 4.4, 0, 0.95);
   const runK = clamp((amp0 - 0.35) / 0.45, 0, 1); // 0 = 걷기 · 1 = 빠르게 달림
   const SP = ANIM.spr;
-  p.sprK = lerp(p.sprK || 0, p.sprinting && spd > WALK * 0.8 ? 1 : 0, SP.blend); // E 질주 모션 비중 (부드럽게 바뀜)
+  p.sprK = lerp(p.sprK || 0, p.sprinting && spd > WALK0 * 0.8 ? 1 : 0, SP.blend); // E 질주 모션 비중 (부드럽게 바뀜) — 기준은 예전 걷기 속도(WALK0) × 0.8 ≈ 5.5m/s (WALK를 올린 뒤 기준도 같이 올라가 7.8m/s가 되어 느린 · 지친 선수 · 키퍼는 E를 눌러도 질주 모션이 안 나왔음)
   const sk = p.sprK, amp = amp0 * (1 + (SP.stride - 1) * sk);
   const ph = p.animPhase, s = Math.sin(ph);
   const lift = q => -sk * SP.knee * amp0 * Math.max(0, -Math.sin(q)); // 질주: 앞으로 나오는 다리를 더 높이

@@ -28,11 +28,16 @@ const MODEL3D = {
     walkMax: 1.6,     // m/s(게임 시간) — 이보다 느리면 걷기 동작만 (그 위로 느린 조깅 · 조깅과 섞음)
     blend: 7,         // 서기 · 걷기 · 조깅 · 질주 비중이 바뀌는 빠르기 (1초에) — 갑자기 바뀌지 않게
     jog: { leg: 0.94, arm: 0.45, elbow: -8, lean: -10, bob: 1 },      // 방향키 = 가벼운 달리기: 보폭 · 팔 작게 · 상체 세움
-    sprint: { leg: 1.3, arm: 1.3, elbow: 14, lean: -6, bob: 1 },      // E 질주: 보폭 · 팔 크게 · 팔꿈치 더 굽힘 (상체는 동작 자체가 많이 숙여서 조금 세움)
+    sprint: { leg: 1.05, arm: 1.3, elbow: 14, lean: -6, bob: 1 },     // E 질주: 보폭 · 팔 크게 · 팔꿈치 더 굽힘 (상체는 동작 자체가 많이 숙여서 조금 세움)
+    //  leg 1.3 → 1.05: 발이 안 미끄러지게(natK) 맞추면 1.3은 걸음이 분당 약 150번(방향키 조깅과 같음)으로 느려져 질주가 빨라 보이지 않음 → 예전 모습(분당 약 200번)에 맞춤
     // bob(오르내림 배율)은 1 = 동작 그대로 — 줄이면 디딤발이 땅에서 떠서 미끄러져 보임 (다리 길이를 다시 맞추는 계산이 없어서)
     accLean: 1.1, accMax: 9,   // 빨라질 때 앞으로 · 느려질 때 뒤로 기울기: 가속 1m/s²당 °, 최대 °
     roll: 0.9, rollMax: 7,     // 돌 때 안쪽으로 기울기: 옆 가속 1m/s²당 °, 최대 °
     smooth: 10,                // 기울기가 따라가는 빠르기 (1초에)
+    // 동작 자체 속도 보정: 동작 정보(naturalSpeed)가 실제로 발이 땅을 미는 속도보다 낮게 적혀 있어서, 재생이 빨라져 발이 뒤로 미끄러졌음
+    //  (E 질주 10.4m/s에서 디딤발이 초속 3~6m 뒤로 밀림 = 제자리 뛰기처럼 보여 빨라지지 않는 느낌) → 디딤발이 땅에 붙도록 측정해서 정함
+    //  걸음 보폭(leg)을 바꾸면 다시 재야 함 (보폭 배율이 커질수록 실제 보폭은 그보다 더 커짐) — 측정: 발이 땅에 닿은 동안 발끝 속도 ≈ 0
+    natK: { walk: 1.1, mx_jog: 1.05, jog: 1.14, sprint: 1.21 },
   },
   finish: { ribPitch: 0.0045, ribAmp: 0.0005, ribShade: 0.14, stitchHalf: 0.0006, stitchDash: 0.004, stitchOn: 0.62, stitchDark: 0.42, stitchDepth: 0.0004 },
 };
@@ -312,6 +317,7 @@ function buildGlbHuman(o) {
   const glb = { root, M, B, mixer, acts, phase: seed, idleT: seed * 3, sideT: 0, procW: 0, headA, chestA, look, one: null, cueSeen: null, lastDive: 0, lastPose: null, rigProc: null,
     hipRest: B.pelvis.position.clone(), lq: {}, wq: {}, oq: {} };
   for (const n of GLB_PROC) { glb.lq[n] = new THREE.Quaternion(); glb.wq[n] = new THREE.Quaternion(); }
+  glb.mq = Object.fromEntries(GLB_PROC.map(n => [n, B[n].quaternion.clone()])); glb.mp = B.pelvis.position.clone(); // 동작 파일만의 자세 (glbMixPose)
   for (const n in OLD_PARENT) glb.oq[n] = new THREE.Quaternion();
   return { group, rig, glb, bones: V, legL: V.legL, legR: V.legR, armL: V.armL, armR: V.armR, handL, handR };
 }
@@ -444,7 +450,7 @@ function driveGlb(p, u) {
   const gl = (k) => 1 + (lerp(J[k], SPR[k], spW) - 1) * runW, ga = (k) => lerp(J[k], SPR[k], spW) * runW;
   const legA = gl('leg'), armA = gl('arm'), bobA = gl('bob');
   // 걸음 주기 맞추기: 걷기 · 느린 조깅 · 조깅 · 질주를 같은 걸음 위상으로 (발이 미끄러지지 않게 속도 ÷ (동작 자체 속도 × 보폭 배율)로 재생)
-  const natOf = n => (n === 'mx_jog' ? MJ : NAT[n]);
+  const natOf = n => (n === 'mx_jog' ? MJ : NAT[n]) * (GT.natK[n] ?? 1); // 실제 발이 땅을 미는 속도로 보정 (natK)
   let cyc = 0;
   for (const n of ['walk', 'mx_jog', 'jog', 'sprint']) if (w[n] > 0) cyc += w[n] * clamp(s / (natOf(n) * (n === 'walk' ? 1 : legA)), MODEL3D.rateMin, MODEL3D.rateMax) / CM[n].dur;
   const wl = w.walk + w.mx_jog + w.jog + w.sprint; if (wl > 0) cyc /= wl;
@@ -469,7 +475,9 @@ function driveGlb(p, u) {
         : n === 'mx_jog' ? ((g.phase + A.mxJogPhase) % 1) * CM[n].dur : g.phase * CM[n].dur;
     a.setEffectiveWeight(wn);
   }
+  glbMixPose(g, true);  // 지난 화면에 덧붙인 보정을 지우고 (동작 파일만의 자세로 되돌림)
   g.mixer.update(0);
+  glbMixPose(g, false); // 이번 화면 동작 파일만의 자세를 기억
   glbGaitShape(p, g, w, W1, dt, legA, armA, bobA, ga('elbow'), ga('lean'), s);
   // 골반 앞뒤(y) · 옆(x) 이동 지우기 (게임이 선수 자리를 움직이므로 — 느린 조깅 · 옆걸음 · 다이빙 · 쓰러지기)
   const pinK = (w.mx_jog + w.gk_side + w.gk_side_R) * (1 - W1) + (g.one?.pin ? W1 : 0);
@@ -494,6 +502,15 @@ function driveGlb(p, u) {
     g.B[n].quaternion.slerp(_gq, pw);
   }
   g.B.pelvis.position.lerp(g.hipRest, pw);
+}
+
+/** 덧붙인 보정이 쌓이지 않게: three.js 동작 섞개는 계산 결과가 지난 화면과 같으면 뼈에 다시 쓰지 않음
+ *  → 질주 · 조깅 동작 파일에 없는 허리(spine_01)나 멈춘 화면(일시 정지 · 같은 시각)에선 상체 숙임 · 보폭 · 팔꿈치 · 기울기 보정이
+ *  지워지지 않고 매 화면 또 더해져 몸이 빙글 넘어갔음. 그래서 섞기 전에 지난 화면의 '동작 파일만의 자세'로 되돌림 (restore) · 섞은 뒤 기억 */
+function glbMixPose(g, restore) {
+  const B = g.B, Q = g.mq;
+  if (restore) { for (const n of GLB_PROC) B[n].quaternion.copy(Q[n]); B.pelvis.position.copy(g.mp); }
+  else { for (const n of GLB_PROC) Q[n].copy(B[n].quaternion); g.mp.copy(B.pelvis.position); }
 }
 
 const _gaR = new THREE.Quaternion(), _gaQ = new THREE.Quaternion(), _gaAx = new THREE.Vector3(1, 0, 0);
