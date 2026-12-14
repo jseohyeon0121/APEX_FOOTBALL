@@ -42,7 +42,7 @@ function nameFit(name) {
 }
 function dexCard(T, cls = '', enh = 1, ovr = T.ovr) {
   const ty = dexKind(T);
-  return `<div class="fc ${cardCls(ty)}${cls}"><span class="fc-glow"></span>${ty === 'SP' ? SP_FX : ''}<span class="fc-ovr">${ovr}</span><span class="fc-pos">${T.pos}</span>
+  return `<div class="fc ${cardCls(ty)}${cls}"><span class="fc-glow"></span>${ty === 'SP' ? SP_FX : ''}${ovrTag(ovr)}<span class="fc-pos">${T.pos}</span>
     ${cardFace(T)}<span class="fc-no e${enh}">${enh}</span>
     <span class="fc-bot"><span class="fc-bs">${ty}</span><span class="fc-nm"${nameFit(T.name)}>${escapeHtml(T.name)}</span></span></div>`;
 }

@@ -83,7 +83,7 @@ const FACE_CARD = 'data:image/svg+xml;utf8,' + encodeURIComponent(`<svg xmlns="h
 function fcCard(i, s = slotStats(i), cls = '') {
   i = s.r;
   const ty = cardTypeOf(i); // 카드 종류 (BS · SD · SP) — SD는 같은 틀에 테두리 · 안쪽 판 · 종류 글자색만 다름 · SP는 흰 · 금 · 검정 + 반짝임(spFx)
-  return `<div class="fc ${cardCls(ty)}${cls}"><span class="fc-glow"></span>${ty === 'SP' ? SP_FX : ''}<span class="fc-ovr">${s.ovr}</span><span class="fc-pos">${s.slot.label}</span>
+  return `<div class="fc ${cardCls(ty)}${cls}"><span class="fc-glow"></span>${ty === 'SP' ? SP_FX : ''}${ovrTag(s.ovr)}<span class="fc-pos">${s.slot.label}</span>
     ${cardFace(cardTpl(i))}<span class="fc-no e${enhLv(s.t)}">${enhLv(s.t)}</span>
     <span class="fc-bot"><span class="fc-bs">${ty}</span><span class="fc-nm"${nameFit(pname(i))}>${pname(i)}</span></span></div>`;
 }
