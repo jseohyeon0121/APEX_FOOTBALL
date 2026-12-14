@@ -5,9 +5,11 @@
 // ===== 선수 카드 · 훈련 · 훈련 돌파 · 상점 · 내 아이템 =====
 const CARD_BADGE = 'BS'; // 기본 지급 선수 = BS(베이스) 카드
 const badgeHtml = (t = CARD_BADGE) => `<span class="cbadge${t === 'SD' ? ' sd' : t === 'SP' ? ' sp' : ''}">${t}</span>`;
-// SP 카드 디자인: 'd1' 흰 진주(지금) · 'd2' 블랙 골드 · 'd3' 화이트 마블 · 'd4' 골드 선버스트 · 'd5' 크리스탈 컷 · 'd6' 블랙·화이트 반반 (사용자가 고를 때까지 d1)
+// SP 카드 디자인: 'd1' 흰 진주(지금) · 'd2' 블랙 골드 · 'd3' 화이트 마블 · 'd4' 골드 선버스트 · 'd5' 크리스탈 컷 · 'd6' 블랙·화이트 반반 · 'd7' 블랙 크리스탈 컷 (사용자가 고를 때까지 d1)
 const SP_DESIGN = 'd1';
-const cardCls = t => (t === 'SD' ? 'sd ' : t === 'SP' ? `sp ${SP_DESIGN} ` : ''); // 카드 종류별 .fc 클래스 (BS = 없음)
+// SP 위쪽 문장: 'c1' 별 3개(지금) · 'c0' 없음 · 'c2' 큰 별 + 빛살 · 'c3' 왕관 · 'c4' SPECIAL 리본 · 'c5' 월계관 + 별 (사용자가 고를 때까지 c1)
+const SP_CREST = 'c1';
+const cardCls = t => (t === 'SD' ? 'sd ' : t === 'SP' ? `sp ${SP_DESIGN} ${SP_CREST} ` : ''); // 카드 종류별 .fc 클래스 (BS = 없음)
 // SP 카드 위에 얹는 반짝임: 지나가는 빛(sheen) · 반짝이는 별(spk) · 위쪽 금색 문장 — 모양 · 움직임은 style.css의 .fc.sp (겉모습만)
 const SP_FX = `<span class="sp-fx"><i class="sp-crest"></i><i class="sp-sheen"></i>${Array.from({ length: 7 }, (_, k) => `<i class="sp-spk k${k}"></i>`).join('')}</span>`;
 // ===================== 훈련 · 훈련 돌파 설정값 (숫자는 여기서 바꾸면 됨) =====================

@@ -12,11 +12,14 @@ h1 { text-align: center; font-size: 22px; margin: 22px 0 4px; } p.s { text-align
 .it { display: flex; flex-direction: column; align-items: center; gap: 10px; }
 .it .fc { --w: 230px; }
 .it b { font-size: 17px; } .it b i { font-style: normal; display: inline-grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: linear-gradient(180deg, #fff1c2, #d4a537); color: #0a0a0b; margin-right: 6px; }
+.grid.cr { grid-template-columns: repeat(6, 150px); gap: 18px 22px; } .grid.cr .fc { --w: 140px; } .grid.cr b { font-size: 14px; } h2 { text-align: center; font-size: 18px; margin: 26px 0 4px; } h3 { text-align: center; font-size: 13px; color: #b9ad8f; margin: 4px 0 12px; font-weight: 600; }
 .it small { color: #b9ad8f; font-size: 12px; text-align: center; max-width: 250px; line-height: 1.5; }
-@media (max-width: 860px) { .grid { grid-template-columns: repeat(2, 200px); } .it .fc { --w: 180px; } }
+@media (max-width: 860px) { .grid { grid-template-columns: repeat(2, 200px); } .it .fc { --w: 180px; } .grid.cr { grid-template-columns: repeat(3, 120px); } .grid.cr .fc { --w: 110px; } }
 </style></head><body>
 <h1>SP 카드 디자인 후보</h1><p class="s">숫자 · 이름은 예시예요 · 반짝이 별 · 지나가는 빛 · 금가루는 모든 후보에 같이 들어가요</p>
 <div class="grid" id="g"></div>
+<h2>위쪽 문장 후보</h2><h3>어느 카드 디자인과도 같이 쓸 수 있어요 · 위 줄 = 흰 카드(1번) · 아래 줄 = 블랙 크리스탈(7번)</h3>
+<div class="grid cr" id="c"></div>
 <script>
 const D = [
   ['d1', '흰 진주 (지금)', '흰 진주빛 판 + 금 · 흰 대각선 · 검정 이름 띠'],
@@ -25,9 +28,11 @@ const D = [
   ['d4', '골드 선버스트', '선수 뒤로 천천히 도는 금빛 햇살 · 검정 이름 띠'],
   ['d5', '크리스탈 컷', '흰 · 연금색 다이아 면 · 검정 + 금 이중 테두리'],
   ['d6', '블랙 · 화이트 반반', '검정 / 흰색을 금 사선으로 나눔 · 금 이름 띠'],
+  ['d7', '블랙 크리스탈 컷', '검정 · 짙은 금 다이아 면 + 금 선 · 금 숫자 · 금 이름 띠'],
 ];
+const C = [['c1', '별 3개 (지금)'], ['c0', '없음'], ['c2', '큰 별 + 빛살'], ['c3', '왕관'], ['c4', 'SPECIAL 리본'], ['c5', '월계관 + 별']];
+let card; card = cls => `<div class="fc sp ${cls}"><span class="fc-glow"></span><span class="sp-fx"><i class="sp-crest"></i><i class="sp-sheen"></i>${spk}</span><span class="fc-ovr">92</span><span class="fc-pos">ST</span><img class="fc-face ph" src="../img/faces/SP/문건주.png" alt=""><span class="fc-no e1">1</span><span class="fc-bot"><span class="fc-bs">SP</span><span class="fc-nm">문건주</span></span></div>`;
 const spk = Array.from({ length: 7 }, (_, k) => `<i class="sp-spk k${k}"></i>`).join('');
-document.getElementById('g').innerHTML = D.map(([d, n, t], i) => `<div class="it"><div class="fc sp ${d}"><span class="fc-glow"></span><span class="sp-fx"><i class="sp-crest"></i><i class="sp-sheen"></i>${spk}</span><span class="fc-ovr">92</span><span class="fc-pos">ST</span>
-  <img class="fc-face ph" src="../img/faces/SP/문건주.png" alt=""><span class="fc-no e1">1</span><span class="fc-bot"><span class="fc-bs">SP</span><span class="fc-nm">문건주</span></span></div>
-  <b><i>${i + 1}</i>${n}</b><small>${t}</small></div>`).join('');
+document.getElementById('g').innerHTML = D.map(([d, n, t], i) => `<div class="it">${card(d + ' c1')}<b><i>${i + 1}</i>${n}</b><small>${t}</small></div>`).join('');
+document.getElementById('c').innerHTML = ['d1', 'd7'].map(d => C.map(([c, n]) => `<div class="it">${card(d + ' ' + c)}<b><i>${String.fromCharCode(65 + C.findIndex(x => x[0] === c))}</i>${n}</b></div>`).join('')).join('');
 </script></body></html>
