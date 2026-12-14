@@ -524,5 +524,5 @@ function updateStamina(p, dtSec, isSprinting, isControlled) {
     return;
   }
   // 조작 중인 선수도 질주(E)하지 않으면 다른 선수와 똑같이 회복 (사용자 요청 — 예전엔 조작 중엔 초당 0.096씩 줄기만 했음)
-  p.stamina = Math.min(100, p.stamina + 1.68 * (SF.regen + regen * SF.rk) * 0.75 * dtSec); // 스태미너: 회복 (보통 0.65 → 예전과 비슷)
+  p.stamina = Math.min(100, p.stamina + 1.68 * (SF.regen + regen * SF.rk) * 0.75 * STAMINA_REGEN_K * dtSec); // 스태미너: 회복 (보통 0.65 → 예전과 비슷) × STAMINA_REGEN_K
 }
