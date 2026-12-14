@@ -523,9 +523,6 @@ function updateStamina(p, dtSec, isSprinting, isControlled) {
     p.stamina = Math.max(0, p.stamina - 2.7 * dtSec * clamp(SF.drain - regen * SF.k, 0.6, 1.4)); // 스태미너: 질주 소모량
     return;
   }
-  if (isControlled) {
-    p.stamina = Math.max(0, p.stamina - 0.096 * dtSec);
-    return;
-  }
+  // 조작 중인 선수도 질주(E)하지 않으면 다른 선수와 똑같이 회복 (사용자 요청 — 예전엔 조작 중엔 초당 0.096씩 줄기만 했음)
   p.stamina = Math.min(100, p.stamina + 1.68 * (SF.regen + regen * SF.rk) * 0.75 * dtSec); // 스태미너: 회복 (보통 0.65 → 예전과 비슷)
 }

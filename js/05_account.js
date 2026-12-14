@@ -187,9 +187,10 @@ function buildCustomStats(boosts, base = STAT_BASE) {
  *  90% 이하 -1 · 80% 이하 -2 · 70% 이하 -4 · 60% 이하 -8 · 50% 이하 -12 · 40% 이하 -16
  *  · 30% 이하 -20 · 20% 이하 -24 · 10% 이하 -28 */
 const STAMINA_STEPS = [[90, 1], [80, 2], [70, 4], [60, 8], [50, 12], [40, 16], [30, 20], [20, 24], [10, 28]];
+const STAMINA_PEN_K = 0.9; // 위 감소량에 곱함 — 감소 폭 10% 줄임 (사용자 요청, 예전 1) → 실제 -0.9 · -1.8 · -3.6 · -7.2 · -10.8 · -14.4 · -18 · -21.6 · -25.2
 function staminaPenalty(p) {
   const st = p?.stamina ?? 100;
   let pen = 0;
   for (const [lim, v] of STAMINA_STEPS) if (st <= lim) pen = v;
-  return pen;
+  return Math.round(pen * STAMINA_PEN_K * 10) / 10;
 }

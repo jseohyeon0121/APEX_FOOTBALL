@@ -27,9 +27,9 @@ const MODEL3D = {
   gait: {
     walkMax: 1.6,     // m/s(게임 시간) — 이보다 느리면 걷기 동작만 (그 위로 느린 조깅 · 조깅과 섞음)
     blend: 7,         // 서기 · 걷기 · 조깅 · 질주 비중이 바뀌는 빠르기 (1초에) — 갑자기 바뀌지 않게
-    jog: { leg: 0.94, arm: 0.45, elbow: -8, lean: -10, bob: 1 },      // 방향키 = 가벼운 달리기: 보폭 · 팔 작게 · 상체 세움
-    sprint: { leg: 1.05, arm: 1.3, elbow: 14, lean: -6, bob: 1 },     // E 질주: 보폭 · 팔 크게 · 팔꿈치 더 굽힘 (상체는 동작 자체가 많이 숙여서 조금 세움)
-    //  leg 1.3 → 1.05: 발이 안 미끄러지게(natK) 맞추면 1.3은 걸음이 분당 약 150번(방향키 조깅과 같음)으로 느려져 질주가 빨라 보이지 않음 → 예전 모습(분당 약 200번)에 맞춤
+    jog: { leg: 0.792, arm: 0.45, elbow: -8, lean: -10, bob: 1 },     // 방향키 = 가벼운 달리기: 보폭 · 팔 작게 · 상체 세움 (보폭 0.94 → 0.792: runCad 1.2에 맞춤)
+    sprint: { leg: 0.97, arm: 1.3, elbow: 14, lean: -6, bob: 1 },     // E 질주: 보폭 · 팔 크게 · 팔꿈치 더 굽힘 (상체는 동작 자체가 많이 숙여서 조금 세움)
+    //  leg 1.3 → 1.05 (걸음 분당 약 200번) → 0.97 (runCad 1.2: 분당 약 242번 · 보폭은 그만큼 짧게)
     // bob(오르내림 배율)은 1 = 동작 그대로 — 줄이면 디딤발이 땅에서 떠서 미끄러져 보임 (다리 길이를 다시 맞추는 계산이 없어서)
     accLean: 1.1, accMax: 9,   // 빨라질 때 앞으로 · 느려질 때 뒤로 기울기: 가속 1m/s²당 °, 최대 °
     roll: 0.9, rollMax: 7,     // 돌 때 안쪽으로 기울기: 옆 가속 1m/s²당 °, 최대 °
@@ -37,7 +37,9 @@ const MODEL3D = {
     // 동작 자체 속도 보정: 동작 정보(naturalSpeed)가 실제로 발이 땅을 미는 속도보다 낮게 적혀 있어서, 재생이 빨라져 발이 뒤로 미끄러졌음
     //  (E 질주 10.4m/s에서 디딤발이 초속 3~6m 뒤로 밀림 = 제자리 뛰기처럼 보여 빨라지지 않는 느낌) → 디딤발이 땅에 붙도록 측정해서 정함
     //  걸음 보폭(leg)을 바꾸면 다시 재야 함 (보폭 배율이 커질수록 실제 보폭은 그보다 더 커짐) — 측정: 발이 땅에 닿은 동안 발끝 속도 ≈ 0
-    natK: { walk: 1.1, mx_jog: 1.05, jog: 1.14, sprint: 1.21 },
+    natK: { walk: 1.1, mx_jog: 1.22, jog: 1.36, sprint: 1.31 }, // runCad 1.2 · 위 보폭에서 측정 (예전 runCad 1일 때 1.1 · 1.05 · 1.14 · 1.21)
+    runCad: 1.2,     // 뛰는 동작(느린 조깅 · 조깅 · 질주) 다리 흔드는 빠르기 배율 (사용자 요청 '역동적이게 1.2배', 예전 1 · 걷기는 그대로)
+                     //  이동 속도는 그대로라 걸음이 빨라진 만큼 보폭(leg)을 줄여 발이 안 미끄러지게 맞춤
   },
   finish: { ribPitch: 0.0045, ribAmp: 0.0005, ribShade: 0.14, stitchHalf: 0.0006, stitchDash: 0.004, stitchOn: 0.62, stitchDark: 0.42, stitchDepth: 0.0004 },
 };
@@ -452,7 +454,7 @@ function driveGlb(p, u) {
   // 걸음 주기 맞추기: 걷기 · 느린 조깅 · 조깅 · 질주를 같은 걸음 위상으로 (발이 미끄러지지 않게 속도 ÷ (동작 자체 속도 × 보폭 배율)로 재생)
   const natOf = n => (n === 'mx_jog' ? MJ : NAT[n]) * (GT.natK[n] ?? 1); // 실제 발이 땅을 미는 속도로 보정 (natK)
   let cyc = 0;
-  for (const n of ['walk', 'mx_jog', 'jog', 'sprint']) if (w[n] > 0) cyc += w[n] * clamp(s / (natOf(n) * (n === 'walk' ? 1 : legA)), MODEL3D.rateMin, MODEL3D.rateMax) / CM[n].dur;
+  for (const n of ['walk', 'mx_jog', 'jog', 'sprint']) if (w[n] > 0) cyc += w[n] * clamp(s / (natOf(n) * (n === 'walk' ? 1 : legA)), MODEL3D.rateMin, MODEL3D.rateMax) * (n === 'walk' ? 1 : GT.runCad) / CM[n].dur;
   const wl = w.walk + w.mx_jog + w.jog + w.sprint; if (wl > 0) cyc /= wl;
   g.phase = (g.phase + cyc * dt) % 1; g.idleT += dt;
   if (w.gk_side || w.gk_side_R) g.sideT += dt * clamp(s / CM.gk_side.travelSpeed, MODEL3D.rateMin, MODEL3D.rateMax);
