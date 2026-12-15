@@ -54,7 +54,7 @@ window.addEventListener('keydown', ev => {
   const e = keyEv(ev);
   if (e.target && e.target.tagName === 'INPUT') return; // 아이디·구단 이름 입력 중
   if (phase === 'menu' && e.code === 'KeyM' && !e.repeat) devTap();
-  if (e.code === 'Escape') { for (const id of ['fkpick', 'pmenu', 'pinfo', 'redist', 'result-pop']) { const m = $(id); if (m?.classList.contains('show')) { m.classList.remove('show'); return; } } }
+  if (e.code === 'Escape') { for (const id of ['fkpick', 'pmenu', 'pinfo', 'redist', 'result-pop', 'buy-pop']) { const m = $(id); if (m?.classList.contains('show')) { m.classList.remove('show'); if (id === 'buy-pop') shopBuy = null; return; } } } // 상점 구매 창도 Esc로 닫힘 (= 취소, 점검 때 고침)
   if (phase === 'intro') { showLogin(); return; }
   if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab', 'Space'].includes(e.code)) e.preventDefault();
   if (e.repeat) return;

@@ -40,8 +40,9 @@ const MODEL3D = {
     natK: { walk: 1.1, mx_jog: 1.22, jog: 1.36, sprint: 1.31 }, // runCad 1.2 · 위 보폭에서 측정 (예전 runCad 1일 때 1.1 · 1.05 · 1.14 · 1.21)
     runCad: 1.2,     // 뛰는 동작(느린 조깅 · 조깅 · 질주) 다리 흔드는 빠르기 배율 (사용자 요청 '역동적이게 1.2배', 예전 1 · 걷기는 그대로)
                      //  이동 속도는 그대로라 걸음이 빨라진 만큼 보폭(leg)을 줄여 발이 안 미끄러지게 맞춤
-    cadHi: 7.2,      // m/s — 느린 조깅(약 2.35m/s) ~ 이 속도 사이에서는 걸음 수가 속도에 따라 곧게 늘어남 (사용자 요청 '걸음 수도 일정하게' · 임의로 정한 값)
-                     //  그 사이 보폭은 걸음 수에 맞춰 자동으로 정함 (발이 안 미끄러지게) · 이보다 빠르면 예전처럼 보폭 고정
+    cadHi: 7.2,      // m/s — 걸음 수 직선의 기준점: 느린 조깅(약 2.35m/s) 158회 ~ 이 속도 182회(조깅 동작 그대로)를 잇는 직선 (사용자 요청 '걸음 수도 일정하게' · 임의로 정한 값)
+                     //  이보다 빨라도 같은 기울기로 이어짐 (사용자 요청 '7.2 위 구간도') · 보폭은 걸음 수에 맞춰 자동으로 정함 (발이 안 미끄러지게) · E 질주는 그대로
+    strideMax: 1.25, // 보폭을 늘리는 최대 배율 — E를 막 뗀 뒤 아주 빠를 때 다리가 너무 벌어지지 않게 (임의로 정한 값 · 평소 방향키 최고 속도에선 약 1.1)
     strideP: 1,      // 위에서 보폭을 줄이는 정도 = (예전 걸음 ÷ 새 걸음)^strideP — 측정으로 맞춤
   },
   finish: { ribPitch: 0.0045, ribAmp: 0.0005, ribShade: 0.14, stitchHalf: 0.0006, stitchDash: 0.004, stitchOn: 0.62, stitchDark: 0.42, stitchDepth: 0.0004 },
@@ -465,17 +466,18 @@ function driveGlb(p, u) {
     cMin += w[n] * MODEL3D.rateMin * cad; cMax += w[n] * MODEL3D.rateMax * cad; wl += w[n];
   }
   if (wl > 0) cyc = clamp(s * wl / dSum, cMin / wl, cMax / wl);
-  // 걸음 수 고르게 (사용자 요청): 느린 조깅(MJ) ~ cadHi 사이에서는 걸음 수가 속도에 따라 곧게 늘도록 정하고, 보폭을 거기에 맞춤
+  // 걸음 수 고르게 (사용자 요청): 느린 조깅(MJ)보다 빠르면 걸음 수가 속도에 따라 곧게 늘도록 정하고(MJ ~ cadHi 직선, 그 위도 같은 기울기), 보폭을 거기에 맞춤
   //  (그대로 두면 조깅 동작의 보폭이 느린 조깅보다 훨씬 커서 2.35 → 5.6m/s에서 걸음 수가 158 → 143으로 줄었다가 다시 늘었음)
   let strideK = 1;
   const CH = GT.cadHi;
-  if (CH && MJ && wl > 0 && s > MJ && s < CH) {
+  if (CH && MJ && wl > 0 && s > MJ) {
     const dOf = n => natOf(n) * (n === 'walk' ? 1 : (n === 'mx_jog' ? 1 + (J.leg - 1) * 0.5 : J.leg)) * CM[n].dur / GT.runCad; // 그 동작만 쓸 때 한 주기 거리
     const cLo = MJ / dOf('mx_jog'), cHi = CH / dOf('jog');            // 양 끝 걸음 주기 (예전 계산 그대로)
     const tW = 1 - w.sprint / wl;                                        // 질주 비중만큼은 예전 그대로
     const cT = lerp(cLo, cHi, (s - MJ) / (CH - MJ));
-    const c2 = lerp(cyc, cT, tW);
-    strideK = Math.pow(cyc / c2, GT.strideP); cyc = c2;                 // 걸음이 빨라진 만큼 보폭을 줄임 (미끄러지지 않게)
+    let c2 = lerp(cyc, cT, tW);                                          // cadHi보다 빠르면 같은 기울기로 이어짐 (lerp가 1을 넘음)
+    if (cyc / c2 > GT.strideMax) c2 = cyc / GT.strideMax;               // 보폭을 너무 늘리지 않게 (그만큼 걸음은 빠르게)
+    strideK = Math.pow(cyc / c2, GT.strideP); cyc = c2;                 // 걸음이 빨라진 만큼 보폭을 줄이고 · 느려진 만큼 늘림 (미끄러지지 않게)
   }
   g.phase = (g.phase + cyc * dt) % 1; g.idleT += dt;
   if (w.gk_side || w.gk_side_R) g.sideT += dt * clamp(s / CM.gk_side.travelSpeed, MODEL3D.rateMin, MODEL3D.rateMax);
