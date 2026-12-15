@@ -45,6 +45,8 @@ const STAT_MIN = 1, STAT_MAX = 200; // 입력 범위 (게임 능력치 한계 ST
 // 선수 목록 (sid = 순서): SD 13명(SD 카드와 같은 사진 · 기본 정보는 SD 카드 값으로 시작) + 새 선수 7명(사진 없음 = 회색 얼굴)
 // 주영광은 SD에 이미 있는 같은 선수라 한 번만 · 선수를 늘리려면 NEW에 이름 추가
 const SD_BASE = [["정서현", "GK", 17, 17, "right", 3, 174, 58, ""], ["이준영", "LB", 15, 17, "right", 3, 175, 62, "img/faces/SD/이준영.png"], ["문찬주", "CB", 69, 17, "right", 2, 173, 92, "img/faces/SD/문찬주.png"], ["우종건", "CB", 3, 17, "right", 3, 185, 79, ""], ["김광현", "RB", 5, 17, "right", 3, 170, 56, "img/faces/SD/김광현.png"], ["곽무성", "CM", 4, 20, "right", 3, 173, 57, "img/faces/SD/곽무성.png"], ["김은우", "CM", 6, 17, "right", 3, 180, 85, "img/faces/SD/김은우.png"], ["고재훈", "CAM", 10, 17, "right", 5, 176, 74, "img/faces/SD/고재훈.png"], ["김건우", "LW", 11, 17, "right", 4, 172, 55, "img/faces/SD/김건우.png"], ["윤희건", "ST", 9, 17, "right", 4, 174, 68, "img/faces/SD/윤희건.png"], ["김우빈", "RW", 7, 20, "right", 3, 178, 72, "img/faces/SD/김우빈.png"], ["주영광", "LB", 20, 17, "right", 2, 172, 64, "img/faces/SD/주영광.png"], ["정유찬", "RB", 19, 17, "right", 2, 168, 51, "img/faces/SD/정유찬.png"]];
+// SD 13명 능력치 시작값 = SD 카드 능력치 그대로 (players_sd.json에서 복사 · FO 순서 34개 — 사용자 요청 'SD 값 붙여 주고 내가 수정')
+const SD_FO = {"정서현":[72,75,66,64,62,71,59,71,75,72,72,71,68,70,69,67,74,66,77,70,65,67,62,67,65,70,71,69,72,78,78,72,80,79],"이준영":[75,75,68,69,65,69,54,63,73,68,70,71,61,63,72,75,71,70,71,78,73,73,63,69,69,71,73,70,71,20,21,24,24,23],"문찬주":[72,68,51,54,38,68,41,62,72,70,63,67,46,50,43,58,54,67,66,70,70,71,68,64,74,65,67,65,70,15,28,17,14,25],"우종건":[76,72,63,66,61,71,59,68,75,70,69,70,65,67,78,69,66,72,75,76,75,75,72,70,75,72,75,69,72,18,32,21,24,23],"김광현":[74,74,67,66,58,70,61,63,71,69,69,68,66,67,70,71,69,68,71,72,72,71,64,65,62,69,71,63,64,24,32,28,27,29],"곽무성":[73,71,70,69,68,73,67,72,75,74,70,71,70,68,76,76,71,73,71,73,72,71,66,65,66,75,72,70,71,16,19,25,21,17],"김은우":[75,73,70,73,71,73,66,71,71,71,68,71,67,67,73,74,68,75,72,73,76,76,72,68,77,74,75,74,70,18,17,26,21,15],"고재훈":[75,72,79,74,77,80,77,84,81,82,81,81,81,82,82,84,71,80,78,75,74,78,74,67,77,75,73,71,81,22,26,72,33,28],"김건우":[78,76,80,77,71,80,80,83,77,79,80,79,80,77,78,81,81,74,80,78,76,80,75,74,70,77,79,73,79,28,26,75,43,29],"윤희건":[76,79,81,78,71,80,79,83,80,73,72,74,76,73,82,80,82,80,79,77,78,79,74,72,79,80,81,72,77,24,32,71,29,18],"김우빈":[73,75,68,75,64,67,61,67,69,66,63,66,62,66,74,70,72,72,71,70,69,68,69,66,74,71,73,67,68,23,22,56,32,15],"주영광":[70,71,58,64,54,67,50,66,67,68,62,65,60,62,66,65,68,69,68,70,67,65,53,57,69,73,65,62,64,17,13,34,18,12],"정유찬":[70,69,61,59,52,63,51,61,63,61,60,61,57,58,62,65,64,61,62,64,60,62,54,58,63,67,66,60,59,16,14,23,21,17]};
 const NEW = ['김경민', '박두환', '류도훈', '박서진', '박승우', '박성준', '정시원'];
 // 새 선수 기본값 (바꾸지 않으면 이 값으로 저장 · 등번호 0 = 아직 없음)
 const DEF = { pos: 'CM', num: 0, nation: '대한민국', age: 17, height: 175, weight: 68, foot: 'right', weakFoot: 3 };
@@ -53,9 +55,11 @@ const KEY = 'apexFootball.pcInput.v1';
 let data; try { data = JSON.parse(localStorage.getItem(KEY)); } catch (e) {}
 if (!data || !Array.isArray(data.players)) data = { players: [] };
 const BASE = [...SD_BASE.map(([name, pos, num, age, foot, weakFoot, height, weight, photo]) => ({ name, sd: true, pos, num, nation: '대한민국', age, foot, weakFoot, height, weight, photo })), ...NEW.map(name => ({ name, sd: false, ...DEF, photo: '' }))];
+const sdFo = name => SD_FO[name] ? Object.fromEntries(FO.map(([k], j) => [k, SD_FO[name][j]]).filter(([, v]) => v > 0)) : {};
 BASE.forEach((b, i) => {
   if (!data.players[i]) data.players[i] = { ...b, fo: {}, touched: b.sd ? Object.fromEntries(INFO_KEYS.map(k => [k, 1])) : {} };
-  data.players[i].sd = b.sd; if (b.photo) data.players[i].photo = b.photo;
+  const p = data.players[i]; p.sd = b.sd; if (b.photo) p.photo = b.photo;
+  if (b.sd && !FO.some(([k]) => Number.isFinite(p.fo[k]))) p.fo = sdFo(b.name); // 아직 아무것도 안 쓴 SD 선수 = SD 능력치로 시작
 });
 let cur = 0;
 const $ = id => document.getElementById(id);
@@ -65,9 +69,9 @@ const keysOf = pos => POS_KEYS[pos] || POS_KEYS.CM;
 const ovr = p => { const ks = keysOf(p.pos); if (ks.some(k => !Number.isFinite(p.fo[k]))) return null; return Math.round(ks.reduce((a, k) => a + p.fo[k], 0) / ks.length); };
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 // 미리보기: 게임 style.css + 시안 tools/pc_designs.css를 그림자 DOM 안에서만 씀 (디자인을 고르면 게임과 같은 값으로 바꿀 것)
-const DESIGNS = [['p1', '1 바이올렛 웨이브'], ['p2', '2 네온 퍼플'], ['p3', '3 라벤더 펄'], ['p4', '4 체육 트랙'], ['p5', '5 플럼 실버'], ['p6', '6 퍼플 갤럭시']];
+const DESIGNS = [['p1', '1 바이올렛 웨이브'], ['p4', '4 체육 트랙'], ['p7', '7 오로라 웨이브'], ['p8', '8 실크 웨이브'], ['p9', '9 웨이브 + 빛줄기'], ['p10', '10 직선 트랙'], ['p11', '11 트랙 + 웨이브'], ['p12', '12 트랙 + 결승선'], ['p2', '2 네온 퍼플'], ['p3', '3 라벤더 펄'], ['p5', '5 플럼 실버'], ['p6', '6 퍼플 갤럭시']];
 const DKEY = 'apexFootball.pcInput.design';
-let design = 'p1'; try { design = localStorage.getItem(DKEY) || 'p1'; } catch (e) {}
+let design = 'p1'; try { design = localStorage.getItem(DKEY) || 'p1'; } catch (e) {} if (!DESIGNS.some(d => d[0] === design)) design = 'p1';
 $('design').innerHTML = DESIGNS.map(([c, n]) => `<option value="${c}" ${c === design ? 'selected' : ''}>${n}</option>`).join('');
 $('design').onchange = () => { design = $('design').value; try { localStorage.setItem(DKEY, design); } catch (e) {} renderPrev(); };
 const FACE = 'data:image/svg+xml;utf8,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><defs><linearGradient id="sk" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f1f5f9"/><stop offset="1" stop-color="#cbd5e1"/></linearGradient></defs><path d="M6 64c2-14 12-20 26-20s24 6 26 20z" fill="#94a3b8"/><path d="M26 40h12v7c0 3-12 3-12 0z" fill="#b6c2d1"/><ellipse cx="32" cy="27" rx="12" ry="14" fill="url(#sk)"/><path d="M19 24c0-10 6-15 13-15s13 5 13 15c-3-5-8-7-13-7s-10 2-13 7z" fill="#475569"/></svg>`);
@@ -103,7 +107,7 @@ function render() {
   ${field('weakFoot', '약발 (1~5, 5 = 양발)', 'type="number" min="1" max="5"')}</div>
   ${groups.map(([g, a, b]) => `<div class="grp"><h3>${g}</h3><div class="stats">${FO.slice(a, b).map(([k, n]) => `<label class="${keys.has(k) ? 'key' : ''}">${n}<input data-fo="${k}" type="number" min="${STAT_MIN}" max="${STAT_MAX}" value="${p.fo[k] ?? ''}" placeholder="${STAT_MIN}~${STAT_MAX}"></label>`).join('')}</div></div>`).join('')}
   <div class="note">· 숫자만 쓰면 돼요 (${STAT_MIN}~${STAT_MAX}). <b>노란 칸</b>은 이 선수 주 포지션의 오버롤에 들어가는 능력치예요. 주 포지션을 바꾸면 노란 칸도 바뀌어요.<br>
-  · SD 선수는 기본 정보(포지션 · 등번호 · 나이 · 키 · 몸무게 · 주발 · 약발)가 SD 카드 값으로 들어가 있어요. 능력치는 빈칸 — <b>SD 값 불러오기</b>를 누르면 SD 카드 능력치를 시작값으로 넣어요(그다음 고치면 돼요).<br>
+  · SD 선수 13명은 기본 정보(포지션 · 등번호 · 나이 · 키 · 몸무게 · 주발 · 약발)와 <b>능력치 34개가 SD 카드 값으로 들어가 있어요</b> — 바꾸고 싶은 칸만 고치면 돼요. 고친 뒤 다시 SD 값으로 돌리려면 <b>SD 값 불러오기</b>.<br>
   · 새 선수의 회색 기울임 글씨는 <b>기본값</b>(포지션 CM · 등번호 없음 · 대한민국 · 17세 · 175cm · 68kg · 오른발 · 약발 3)이에요. 그대로 두면 이 값으로 저장돼요.<br>
   · 능력치가 <b>모두 0(빈칸)</b>이면 게임에 안 나와요. 다 쓰면 위의 <b>players_pc.json 저장</b>을 눌러 받은 파일을 게임 폴더(index.html 옆)의 players_pc.json과 바꾸면 돼요 — 또는 [내용 복사]로 채팅에 붙여 넣어 주세요.</div>`;
   $('card').querySelectorAll('[data-k]').forEach(el => el.oninput = el.onchange = () => { const k = el.dataset.k; let v = el.value; if (el.type === 'number') v = v === '' ? (k === 'num' ? 0 : '') : Number(v); p[k] = v; p.touched[k] = true; if (k === 'pos') { save(); render(); return; } el.classList.remove('def'); el.parentElement.querySelector('.dtag')?.remove(); save(); renderList(); });
