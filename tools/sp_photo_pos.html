@@ -1,0 +1,42 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>문건주 사진 위치 시안</title>
+<link rel="stylesheet" href="../fonts/pretendard/pretendard.css">
+<link rel="stylesheet" href="../style.css">
+<style>
+/* 문건주 SP 카드 사진 위치 시안 (게임과 분리 · 게임 style.css 그대로) — 고른 글자를 알려 주면 style.css .fc-face.ph.full 한 줄만 바꿈 */
+html, body { height: auto; overflow: auto; }
+body { margin: 0; background: radial-gradient(ellipse at 50% 0, #2a2418, #070605 60%) fixed; color: #fbf7ea; font-family: Pretendard, sans-serif; }
+h1 { text-align: center; font-size: 22px; margin: 22px 0 4px; } h3 { text-align: center; color: #b9ad8f; font-weight: 500; font-size: 13px; margin: 0 0 16px; }
+h2 { text-align: center; font-size: 18px; margin: 26px 0 10px; }
+.grid { display: flex; flex-wrap: wrap; justify-content: center; gap: 22px 26px; padding: 0 16px 10px; }
+.it { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.it b { font-size: 16px; } .it b i { font-style: normal; display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: linear-gradient(180deg, #fff1c2, #d4a537); color: #1a1405; margin-right: 6px; font-size: 13px; }
+.it small { color: #b9ad8f; font-size: 12px; text-align: center; line-height: 1.5; }
+.big .fc { --w: 200px; } .sm .fc { --w: 104px; }
+.it.now b i { background: #e5e7eb; }
+</style></head><body>
+<h1>문건주 카드 사진 위치 시안</h1>
+<h3>지난 시안 F보다 더 오른쪽 아래로 옮긴 후보 G ~ K예요 (지난 A ~ E는 뺌) · 사진 크기(카드 폭 84%)는 그대로 · 사진 아래 잘리는 선은 지금과 같은 높이에 맞춤 · 마음에 드는 글자를 알려 주세요</h3>
+<div id="cap">
+<h2>큰 카드 (선수 상세 · 선수팩 결과)</h2><div class="grid big" id="big"></div>
+<h2>작은 카드 (도감 · 보관함 · 라인업 판)</h2><div class="grid sm" id="sm"></div>
+</div>
+<script>
+// [글자, 오른쪽 여백 %, 아래 여백 %, 설명] — 지금 = 8.4 / 5.3 (style.css .fc-face.ph.full)
+const POS = [
+  ['지금', 8.4, 5.3, '지금 게임'],
+  ['F', 4.4, 2.6, '지난 시안 F (지난번 가장 많이)'],
+  // 사용자 요청 '더 오른쪽 아래' — F보다 더
+  ['G', 3.0, 1.8, 'F보다 오른쪽 1.4 · 아래 0.8'],
+  ['H', 1.6, 1.0, 'F보다 오른쪽 2.8 · 아래 1.6'],
+  ['I', 0.2, 0.2, 'F보다 오른쪽 4.2 · 아래 2.4 (가장 많이)'],
+  ['J', 3.0, 0.2, 'G에서 아래로 더'],
+  ['K', 0.2, 1.8, 'G에서 오른쪽으로 더'],
+];
+// 잘리는 선 높이 = 카드 바닥에서 0.199w 그대로: 잘라 낼 % = (0.199 − 아래%/100 × 1.45) ÷ (0.84 × 607/400)
+const clipOf = b => Math.max(0, (0.199 - b / 100 * 1.45) / (0.84 * 607 / 400) * 100).toFixed(1);
+const card = ([, r, b]) => `<div class="fc sp d7 c0 f0 r4"><span class="fc-glow"></span><span class="sp-fx"><i class="sp-frame"></i><i class="sp-crest"></i><i class="sp-sheen"></i>${Array.from({ length: 7 }, (_, k) => `<i class="sp-spk k${k}"></i>`).join('')}</span><span class="fc-ovr">83</span><span class="fc-pos">ST</span><img class="fc-face ph full" style="right:${r}%;bottom:${b}%;clip-path:inset(0 0 ${clipOf(b)}% 0)" src="../img/faces/SP/card/문건주.png" alt=""><span class="fc-no e1">1</span><span class="fc-bot"><span class="fc-bs">SP</span><span class="fc-nm">문건주</span></span></div>`;
+const item = (p, small) => `<div class="it${p[0] === '지금' ? ' now' : ''}">${card(p)}<b><i>${p[0] === '지금' ? '·' : p[0]}</i>${p[0] === '지금' ? '지금' : '시안 ' + p[0]}</b>${small ? '' : `<small>${p[3]}<br>오른쪽 ${p[1]}% · 아래 ${p[2]}%</small>`}</div>`;
+document.getElementById('big').innerHTML = POS.map(p => item(p)).join('');
+document.getElementById('sm').innerHTML = POS.map(p => item(p, 1)).join('');
+</script></body></html>
