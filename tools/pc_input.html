@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PC 선수 능력치 입력</title>
+<link rel="stylesheet" href="../fonts/pretendard/pretendard.css">
+<style>
+:root{--navy:#0c0716;--panel:#170e28;--line:rgba(192,132,252,.22);--muted:#b8a9d6;--pc:#c084fc;--pc2:#7c3aed}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 50% 0,#2a1a44,#0c0716 60%) fixed;color:#f5f0ff;font-family:Pretendard,'Malgun Gothic',sans-serif}
+header{position:sticky;top:0;z-index:5;background:#120a20;border-bottom:1px solid var(--line);padding:12px 18px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+h1{font-size:19px;margin:0}h1 b{color:var(--pc)}.prog{color:var(--muted);font-size:13px}.gap{flex:1}
+button{font-family:inherit;border:0;border-radius:999px;padding:8px 16px;font-weight:800;cursor:pointer}
+.b1{background:linear-gradient(90deg,#7c3aed,#c084fc);color:#fff}.b2{background:#2a1b45;color:#e9d5ff;border:1px solid var(--line)}.b3{background:#3f4450;color:#fb923c;border:1px solid rgba(251,146,60,.5)}
+.wrap{display:grid;grid-template-columns:260px 1fr;gap:16px;padding:16px 18px;align-items:start}
+.side{display:flex;flex-direction:column;gap:10px;position:sticky;top:70px;max-height:calc(100vh - 80px);overflow:auto}
+.list{display:flex;flex-direction:column;gap:5px}
+.pl{display:flex;align-items:center;gap:8px;padding:7px 10px;border-radius:10px;background:var(--panel);border:1px solid var(--line);cursor:pointer;color:#f5f0ff;text-align:left}
+.pl.on{border-color:var(--pc);box-shadow:0 0 0 1px var(--pc) inset}.ps{font-size:11px;font-weight:900;background:#2a1b45;color:#e9d5ff;border-radius:4px;padding:1px 5px}
+.pl .nm{flex:1;font-weight:700}.pl .st{font-size:11px;color:var(--muted)}.pl .st.ok{color:#4ade80}.pl .sd{font-size:9.5px;font-weight:900;color:#fb923c;border:1px solid rgba(251,146,60,.6);border-radius:3px;padding:0 3px}.pl .nw{font-size:9.5px;font-weight:900;color:#a5b4fc;border:1px solid rgba(165,180,252,.6);border-radius:3px;padding:0 3px}
+#prev{display:grid;place-items:center;padding:16px 0;border-radius:14px;background:radial-gradient(ellipse at 50% 45%,#3a2660,#0c0716 70%);border:1px solid var(--line)}
+.pvl{font-size:12px;color:var(--muted);text-align:center;display:flex;gap:6px;align-items:center;justify-content:center;flex-wrap:wrap}.pvl select{width:auto;font-size:12px;padding:3px 6px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px 18px}
+.top{display:flex;gap:14px;align-items:center;margin-bottom:12px;flex-wrap:wrap}.top h2{margin:0;font-size:22px}.ovr{font-size:30px;font-weight:900;color:var(--pc)}.ovrl{font-size:12px;color:var(--muted)}
+.info{display:grid;grid-template-columns:repeat(4,minmax(110px,1fr));gap:8px;margin-bottom:14px}
+label{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--muted);font-weight:700}
+input,select{font-family:inherit;font-size:15px;padding:6px 8px;border-radius:8px;border:1px solid var(--line);background:#0e0818;color:#fff;width:100%}
+input.def,select.def{color:#a399b8;font-style:italic}.dtag{font-size:10px;color:#fbbf24;font-weight:800;margin-left:4px}
+.grp{margin-top:10px}.grp h3{margin:0 0 6px;font-size:13px;color:var(--pc)}
+.stats{display:grid;grid-template-columns:repeat(8,minmax(92px,1fr));gap:8px}
+.stats label.key{color:#fde68a}.stats label.key input{border-color:rgba(251,191,36,.75)}
+input.bad{border-color:#ef4444;background:#3b0d12}
+.note{color:var(--muted);font-size:12.5px;line-height:1.6;margin-top:12px}.note b{color:#fde68a}
+@media (max-width:900px){.wrap{grid-template-columns:1fr}.side{position:static;max-height:none}.info{grid-template-columns:repeat(2,1fr)}.stats{grid-template-columns:repeat(3,1fr)}}
+</style></head><body>
+<header><h1><b>PC</b> 선수 능력치 입력</h1><span class="prog" id="prog"></span><span class="gap"></span>
+<button class="b3" id="sdOne">SD 값 불러오기 (이 선수)</button><button class="b3" id="sdAll">SD 값 모두 불러오기</button>
+<button class="b2" id="copy">내용 복사 (채팅에 붙여넣기용)</button><button class="b2" id="load">파일 불러오기</button><button class="b1" id="save">players_pc.json 저장</button>
+<input type="file" id="file" accept=".json" hidden><input type="file" id="sdfile" accept=".json" hidden></header>
+<div class="wrap"><div class="side"><div id="prev"></div><div class="pvl">게임 카드 미리보기 · 시안 <select id="design"></select></div><div class="list" id="list"></div></div><div class="card" id="card"></div></div>
+<script>
+// PC(Physical Education Class) 카드 선수 능력치 입력 양식 — 게임과 분리 (PC 카드는 규칙을 정한 뒤 게임에 넣음 · 그때 게임이 players_pc.json을 읽음)
+// 사용법: 이 파일을 브라우저로 열어 숫자만 입력 → 자동 저장(이 브라우저) → [players_pc.json 저장] → 받은 파일을 게임 폴더(index.html 옆)에 넣기
+const FO = [["sprint", "속력"], ["accel", "가속력"], ["finishing", "골 결정력"], ["shotPower", "슛 파워"], ["longShots", "중거리 슛"], ["positioning", "위치 선정"], ["volleys", "발리슛"], ["penalty", "페널티 킥"], ["shortPass", "짧은 패스"], ["vision", "시야"], ["crossing", "크로스"], ["longPass", "긴 패스"], ["freekick", "프리킥"], ["curve", "커브"], ["dribbling", "드리블"], ["ballControl", "볼 컨트롤"], ["agility", "민첩성"], ["balance", "밸런스"], ["reactions", "반응 속도"], ["marking", "대인 수비"], ["standTackle", "태클"], ["interceptions", "가로채기"], ["heading", "헤더"], ["slideTackle", "슬라이딩 태클"], ["strength", "몸싸움"], ["stamina", "스태미너"], ["aggression", "적극성"], ["jump", "점프"], ["composure", "침착성"], ["gkDiving", "GK 다이빙"], ["gkHandling", "GK 핸들링"], ["gkKick", "GK 킥"], ["gkReflex", "GK 반응속도"], ["gkPos", "GK 위치 선정"]];
+const POS_KEYS = {"ST": ["sprint", "accel", "finishing", "shotPower", "longShots", "positioning", "volleys", "shortPass", "dribbling", "ballControl", "reactions", "heading", "strength"], "CAM": ["sprint", "accel", "finishing", "longShots", "positioning", "shortPass", "vision", "longPass", "dribbling", "ballControl", "agility", "reactions"], "CM": ["finishing", "longShots", "positioning", "shortPass", "vision", "longPass", "dribbling", "ballControl", "reactions", "standTackle", "interceptions", "stamina"], "RW": ["sprint", "accel", "finishing", "longShots", "positioning", "shortPass", "vision", "crossing", "dribbling", "ballControl", "agility", "reactions"], "CDM": ["shortPass", "vision", "longPass", "ballControl", "reactions", "marking", "standTackle", "interceptions", "slideTackle", "strength", "stamina", "aggression"], "RB": ["sprint", "accel", "shortPass", "crossing", "ballControl", "reactions", "marking", "standTackle", "interceptions", "heading", "slideTackle", "stamina"], "CB": ["sprint", "shortPass", "ballControl", "reactions", "marking", "standTackle", "interceptions", "heading", "slideTackle", "strength", "aggression", "jump"], "GK": ["gkDiving", "gkHandling", "gkKick", "gkReflex", "gkPos", "reactions"], "LW": ["sprint", "accel", "finishing", "longShots", "positioning", "shortPass", "vision", "crossing", "dribbling", "ballControl", "agility", "reactions"], "LB": ["sprint", "accel", "shortPass", "crossing", "ballControl", "reactions", "marking", "standTackle", "interceptions", "heading", "slideTackle", "stamina"]};
+const POS_LIST = ['ST', 'LW', 'RW', 'CAM', 'CM', 'CDM', 'LB', 'RB', 'CB', 'GK'];
+const STAT_MIN = 1, STAT_MAX = 200; // 입력 범위 (게임 능력치 한계 STAT_MAX 200과 같음)
+// 선수 목록 (sid = 순서): SD 13명(SD 카드와 같은 사진 · 기본 정보는 SD 카드 값으로 시작) + 새 선수 7명(사진 없음 = 회색 얼굴)
+// 주영광은 SD에 이미 있는 같은 선수라 한 번만 · 선수를 늘리려면 NEW에 이름 추가
+const SD_BASE = [["정서현", "GK", 17, 17, "right", 3, 174, 58, ""], ["이준영", "LB", 15, 17, "right", 3, 175, 62, "img/faces/SD/이준영.png"], ["문찬주", "CB", 69, 17, "right", 2, 173, 92, "img/faces/SD/문찬주.png"], ["우종건", "CB", 3, 17, "right", 3, 185, 79, ""], ["김광현", "RB", 5, 17, "right", 3, 170, 56, "img/faces/SD/김광현.png"], ["곽무성", "CM", 4, 20, "right", 3, 173, 57, "img/faces/SD/곽무성.png"], ["김은우", "CM", 6, 17, "right", 3, 180, 85, "img/faces/SD/김은우.png"], ["고재훈", "CAM", 10, 17, "right", 5, 176, 74, "img/faces/SD/고재훈.png"], ["김건우", "LW", 11, 17, "right", 4, 172, 55, "img/faces/SD/김건우.png"], ["윤희건", "ST", 9, 17, "right", 4, 174, 68, "img/faces/SD/윤희건.png"], ["김우빈", "RW", 7, 20, "right", 3, 178, 72, "img/faces/SD/김우빈.png"], ["주영광", "LB", 20, 17, "right", 2, 172, 64, "img/faces/SD/주영광.png"], ["정유찬", "RB", 19, 17, "right", 2, 168, 51, "img/faces/SD/정유찬.png"]];
+const NEW = ['김경민', '박두환', '류도훈', '박서진', '박승우', '박성준', '정시원'];
+// 새 선수 기본값 (바꾸지 않으면 이 값으로 저장 · 등번호 0 = 아직 없음)
+const DEF = { pos: 'CM', num: 0, nation: '대한민국', age: 17, height: 175, weight: 68, foot: 'right', weakFoot: 3 };
+const INFO_KEYS = Object.keys(DEF);
+const KEY = 'apexFootball.pcInput.v1';
+let data; try { data = JSON.parse(localStorage.getItem(KEY)); } catch (e) {}
+if (!data || !Array.isArray(data.players)) data = { players: [] };
+const BASE = [...SD_BASE.map(([name, pos, num, age, foot, weakFoot, height, weight, photo]) => ({ name, sd: true, pos, num, nation: '대한민국', age, foot, weakFoot, height, weight, photo })), ...NEW.map(name => ({ name, sd: false, ...DEF, photo: '' }))];
+BASE.forEach((b, i) => {
+  if (!data.players[i]) data.players[i] = { ...b, fo: {}, touched: b.sd ? Object.fromEntries(INFO_KEYS.map(k => [k, 1])) : {} };
+  data.players[i].sd = b.sd; if (b.photo) data.players[i].photo = b.photo;
+});
+let cur = 0;
+const $ = id => document.getElementById(id);
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(data)); } catch (e) {} };
+const filled = p => FO.filter(([k]) => Number.isFinite(p.fo[k])).length;
+const keysOf = pos => POS_KEYS[pos] || POS_KEYS.CM;
+const ovr = p => { const ks = keysOf(p.pos); if (ks.some(k => !Number.isFinite(p.fo[k]))) return null; return Math.round(ks.reduce((a, k) => a + p.fo[k], 0) / ks.length); };
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+// 미리보기: 게임 style.css + 시안 tools/pc_designs.css를 그림자 DOM 안에서만 씀 (디자인을 고르면 게임과 같은 값으로 바꿀 것)
+const DESIGNS = [['p1', '1 바이올렛 웨이브'], ['p2', '2 네온 퍼플'], ['p3', '3 라벤더 펄'], ['p4', '4 체육 트랙'], ['p5', '5 플럼 실버'], ['p6', '6 퍼플 갤럭시']];
+const DKEY = 'apexFootball.pcInput.design';
+let design = 'p1'; try { design = localStorage.getItem(DKEY) || 'p1'; } catch (e) {}
+$('design').innerHTML = DESIGNS.map(([c, n]) => `<option value="${c}" ${c === design ? 'selected' : ''}>${n}</option>`).join('');
+$('design').onchange = () => { design = $('design').value; try { localStorage.setItem(DKEY, design); } catch (e) {} renderPrev(); };
+const FACE = 'data:image/svg+xml;utf8,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><defs><linearGradient id="sk" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f1f5f9"/><stop offset="1" stop-color="#cbd5e1"/></linearGradient></defs><path d="M6 64c2-14 12-20 26-20s24 6 26 20z" fill="#94a3b8"/><path d="M26 40h12v7c0 3-12 3-12 0z" fill="#b6c2d1"/><ellipse cx="32" cy="27" rx="12" ry="14" fill="url(#sk)"/><path d="M19 24c0-10 6-15 13-15s13 5 13 15c-3-5-8-7-13-7s-10 2-13 7z" fill="#475569"/></svg>`);
+const prevRoot = $('prev').attachShadow({ mode: 'open' });
+function renderPrev() {
+  const p = data.players[cur], o = ovr(p);
+  const nm = esc(p.name), fs = nm.length > 4 ? `style="font-size:calc(var(--w) * ${Math.max(0.07, 0.118 * 4 / nm.length).toFixed(3)})"` : '';
+  prevRoot.innerHTML = `<link rel="stylesheet" href="../style.css"><link rel="stylesheet" href="pc_designs.css"><style>:host{display:block}.fc{--w:170px}</style>
+  <div class="fc pc ${design}"><span class="fc-glow"></span><span class="fc-ovr">${o ?? '—'}</span><span class="fc-pos">${esc(p.pos)}</span>
+  ${p.photo ? `<img class="fc-face ph" src="../${esc(p.photo)}" alt="">` : `<img class="fc-face" src="${FACE}" alt="">`}<span class="fc-no e1">1</span>
+  <span class="fc-bot"><span class="fc-bs">PC</span><span class="fc-nm" ${fs}>${nm}</span></span></div>`;
+}
+function renderList() {
+  $('list').innerHTML = data.players.map((p, i) => { const n = filled(p); return `<button class="pl ${i === cur ? 'on' : ''}" data-i="${i}"><span class="ps">${esc(p.pos)}</span><span class="nm">${esc(p.name)}</span>${p.sd ? '<span class="sd">SD</span>' : '<span class="nw">새</span>'}<span class="st ${n === 34 ? 'ok' : ''}">${n}/34</span></button>`; }).join('');
+  $('list').querySelectorAll('.pl').forEach(b => b.onclick = () => { cur = +b.dataset.i; render(); });
+  const done = data.players.filter(p => filled(p) === 34).length;
+  $('prog').textContent = `다 채운 선수 ${done} / ${data.players.length}명 · 입력은 이 브라우저에 자동 저장`;
+  $('sdOne').disabled = !data.players[cur].sd; $('sdOne').style.opacity = data.players[cur].sd ? 1 : 0.4;
+  renderPrev();
+}
+function inp(k, v, attrs = '') { return `<input data-k="${k}" value="${esc(v)}" ${attrs}>`; }
+function render() {
+  const p = data.players[cur], o = ovr(p), keys = new Set(keysOf(p.pos));
+  const d = k => !p.touched[k] && DEF[k] !== undefined;
+  const tag = k => d(k) ? '<span class="dtag">기본값</span>' : '';
+  const field = (k, label, extra = '') => `<label>${label}${tag(k)}${inp(k, k === 'num' && !p[k] ? '' : p[k], `class="${d(k) ? 'def' : ''}" ${extra}`)}</label>`;
+  const groups = [['공격', 0, 7], ['패스 · 킥', 7, 14], ['드리블 · 수비', 14, 21], ['수비 · 피지컬', 21, 29], ['골키퍼', 29, 34]];
+  $('card').innerHTML = `<div class="top"><h2>${esc(p.name)}</h2><span class="ps" style="padding:2px 8px">${esc(p.pos)}</span><span style="font-size:12px;color:var(--muted)">${p.sd ? 'SD 카드도 있는 선수 · 사진은 SD와 같이 씀' : '새 선수 · 사진 없음(회색 얼굴)'}</span><span class="gap"></span><div style="text-align:right"><div class="ovrl">오버롤 (주 포지션 ${esc(p.pos)} 주요 능력치 ${keys.size}개 평균)</div><div class="ovr">${o ?? '—'}</div></div></div>
+  <div class="info"><label>주 포지션${tag('pos')}<select data-k="pos" class="${d('pos') ? 'def' : ''}">${POS_LIST.map(x => `<option ${p.pos === x ? 'selected' : ''}>${x}</option>`).join('')}</select></label>
+  ${field('num', '등번호', 'type="number" min="1" max="99" placeholder="번호"')}${field('nation', '국적')}${field('age', '나이', 'type="number" min="15" max="45"')}
+  ${field('height', '키 (cm)', 'type="number" min="150" max="210"')}${field('weight', '몸무게 (kg)', 'type="number" min="45" max="120"')}
+  <label>주발${tag('foot')}<select data-k="foot" class="${d('foot') ? 'def' : ''}"><option value="right" ${p.foot === 'right' ? 'selected' : ''}>오른발</option><option value="left" ${p.foot === 'left' ? 'selected' : ''}>왼발</option></select></label>
+  ${field('weakFoot', '약발 (1~5, 5 = 양발)', 'type="number" min="1" max="5"')}</div>
+  ${groups.map(([g, a, b]) => `<div class="grp"><h3>${g}</h3><div class="stats">${FO.slice(a, b).map(([k, n]) => `<label class="${keys.has(k) ? 'key' : ''}">${n}<input data-fo="${k}" type="number" min="${STAT_MIN}" max="${STAT_MAX}" value="${p.fo[k] ?? ''}" placeholder="${STAT_MIN}~${STAT_MAX}"></label>`).join('')}</div></div>`).join('')}
+  <div class="note">· 숫자만 쓰면 돼요 (${STAT_MIN}~${STAT_MAX}). <b>노란 칸</b>은 이 선수 주 포지션의 오버롤에 들어가는 능력치예요. 주 포지션을 바꾸면 노란 칸도 바뀌어요.<br>
+  · SD 선수는 기본 정보(포지션 · 등번호 · 나이 · 키 · 몸무게 · 주발 · 약발)가 SD 카드 값으로 들어가 있어요. 능력치는 빈칸 — <b>SD 값 불러오기</b>를 누르면 SD 카드 능력치를 시작값으로 넣어요(그다음 고치면 돼요).<br>
+  · 새 선수의 회색 기울임 글씨는 <b>기본값</b>(포지션 CM · 등번호 없음 · 대한민국 · 17세 · 175cm · 68kg · 오른발 · 약발 3)이에요. 그대로 두면 이 값으로 저장돼요.<br>
+  · 능력치가 <b>모두 0(빈칸)</b>이면 게임에 안 나와요. 다 쓰면 위의 <b>players_pc.json 저장</b>을 눌러 받은 파일을 게임 폴더(index.html 옆)의 players_pc.json과 바꾸면 돼요 — 또는 [내용 복사]로 채팅에 붙여 넣어 주세요.</div>`;
+  $('card').querySelectorAll('[data-k]').forEach(el => el.oninput = el.onchange = () => { const k = el.dataset.k; let v = el.value; if (el.type === 'number') v = v === '' ? (k === 'num' ? 0 : '') : Number(v); p[k] = v; p.touched[k] = true; if (k === 'pos') { save(); render(); return; } el.classList.remove('def'); el.parentElement.querySelector('.dtag')?.remove(); save(); renderList(); });
+  $('card').querySelectorAll('[data-fo]').forEach(el => el.oninput = () => { const k = el.dataset.fo, v = el.value === '' ? NaN : Math.round(Number(el.value)); const ok = el.value === '' || (v >= STAT_MIN && v <= STAT_MAX); el.classList.toggle('bad', !ok); if (ok) { if (Number.isFinite(v)) p.fo[k] = v; else delete p.fo[k]; save(); renderList(); const o2 = ovr(p); $('card').querySelector('.ovr').textContent = o2 ?? '—'; } });
+  renderList();
+}
+// ----- SD 값 불러오기: ../players_sd.json(게임 파일)을 읽고, 못 읽으면(파일을 더블클릭으로 열었을 때) 파일 고르기 -----
+let sdCache = null, sdWant = null;
+async function getSd() {
+  if (sdCache) return sdCache;
+  try { const r = await fetch('../players_sd.json', { cache: 'no-store' }); if (r.ok) { const j = await r.json(); if (Array.isArray(j.players)) return (sdCache = j.players); } } catch (e) {}
+  return null;
+}
+function applySd(p, q) { // 능력치 34개 + 기본 정보를 SD 카드 값으로
+  Object.assign(p, { pos: q.pos, num: q.num, nation: q.nation, age: q.age, height: q.height, weight: q.weight, foot: q.foot, weakFoot: q.weakFoot });
+  INFO_KEYS.forEach(k => p.touched[k] = 1);
+  p.fo = {}; for (const [k] of FO) if (q.fo && q.fo[k] > 0) p.fo[k] = q.fo[k];
+}
+async function sdLoad(all) {
+  const list = await getSd();
+  if (!list) { sdWant = all; alert('게임 폴더의 players_sd.json을 골라 주세요 (이 양식을 파일로 바로 열면 자동으로 못 읽어요)'); $('sdfile').click(); return; }
+  const targets = all ? data.players.filter(p => p.sd) : [data.players[cur]].filter(p => p.sd);
+  if (!targets.length) { alert('SD 카드가 없는 선수예요'); return; }
+  const has = targets.filter(p => filled(p) > 0).map(p => p.name);
+  const msg = all ? `SD 선수 ${targets.length}명의 SD 카드 값(능력치 34개 · 포지션 · 등번호 · 나이 · 키 · 몸무게 · 주발 · 약발)을 PC 칸에 넣을까요?` : `${targets[0].name} 선수의 SD 카드 값(능력치 34개 · 포지션 · 등번호 · 나이 · 키 · 몸무게 · 주발 · 약발)을 PC 칸에 넣을까요?`;
+  if (!confirm(msg + (has.length ? `\n\n이미 PC 능력치를 쓴 선수(${has.join(', ')})는 지금 값이 SD 값으로 바뀌어요.` : ''))) return;
+  let n = 0; for (const p of targets) { const q = list.find(x => x.name === p.name); if (q) { applySd(p, q); n++; } }
+  save(); render(); alert(`${n}명에 SD 값을 넣었어요`);
+}
+$('sdOne').onclick = () => sdLoad(false);
+$('sdAll').onclick = () => sdLoad(true);
+$('sdfile').onchange = async () => {
+  const f = $('sdfile').files[0]; $('sdfile').value = ''; if (!f) return;
+  try { const j = JSON.parse(await f.text()); if (!Array.isArray(j.players) || j.type !== 'SD') throw 0; sdCache = j.players; sdLoad(sdWant); }
+  catch (e) { alert('players_sd.json 모양이 아니에요'); }
+};
+// ----- 저장 · 복사 · 불러오기 (players_sd.json · players_sp.json과 같은 방식) -----
+const outPlayer = (p, sid) => ({ sid, name: p.name, nation: p.nation, pos: p.pos, num: +p.num || 0, age: +p.age || DEF.age, foot: p.foot, weakFoot: Math.min(5, Math.max(1, +p.weakFoot || 3)), height: +p.height || DEF.height, weight: +p.weight || DEF.weight, photo: p.photo || '', fo: Object.fromEntries(FO.map(([k]) => [k, p.fo[k] ?? 0])) });
+const exportJson = onlyFilled => ({ type: 'PC', players: data.players.map((p, sid) => ({ p, sid })).filter(x => !onlyFilled || filled(x.p) === 34).map(({ p, sid }) => outPlayer(p, sid)) });
+$('save').onclick = () => {
+  const miss = data.players.filter(p => filled(p) > 0 && filled(p) < 34).map(p => `${p.name}(${34 - filled(p)}칸)`);
+  if (miss.length && !confirm(`쓰다 만 선수가 있어요: ${miss.join(', ')}\n빈칸은 0으로 저장돼요. 그래도 저장할까요?`)) return;
+  const j = exportJson(false), txt = '{"type":"PC","players":[\n' + j.players.map(p => JSON.stringify(p)).join(',\n') + '\n]}\n'; // 선수 1명 = 한 줄
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([txt], { type: 'application/json' })); a.download = 'players_pc.json'; a.click();
+};
+$('copy').onclick = async () => {
+  const j = exportJson(true), txt = JSON.stringify(j);
+  if (!j.players.length) { alert('아직 능력치 34칸을 다 쓴 선수가 없어요'); return; }
+  try { await navigator.clipboard.writeText(txt); alert(`다 쓴 선수 ${j.players.length}명 내용을 복사했어요 — 채팅에 붙여 넣어 주세요`); }
+  catch (e) { prompt('아래 내용을 전부 복사해서 채팅에 붙여 넣어 주세요', txt); }
+};
+$('load').onclick = () => $('file').click();
+$('file').onchange = async () => {
+  const f = $('file').files[0]; $('file').value = ''; if (!f) return;
+  try {
+    const j = JSON.parse(await f.text()); if (!Array.isArray(j.players) || (j.type && j.type !== 'PC')) throw 0;
+    for (const q of j.players) { const i = data.players.findIndex(p => p.name === q.name); if (i < 0) continue; const p = data.players[i];
+      Object.assign(p, { pos: q.pos, num: q.num, nation: q.nation, age: q.age, height: q.height, weight: q.weight, foot: q.foot, weakFoot: q.weakFoot, photo: q.photo || p.photo });
+      INFO_KEYS.forEach(k => p.touched[k] = 1);
+      p.fo = {}; for (const [k] of FO) if (q.fo && q.fo[k] > 0) p.fo[k] = q.fo[k]; }
+    save(); render(); alert('불러왔어요');
+  } catch (e) { alert('players_pc.json 모양이 아니에요'); }
+};
+render();
+</script></body></html>

@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PC 카드 디자인 고르기</title>
+<link rel="stylesheet" href="../fonts/pretendard/pretendard.css">
+<link rel="stylesheet" href="../style.css">
+<link rel="stylesheet" href="pc_designs.css">
+<style>
+/* PC(Physical Education Class) 카드 디자인 시안 보기 — 게임과 분리 (게임은 이 파일을 안 읽음)
+   카드 틀 · 정렬은 게임 style.css의 .fc 그대로(BS · SD와 같음) · 아래 .fc.pc.p1 ~ p6만 이 페이지에서 덧입힘
+   시안 CSS = tools/pc_designs.css · 고른 번호를 알려 주면 그 시안 CSS만 style.css로 옮겨 게임에 적용 */
+html, body { height: auto; overflow: auto; }
+body { margin: 0; background: radial-gradient(ellipse at 50% 0, #2a1a44, #0a0612 62%) fixed; color: #f5f0ff; font-family: Pretendard, sans-serif; user-select: text; }
+h1 { text-align: center; font-size: 24px; margin: 22px 0 4px; } h1 b { color: #c084fc; }
+h2 { text-align: center; font-size: 18px; margin: 30px 0 4px; } h3 { text-align: center; font-size: 13px; color: #b8a9d6; margin: 2px 0 14px; font-weight: 600; }
+.cmp { display: flex; flex-wrap: wrap; gap: 22px 18px; justify-content: center; padding: 0 16px; }
+.cmp .it { display: flex; flex-direction: column; align-items: center; gap: 8px; } .cmp .fc { --w: 142px; }
+.cmp .it b { font-size: 14px; } .cmp .it small { color: #b8a9d6; font-size: 11.5px; }
+.cmp .sep { width: 1px; align-self: stretch; background: rgba(255,255,255,0.15); margin: 0 4px; }
+.num { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: linear-gradient(180deg, #e9d5ff, #9333ea); color: #12051f; font-weight: 900; margin-right: 6px; font-size: 13px; }
+.sheet { max-width: 1180px; margin: 0 auto 26px; padding: 18px 22px; border-radius: 16px; background: rgba(20,10,36,0.75); border: 1px solid rgba(192,132,252,0.22); }
+.sheet .hd { display: flex; align-items: baseline; gap: 10px; margin-bottom: 14px; } .sheet .hd b { font-size: 19px; } .sheet .hd span { color: #b8a9d6; font-size: 13px; } .sheet .hd .num { color: #12051f; font-size: 13px; }
+.row { display: flex; gap: 26px; align-items: flex-end; flex-wrap: wrap; }
+.col { display: flex; flex-direction: column; align-items: center; gap: 6px; } .col small { color: #b8a9d6; font-size: 11.5px; }
+.big .fc { --w: 230px; } .mid .fc { --w: 150px; } .sm .fc { --w: 86px; } .xs .fc { --w: 66px; }
+.lists { display: flex; flex-direction: column; gap: 8px; min-width: 280px; }
+/* 라인업 · 훈련 목록 줄 흉내 (게임의 .sq-row와 같은 요소: 작은 얼굴 + 종류 배지 + 이름 + 오버롤) */
+.lrow { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 8px; background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.08); font-size: 14px; font-weight: 700; }
+.lrow .pos { width: 34px; font-size: 11px; font-weight: 900; color: #94a3b8; } .lrow .nm { flex: 1; display: flex; align-items: center; } .lrow b { color: #facc15; }
+.dxi { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 6px 4px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.12); background: rgba(255,255,255,0.03); font-size: 12px; } .dxi .fc { --w: 92px; }
+
+</style></head><body>
+<h1><b>PC</b> (Physical Education Class) 카드 디자인 시안</h1>
+<h3>숫자 · 이름은 예시예요 · 카드 틀 · 오버롤/포지션 정렬 · 이름 띠 · 강화 칸은 BS · SD와 같아요 · 마음에 드는 번호를 알려 주세요</h3>
+<div id="cmpbox"><h2 style="margin-top:14px">BS · SD 카드와 나란히</h2><h3>사진 있는 선수(윤희건 — SD 사진 같이 씀)</h3>
+<div class="cmp" id="cmp"></div>
+<h3 style="margin-top:18px">사진 없는 선수(새 선수 — 회색 얼굴)</h3>
+<div class="cmp" id="cmp2"></div></div>
+<h2>시안별 크게 보기</h2><h3>큰 카드(선수 상세 · 선수팩 결과) · 중간(훈련 · 강화) · 작은 카드(도감 · 보관함 · 라인업 판) · 목록 줄(라인업 · 훈련 목록의 작은 얼굴 + 배지)</h3>
+<div id="sheets"></div>
+<script>
+// 시안 목록 [클래스, 이름, 설명]
+const D = [
+  ['p1', '바이올렛 웨이브', 'SD 카드와 같은 짜임(검정 테두리 · 빛나는 판 · 휘날리는 줄)을 보라로'],
+  ['p2', '네온 퍼플', '검정 판 + 보라 네온 격자 · 위쪽 네온 선 · 빛나는 숫자'],
+  ['p3', '라벤더 펄', '밝은 연보라 진주빛 판 · 은빛 보라 테두리 · 보라 이름 띠'],
+  ['p4', '체육 트랙', '보라 판 위에 운동장 트랙 레인(흰 곡선) — 체육 시간 느낌'],
+  ['p5', '플럼 실버', '짙은 자두색 판 + 은빛 사선 · 은빛 테두리 · 은빛 숫자'],
+  ['p6', '퍼플 갤럭시', '검보라 우주 + 성운 · 반짝이는 별(천천히 깜빡임)'],
+];
+// 게임과 같은 회색 얼굴 (js/23_cards_training.js FACE_CARD)
+const FACE = 'data:image/svg+xml;utf8,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><defs><linearGradient id="sk" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f1f5f9"/><stop offset="1" stop-color="#cbd5e1"/></linearGradient></defs><path d="M6 64c2-14 12-20 26-20s24 6 26 20z" fill="#94a3b8"/><path d="M26 40h12v7c0 3-12 3-12 0z" fill="#b6c2d1"/><ellipse cx="32" cy="27" rx="12" ry="14" fill="url(#sk)"/><path d="M19 24c0-10 6-15 13-15s13 5 13 15c-3-5-8-7-13-7s-10 2-13 7z" fill="#475569"/></svg>`);
+// 예시 선수: 사진 있음(SD 사진 같이 씀) · 사진 없음(새 선수)
+const P1 = { name: '윤희건', pos: 'ST', ovr: 78, photo: '../img/faces/SD/윤희건.png' };
+const P2 = { name: '김경민', pos: 'CM', ovr: 71, photo: '' };
+const kindTxt = c => c === 'sd' ? 'SD' : c === '' ? 'BS' : 'PC';
+const card = (cls, p, enh = 1) => `<div class="fc ${cls}"><span class="fc-glow"></span><span class="fc-ovr">${p.ovr}</span><span class="fc-pos">${p.pos}</span>${p.photo ? `<img class="fc-face ph" src="${p.photo}" alt="">` : `<img class="fc-face" src="${FACE}" alt="">`}<span class="fc-no e${enh}">${enh}</span><span class="fc-bot"><span class="fc-bs">${kindTxt(cls.split(' ')[0])}</span><span class="fc-nm">${p.name}</span></span></div>`;
+const badge = t => `<span class="cbadge${t === 'SD' ? ' sd' : t === 'PC' ? ' pc' : ''}">${t}</span>`;
+const lrow = (t, p) => `<div class="lrow"><span class="pos">${p.pos}</span><span class="nm">${p.photo ? `<img class="face ph sm" src="${p.photo}" alt="">` : `<img class="face sm" src="${FACE}" alt="">`}${badge(t)}${p.name}</span><b>${p.ovr}</b></div>`;
+const cmp = p => [`<div class="it">${card('', { ...p, ovr: p.ovr - 6 })}<b>BS (지금)</b><small>비교용</small></div>`, `<div class="it">${card('sd', p)}<b>SD (지금)</b><small>비교용</small></div>`, '<span class="sep"></span>',
+  ...D.map(([c, n]) => `<div class="it">${card('pc ' + c, p)}<b><span class="num">${c.slice(1)}</span>${n}</b></div>`)].join('');
+document.getElementById('cmp').innerHTML = cmp(P1);
+document.getElementById('cmp2').innerHTML = cmp(P2);
+document.getElementById('sheets').innerHTML = D.map(([c, n, d]) => `<div class="sheet" id="s-${c}"><div class="hd"><b><span class="num">${c.slice(1)}</span>${n}</b><span>${d}</span></div>
+  <div class="row"><div class="col big">${card('pc ' + c, P1, 5)}<small>큰 카드 · 사진 있음 (5강)</small></div><div class="col big">${card('pc ' + c, P2)}<small>큰 카드 · 사진 없음</small></div>
+  <div class="col mid">${card('pc ' + c, { ...P1, ovr: 102 }, 10)}<small>중간 · 3자리 오버롤 (10강)</small></div>
+  <div style="display:flex;flex-direction:column;gap:14px"><div class="row" style="gap:12px"><div class="col sm">${card('pc ' + c, P1)}<small>작은 카드</small></div><div class="col sm">${card('pc ' + c, P2)}<small>작은 카드</small></div><div class="col xs">${card('pc ' + c, P1)}<small>더 작게</small></div><div class="dxi">${card('pc ' + c, P2)}<span>${badge('PC')} 김경민</span></div></div>
+  <div class="lists">${lrow('PC', P1)}${lrow('PC', P2)}${lrow('SD', P1)}${lrow('BS', { ...P2, name: '루크 데 용', ovr: 65 })}</div></div></div></div>`).join('');
+</script></body></html>
