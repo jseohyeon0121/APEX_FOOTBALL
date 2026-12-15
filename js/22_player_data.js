@@ -14,7 +14,7 @@ const SP_FRAME = 'f0';
 // SP 가장 바깥 금 테두리: 'r0' 지금(사선 새김 금) · 'r1' 거울 금 · 'r2' 꼬인 금줄 · 'r3' 금 구슬 줄 · 'r4' 검정 에나멜 · 'r5' 그리스 무늬 · 'r6' 금 사슬 — 후보는 tools/sp_designs.html
 const SP_RING = 'r4'; // 사용자가 E(검정 에나멜) 고름
 const cardCls = t => (t === 'SD' ? 'sd ' : t === 'SP' ? `sp ${SP_DESIGN} ${SP_CREST} ${SP_FRAME} ${SP_RING} ` : ''); // 카드 종류별 .fc 클래스 (BS = 없음)
-// 카드 오버롤 숫자: 3자리(100 이상)면 글자를 줄여 카드 · 테두리 밖으로 잘리지 않게 (.fc-ovr.o3 — style.css)
+// 카드 오버롤 숫자: 2자리 · 3자리 모두 같은 글자 크기 (.fc-ovr · --ovr-font — style.css, 사용자 요청) · o3 = 3자리 표시(모양은 같음)
 const ovrTag = o => `<span class="fc-ovr${String(o).length >= 3 ? ' o3' : ''}">${o}</span>`;
 // SP 카드 위에 얹는 반짝임: 테두리 장식(frame) · 지나가는 빛(sheen) · 반짝이는 별(spk) · 위쪽 금색 문장 — 모양 · 움직임은 style.css의 .fc.sp (겉모습만)
 const SP_FX = `<span class="sp-fx"><i class="sp-frame"></i><i class="sp-crest"></i><i class="sp-sheen"></i>${Array.from({ length: 7 }, (_, k) => `<i class="sp-spk k${k}"></i>`).join('')}</span>`;
