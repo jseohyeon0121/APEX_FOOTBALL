@@ -1449,8 +1449,8 @@ table.st .pts { font-weight: 900; color: #fff; }
 /* 선수 사진 (SD 선수 등 · 배경 투명 400×500) */
 .fc-face.ph { width: 58%; right: 5%; bottom: 25%; }
 /* SP 카드 큰 사진(머리 ~ 허벅지, SP_CARD_PHOTO): 얼굴 · 몸통을 가운데로 (사용자 요청 '다리는 안 보여도 괜찮으니 몸통과 얼굴을 축으로' — 예전 width 64% · right 2% · bottom 23%)
-   크게 · 아래로 내려 다리는 이름 띠 뒤로 · 이름 띠 아래 V자 틈으로 바지가 비치지 않게 사진 아래 9.6%는 잘라 냄 */
-.fc-face.ph.full { width: 84%; right: 8.4%; bottom: 5.3%; clip-path: inset(0 0 9.6% 0); }
+   크게 · 아래로 내려 다리는 이름 띠 뒤로 · 이름 띠 아래 V자 틈으로 바지가 비치지 않게 사진 아래는 잘라 냄(잘리는 선 = 카드 바닥에서 약 0.199w) · 사용자 요청 "약간 아래 오른쪽으로" → 시안 J3 확정(예전 right 8.4% · bottom 5.3% · 잘라 냄 9.6%) */
+.fc-face.ph.full { width: 84%; right: 3%; bottom: -7.5%; clip-path: inset(0 0 24.2% 0); } /* 사진 위치 시안 J3 (사용자 결정 · tools/sp_photo_pos.html) */
 .face.ph { background: linear-gradient(180deg, #cbd5e1, #94a3b8); object-fit: cover; object-position: 50% 18%; }
 
 /* ===== 조작 튜토리얼 ===== */
