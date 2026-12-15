@@ -31,7 +31,7 @@ h2 { text-align: center; font-size: 18px; margin: 30px 0 4px; } h3 { text-align:
 </style></head><body>
 <h1><b>PC</b> (Physical Education Class) 카드 디자인 시안</h1>
 <h3>숫자 · 이름은 예시예요 · 카드 틀 · <b>테두리</b> · 오버롤/포지션 정렬 · 이름 띠 · 강화 칸은 BS · SD와 같아요 · 마음에 드는 번호를 알려 주세요</h3>
-<div id="cmpbox"><h2 style="margin-top:14px">9번 느낌 새 시안 — 빛줄기 모양 바꿈 19 ~ 22 · 13 ~ 18 (9번 · BS · SD 카드와 나란히)</h2><h3>사진 있는 선수(윤희건 — SD 사진 같이 씀)</h3>
+<div id="cmpbox"><h2 style="margin-top:14px">9번 느낌 새 시안 — 웨이브 모양 바꿈 23 ~ 26 · 빛줄기 모양 바꿈 19 ~ 22 · 13 ~ 18 (9번 · BS · SD 카드와 나란히)</h2><h3>사진 있는 선수(윤희건 — SD 사진 같이 씀)</h3>
 <div class="cmp" id="cmp"></div>
 <h3 style="margin-top:18px">사진 없는 선수(새 선수 — 회색 얼굴)</h3>
 <div class="cmp" id="cmp2"></div></div>
@@ -67,8 +67,13 @@ const D = [
   ['p20', '가는 빛살', '얇은 빛살 11개가 오른쪽 위에서 부채꼴로 퍼짐'],
   ['p21', '빛기둥', '넓고 부드러운 빛 띠 3개가 비스듬히 내려옴(아래로 갈수록 흐려짐)'],
   ['p22', '물결로 이어지는 빛줄기', '빛줄기가 물결이 지나가는 곳으로 모이고 끝이 빛으로 번짐'],
+  // 웨이브 모양만 바꾼 시안 (사용자 요청 '웨이브 디자인 바꿔줘') — 빛줄기 · 바탕은 9번 그대로
+  ['p23', '리본 물결', '가는 줄 대신 넓은 반투명 리본 2장이 겹쳐 흐름'],
+  ['p24', '겹물결', '잔잔한 가로 물결 줄이 아래로 갈수록 굵게 여러 겹'],
+  ['p25', '엇갈린 S자', '두 물결이 서로 반대로 휘며 가운데에서 엇갈림'],
+  ['p26', '아래 파도', '카드 아래쪽에 겹겹이 차오르는 파도 면 · 위는 빛줄기'],
 ];
-const MAIN = ['p9', 'p19', 'p20', 'p21', 'p22', 'p13', 'p14', 'p15', 'p16', 'p17', 'p18'], OLD = ['p1', 'p4', 'p7', 'p8', 'p10', 'p11', 'p12', 'p2', 'p3', 'p5', 'p6'];
+const MAIN = ['p9', 'p23', 'p24', 'p25', 'p26', 'p19', 'p20', 'p21', 'p22', 'p13', 'p14', 'p15', 'p16', 'p17', 'p18'], OLD = ['p1', 'p4', 'p7', 'p8', 'p10', 'p11', 'p12', 'p2', 'p3', 'p5', 'p6'];
 const DD = ids => D.filter(d => ids.includes(d[0]));
 // 게임과 같은 회색 얼굴 (js/23_cards_training.js FACE_CARD)
 const FACE = 'data:image/svg+xml;utf8,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><defs><linearGradient id="sk" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f1f5f9"/><stop offset="1" stop-color="#cbd5e1"/></linearGradient></defs><path d="M6 64c2-14 12-20 26-20s24 6 26 20z" fill="#94a3b8"/><path d="M26 40h12v7c0 3-12 3-12 0z" fill="#b6c2d1"/><ellipse cx="32" cy="27" rx="12" ry="14" fill="url(#sk)"/><path d="M19 24c0-10 6-15 13-15s13 5 13 15c-3-5-8-7-13-7s-10 2-13 7z" fill="#475569"/></svg>`);
