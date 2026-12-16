@@ -44,6 +44,10 @@ const MODEL3D = {
                      //  이보다 빨라도 같은 기울기로 이어짐 (사용자 요청 '7.2 위 구간도') · 보폭은 걸음 수에 맞춰 자동으로 정함 (발이 안 미끄러지게) · E 질주는 그대로
     strideMax: 1.25, // 보폭을 늘리는 최대 배율 — E를 막 뗀 뒤 아주 빠를 때 다리가 너무 벌어지지 않게 (임의로 정한 값 · 평소 방향키 최고 속도에선 약 1.1)
     strideP: 1,      // 위에서 보폭을 줄이는 정도 = (예전 걸음 ÷ 새 걸음)^strideP — 측정으로 맞춤
+    // E 질주 걸음 빠르게 (사용자 요청 '달리기 키 누르면 팔 · 다리 더 빨리 · 소폭 · 능력치가 낮더라도' — 겉모습만, 이동 속도 · 판정 그대로) — 임의로 정한 값
+    //  질주 비중만큼 걸음(팔 · 다리 흔드는 빠르기) × k, 그래도 분당 min번보다 느리면 min번까지 (느린 · 지친 선수 · 막 출발할 때도) → 보폭은 그만큼 짧게 (발이 안 미끄러지게)
+    sprintCad: { k: 1.08, min: 196, strideMin: 0.72, p: [0.7, 0.2], pAt: [8.5, 11.5] },
+    //  strideMin = 보폭을 줄이는 최소 배율 (너무 종종걸음이 되지 않게) · 보폭 = (예전 걸음 ÷ 새 걸음)^p — p는 속도 pAt[0] → pAt[1] m/s에서 p[0] → p[1] (디딤발이 안 미끄러지게 측정으로 맞춤)
   },
   finish: { ribPitch: 0.0045, ribAmp: 0.0005, ribShade: 0.14, stitchHalf: 0.0006, stitchDash: 0.004, stitchOn: 0.62, stitchDark: 0.42, stitchDepth: 0.0004 },
 };
@@ -478,6 +482,13 @@ function driveGlb(p, u) {
     let c2 = lerp(cyc, cT, tW);                                          // cadHi보다 빠르면 같은 기울기로 이어짐 (lerp가 1을 넘음)
     if (cyc / c2 > GT.strideMax) c2 = cyc / GT.strideMax;               // 보폭을 너무 늘리지 않게 (그만큼 걸음은 빠르게)
     strideK = Math.pow(cyc / c2, GT.strideP); cyc = c2;                 // 걸음이 빨라진 만큼 보폭을 줄이고 · 느려진 만큼 늘림 (미끄러지지 않게)
+  }
+  // E 질주: 걸음을 빠르게 (sprintCad) — 질주 비중만큼 · 보폭은 그만큼 짧게
+  const SC = GT.sprintCad;
+  if (SC && wl > 0 && w.sprint > 0 && cyc > 0) {
+    const sF = w.sprint / wl, cS = Math.max(cyc * SC.k, SC.min / 120);  // 분당 걸음 = 주기 × 2 × 60
+    const c3 = Math.min(lerp(cyc, cS, sF), cyc / SC.strideMin); // 보폭은 최소 strideMin배까지만
+    strideK *= Math.pow(cyc / c3, lerp(SC.p[0], SC.p[1], clamp((s - SC.pAt[0]) / (SC.pAt[1] - SC.pAt[0]), 0, 1))); cyc = c3;
   }
   g.phase = (g.phase + cyc * dt) % 1; g.idleT += dt;
   if (w.gk_side || w.gk_side_R) g.sideT += dt * clamp(s / CM.gk_side.travelSpeed, MODEL3D.rateMin, MODEL3D.rateMax);
