@@ -194,6 +194,11 @@ function predictShotAt(planeX, goalX) {
  *  2) 공 궤적을 보고 판단: 빗나가면 지켜봄 · 몸 가까이 오면 제자리에서 손으로 · 멀면 타이밍 맞춰 다이빙
  *  3) 손이 실제로 공에 닿아야 선방 — 끝으로 겨우 닿을수록 · 빠를수록 놓치기 쉬움
  */
+// 키퍼 선방 설정값 (사용자 요청 '키퍼 능력치에 따른 성능 조금 줄여줘 · 캐칭은 많이 하향 · 대부분 쳐내기')
+// statK: 슛 막을 때 쓰는 키퍼 능력치(다이빙 · 핸들링 · 반응 · 위치선정) 효과 배율 (예전 1)
+// 잡을 확률 = clamp(catchBase + 핸들링 × catchHand − 공 속도 × catchSpd, catchMin, catchMax) — 못 잡으면 쳐냄 (예전 0.3 + ×0.45 − ×0.12 · 0.2~0.85)
+const GK_SAVE = { statK: 0.8, catchBase: 0.09, catchHand: 0.3, catchSpd: 0.12, catchMin: 0.05, catchMax: 0.4 };
+const gkSaveStat = (p, k) => gkm(p, k) * GK_SAVE.statK;
 function gkShotLogic(p) {
   const shot = !ball.owner && !ball.holdByGk && ball.lastShot && ball.shotTeamBlue !== p.isBlue;
   if (!shot) return false;
@@ -203,7 +208,7 @@ function gkShotLogic(p) {
   if (!toward) return false;
   let S = p.gs;
   if (!S || S.id !== ball.kph) {
-    const reaction = gkm(p, 'reaction'), gkPos = gkm(p, 'gkPositioning');
+    const reaction = gkSaveStat(p, 'reaction'), gkPos = gkSaveStat(p, 'gkPositioning');
     const sd0 = Math.hypot((ball.shotX0 ?? ball.x) - goalX, ball.shotZ0 ?? ball.z);
     // 반응 속도 · 위치선정(미리 자세): 가까이서 슛하려는 상대 앞에선 이미 자세를 잡고 있어 판단이 빠름
     const readF = (G.react + (1.1 - reaction) * G.reactStat) * (1 + G.posRead * (0.75 - gkPos)) * clamp(G.closeRead + sd0 / G.closeReadD * (1 - G.closeRead), G.closeRead, 1);
@@ -217,7 +222,7 @@ function gkShotLogic(p) {
   if (!pr) return true;
   const { plane, line } = pr;
   const onTarget = line && Math.abs(line.z) < GOAL_W / 2 + 0.3 && line.y < GOAL_H + 0.25;
-  const diving = gkm(p, 'diving');
+  const diving = gkSaveStat(p, 'diving');
   const gap = plane.z + S.err * clamp(plane.t / 25, 0.3, 1) - p.z, ag = Math.abs(gap); // 멀리서 온 공일수록 판단 오차가 남음 (가까울수록 눈으로 보고 보정)
   const standR = G.standReach;
   const diveSpd = G.diveSpd * (0.7 + diving * 0.42);       // 프레임당 옆으로 날아가는 거리
@@ -225,7 +230,7 @@ function gkShotLogic(p) {
   const shotD = Math.hypot((ball.shotX0 ?? ball.x) - goalX, ball.shotZ0 ?? ball.z);
   const farK = clamp((shotD - G.farFrom) / G.farSpan, 0, 1), nearK = clamp((G.nearTo - shotD) / G.nearTo, 0, 1);
   const diveMax = G.diveMax * (0.75 + diving * 0.36) * (1 + farK * G.farReach); // 다이빙으로 커버하는 최대 거리
-  const spreadZ = G.spreadZ + (gkm(p, 'reaction') - 0.7) * G.spreadStat; // 팔다리를 벌려 막는 범위
+  const spreadZ = G.spreadZ + (gkSaveStat(p, 'reaction') - 0.7) * G.spreadStat; // 팔다리를 벌려 막는 범위
   if (!reading && S.mode !== 'dive' && S.mode !== 'spread' && S.mode !== 'jump') {
     if (!onTarget && !S.locked) {
       // 빗나가는 슛: 몸만 살짝 따라가며 지켜봄
@@ -303,7 +308,7 @@ function gkShotLogic(p) {
         if (ball.powerShot) ch *= 0.88;
         if (S.mode === 'dive') ch *= clamp(1 + (diving - 0.45) * STAT_FX.gkDive.save, 0.75, 1.25); // GK 다이빙: 날아서 손에 닿은 공을 막는 확률
         if (ball.curl) ch *= 1 - ball.curl * 0.15;
-        ch *= 0.82 + gkm(p, 'handling') * 0.27; // 핸들링: 손에 닿은 공을 막는 확률 (보통 키퍼 = 예전과 같음)
+        ch *= 0.82 + gkSaveStat(p, 'handling') * 0.27; // 핸들링: 손에 닿은 공을 막는 확률 (보통 키퍼 = 예전과 같음)
         ch = clamp(ch * (1 + farK * G.farSave - nearK * G.nearLoss), 0.05, 0.97);
         if (Math.abs(dz) <= G.bodyZ && by >= G.bodyLo && by <= G.bodyHi && !p.ctWeak) ch = Math.max(ch, G.bodySave);
         if (p.ctWeak) ch *= CT.gkSave; // 조작 튜토리얼 키퍼: 손에 닿아도 잘 못 막음 (연습용) // 몸 정면으로 온 공: 몸 · 가슴으로 막음 (빠른 슛도 쳐냄)
@@ -316,14 +321,14 @@ function gkShotLogic(p) {
 }
 
 function executeSave(p) {
-  const handling = gkm(p, 'handling');
+  const handling = gkSaveStat(p, 'handling');
   const spd = Math.hypot(ball.vx, ball.vz);
   registerSave(p);
   triggerSaveReplay();
   touchBall(p);
   ball.fromThrow = false;
   ball.wx = ball.wy = ball.wz = 0;
-  if (Math.random() < clamp(0.3 + handling * 0.45 - spd * 0.12, 0.2, 0.85)) {
+  if (Math.random() < clamp(GK_SAVE.catchBase + handling * GK_SAVE.catchHand - spd * GK_SAVE.catchSpd, GK_SAVE.catchMin, GK_SAVE.catchMax)) { // 잡기 (대부분은 아래 쳐내기)
     ball.holdByGk = p;
     ball.owner = p;
     ball.vx = ball.vz = ball.vy = 0;

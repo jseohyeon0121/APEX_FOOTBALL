@@ -678,6 +678,7 @@ function update() {
   }
 }
 
+const PENS_SLOW = 0.5, FK_SLOW = 0.85; // 경기 속 승부차기 · 프리킥 슬로 (프리킥 연습 · 승부차기 모드는 안 씀)
 let lastFrame = performance.now();
 let accum = 0;
 function loop(now) {
@@ -685,8 +686,9 @@ function loop(now) {
   lastFrame = now;
   if (!(frameDt > 0)) frameDt = 0;
   frameDt = Math.min(frameDt, 0.25);
-  const fkSlow = phase !== 'replay' && (fkMode || (phase === 'setpiece' && setpiece?.type === 'freekick') || !!fkCam);
-  simScale = inPens ? TIME_SCALE * 0.5 : fkSlow ? TIME_SCALE * 0.85 : TIME_SCALE; // 승부차기 절반 · 프리킥 15% 느리게 (리플레이 제외)
+  const fkPractice = fkMode && !ctMode; // 프리킥 연습 모드 · 승부차기 모드(pkOnly)는 느리게 하지 않음 (사용자 요청 '속도 저하 없이')
+  const fkSlow = phase !== 'replay' && !fkPractice && (fkMode || (phase === 'setpiece' && setpiece?.type === 'freekick') || !!fkCam);
+  simScale = inPens && !pkOnly ? TIME_SCALE * PENS_SLOW : fkSlow ? TIME_SCALE * FK_SLOW : TIME_SCALE; // 경기 속 승부차기 절반 · 프리킥 15% 느리게 (리플레이 제외)
   if (devFlags.on) simScale *= devFlags.speed;
   if (paused) frameDt = 0;
   accum += frameDt * simScale; // 게임 전체 템포(패스·달리기·공·시계·애니메이션)

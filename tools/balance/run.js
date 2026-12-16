@@ -86,8 +86,8 @@ function summarize(R) {
       for (const kind of ['shoot', 'finesse', 'power']) for (const d of [8, 12, 16, 22, 28]) for (const aim of ['up', 'center']) {
         const r = await p.evaluate(([k, a, dd, nn]) => window.__bal.shots(k, a, dd, nn), [kind, aim, d, n]);
         const key = `${kind} ${aim} ${d}m`;
-        T[key] = { 골: Math.round(r.goal / r.n * 100), 선방: Math.round(r.save / r.n * 100), 빗나감: Math.round(r.miss / r.n * 100), n: r.n };
-        process.stderr.write(`${key}  골 ${T[key].골}%  선방 ${T[key].선방}%  빗나감 ${T[key].빗나감}%\n`);
+        T[key] = { 골: Math.round(r.goal / r.n * 100), 선방: Math.round(r.save / r.n * 100), 빗나감: Math.round(r.miss / r.n * 100), n: r.n, 잡기: r.catch, 쳐내기: r.punch };
+        process.stderr.write(`${key}  골 ${T[key].골}%  선방 ${T[key].선방}%  빗나감 ${T[key].빗나감}%  잡기 ${r.catch} · 쳐내기 ${r.punch}\n`);
       }
       out.shots = T;
       // 파워슛 게이지 위치별 (빨강 0~0.12 · 노랑 0.12~0.46 · 초록 0.46~0.66 · 노랑 0.66~0.78 · 빨강 0.78~)

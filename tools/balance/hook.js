@@ -35,6 +35,8 @@
   wrap('awardFoul', (f, t, a) => { inc(inCharge ? 'foulCharge' : 'foulTackle'); if (a[4]) inc('yellowAsk'); return f.apply(t, a); });
   wrap('issueCard', (f, t, a) => { inc(a[1] ? 'yellow' : 'red'); return f.apply(t, a); });
   wrap('tryHeading', (f, t, a) => { const cr = ball.pass && ball.pass.kind === 'cross' ? ball.pass.team : null; const r = f.apply(t, a); if (r) { inc('header'); if (cr !== null) inc(a[0].isBlue === cr ? 'crossHeadAtt' : 'crossHeadDef'); } return r; });
+  const gkc = B.gkc = { catch: 0, punch: 0 }; // 키퍼 선방: 잡기 · 쳐내기
+  wrap('executeSave', (f, t, a) => { const r = f.apply(t, a); const k = ball.holdByGk === a[0] ? 'catch' : 'punch'; gkc[k]++; inc(k === 'catch' ? 'gkCatch' : 'gkPunch'); return r; });
   wrap('gkCatch', (f, t, a) => { const cr = ball.pass && ball.pass.kind === 'cross'; const r = f.apply(t, a); if (cr && ball.holdByGk === a[0]) inc('crossGk'); return r; }); // 크로스를 키퍼가 잡음
   wrap('tackleChance', (f, t, a) => { if (a[2] === 'auto') inc('bodyTry'); return f.apply(t, a); }); // 예전 버전 (몸으로 뺏기 = 확률)
   wrap('bodyDuelWon', (f, t, a) => { inc('bodyTry'); if (C && B.trace) (C.duel ||= []).push(+duelMargin(...a).toFixed(3)); return f.apply(t, a); }); // 새 버전 (몸으로 뺏기 = 공까지 거리)
@@ -125,7 +127,7 @@
     const sh = teamA.find(p => p.role === 'ST') || teamA[9], gk = teamB.find(p => p.role === 'GK');
     const s0 = { ...sh.customStats };
     if (o.fin != null) { for (const k of ['finishing', 'longShots', 'curve']) sh.customStats[k] = o.fin; statCenterCache = null; }
-    const R = { goal: 0, save: 0, miss: 0, block: 0, n: 0, zs: [] };
+    const R = { goal: 0, save: 0, miss: 0, block: 0, n: 0, zs: [] }; const c0 = { ...B.gkc };
     for (let t = 0; t < n; t++) {
       phase = 'play'; setpiece = null; spIntro = null; pendingGoalKick = null; inPens = false; half = 1; fkCam = null; pshot = null; charge.action = null; directKick = false;
       for (const p of allPlayers()) { if (p !== sh && p !== gk) { p.x = -52 + (p.num % 5); p.z = (p.num % 7) * 5 - 15; p.vx = p.vz = 0; } p.stamina = 100; p.dive = 0; p.gs = null; p.jumpY = 0; p.penDive = null; }
@@ -159,6 +161,7 @@
       score[0] = s0a; R[res]++; R.n++;
     }
     sh.customStats = s0; statCenterCache = null; phase = 'play';
+    R.catch = B.gkc.catch - c0.catch; R.punch = B.gkc.punch - c0.punch;
     return R;
   };
 })();
