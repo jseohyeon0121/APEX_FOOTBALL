@@ -268,7 +268,7 @@ function wheelX(el) { el?.addEventListener('wheel', e => { if (el.scrollWidth <=
 const SP_SHARDS = `<span class="sp-shards">${Array.from({ length: 14 }, (_, k) => `<i class="sh${k}"></i>`).join('')}</span>`;
 // 선수팩 결과 화면 배경 (사용자 요청): BS = 검정에 가까운 회색(예전 SD 배경색) 하나로 — 팀 색에 따라 안 바뀜
 // SD = 주황 시안 's1' 불빛 · 's2' 사선 줄무늬 · 's3' 빛줄기 · 's4' 점무늬 · 's5' 불꽃 · 's6' 크리스탈 / PC = 보라 시안 'p1' 불빛 · 'p2' 성운 · 'p3' 빛줄기 · 'p4' 크리스탈 · 'p5' 체육관 코트 · 'p6' 오로라 (style.css 끝 · 사용자가 고르면 이 값만 바꿈)
-const PACK_BG = { BS: '#475569', SD: 's1', PC: 'p1' };
+const PACK_BG = { BS: '#475569', SD: 's4', PC: 'p2' }; // 사용자 결정: SD s4 점무늬 · PC p2 성운 + 별(별 작게 · 성운 더 연하게)
 function openPackFx(tids, packId = 'bsPack') {
   const el = $('pack-open');
   if (!el || !tids.length) return;
