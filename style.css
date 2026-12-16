@@ -1175,27 +1175,46 @@ table.st .pts { font-weight: 900; color: #fff; }
 .pk-stage { position: absolute; inset: 0; display: none; flex-direction: column; align-items: center; justify-content: center; cursor: default; background: radial-gradient(ellipse 70% 40% at 50% 0%, rgba(147,197,253,0.3), transparent 70%), linear-gradient(180deg, rgba(4,8,24,0.55) 0%, rgba(4,8,24,0.25) 40%, rgba(4,8,24,0.35) 70%, rgba(4,8,24,0.7) 100%); } /* 반투명: 뒤로 3D 경기장이 보임 */
 #pack-open.p7, #pack-open.p8 { background: transparent; }
 .pk-lights { position: absolute; inset: 0; pointer-events: none; background: repeating-conic-gradient(from 200deg at 50% -10%, rgba(255,255,255,0.12) 0 2deg, transparent 2deg 12deg); mask-image: linear-gradient(180deg, #000, transparent 65%); -webkit-mask-image: linear-gradient(180deg, #000, transparent 65%); }
-.pk-banner { position: relative; margin-top: 0; width: min(1100px, 94vw); height: min(54vh, 470px); display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; animation: pkBanner 0.7s cubic-bezier(.2,.9,.3,1.1) both; }
+/* 선수팩 결과 화면 크기 설정값 — 게임 화면(1600×900 고정 · 창에 맞춰 통째로 확대/축소) 기준 px.
+   예전엔 vw · vh(브라우저 창 기준)를 써서 창 크기마다 카드 · 글자 크기와 겹침이 달랐음 → 모두 이 값으로 (사용자 요청 'UI 크기 · 배열 점검') */
+#pack-open {
+  --pk-w: 1100px;      /* 가운데 띠 · 아래 줄 폭 (예전 min(1100px, 94vw)) */
+  --pk-card: 240px;    /* 메인 카드 폭 · 높이는 1.45배 (예전 min(240px, 30vh)) */
+  --pk-pad: 22px;      /* 카드 위아래와 띠 테두리 사이 */
+  --pk-name-h: 72px;   /* 이름판 높이 */
+  --pk-name-up: 16px;  /* 이름판이 띠 아래 테두리에 걸치는 높이 (카드는 안 가림) */
+  --pk-gap: 18px;      /* 띠 · 아래 줄 · 버튼 사이 (예전 3vh) */
+  --pk-ovr: 88px;      /* 좌우 큰 오버롤 (예전 clamp(3.4rem, 7vw, 5.6rem)) */
+  --pk-name: 30px;     /* 이름판 이름 (예전 clamp(1.3rem, 2.6vw, 2rem)) */
+  --pk-org: 24px;      /* 왼쪽 소속 (예전 1.7rem = 27.2px) */
+  --pk-st: 24px;       /* 오른쪽 능력치 숫자 */
+  --pk-t2: 14px;       /* 보조 글자 — 포지션 · 국적 · 능력치 이름 · 아래 줄 제목 (예전 13.3 · 11.5 · 13.8px) */
+  --pk-t3: 13px;       /* 작은 글자 — 이름판 설명 · 안내 · 아래 줄 포지션 (예전 12.8 · 12.5 · 10.9px) */
+  --pk-mini: 70px;     /* 아래 줄 카드 폭 (예전 66px) */
+  --pk-row: calc(var(--pk-card) * 1.45 + var(--pk-pad) * 2); /* 띠 높이 = 카드 높이 + 위아래 여백 */
+}
+.pk-banner { position: relative; margin-top: 0; width: min(var(--pk-w), calc(100% - 32px)); height: calc(var(--pk-row) + var(--pk-name-h) - var(--pk-name-up)); display: grid; grid-template-columns: 1fr auto 1fr; grid-template-rows: var(--pk-row); align-content: start; align-items: center; animation: pkBanner 0.7s cubic-bezier(.2,.9,.3,1.1) both; }
 @keyframes pkBanner { from { transform: scale(0.85); opacity: 0; } to { transform: none; opacity: 1; } }
-.pkb-bg { position: absolute; inset: 12% 0 6%; border-radius: 18px; background: radial-gradient(ellipse at 50% 50%, color-mix(in srgb, var(--cc) 60%, #fff 10%), color-mix(in srgb, var(--cc) 70%, #0b1230) 70%); border: 2px solid rgba(255,255,255,0.35); box-shadow: 0 20px 50px rgba(0,0,0,0.5), inset 0 0 60px rgba(0,0,0,0.35); transform: perspective(900px) rotateY(0deg); }
+.pkb-bg { position: absolute; left: 0; right: 0; top: 0; height: var(--pk-row); border-radius: 18px; background: radial-gradient(ellipse at 50% 50%, color-mix(in srgb, var(--cc) 60%, #fff 10%), color-mix(in srgb, var(--cc) 70%, #0b1230) 70%); border: 2px solid rgba(255,255,255,0.35); box-shadow: 0 20px 50px rgba(0,0,0,0.5), inset 0 0 60px rgba(0,0,0,0.35); transform: perspective(900px) rotateY(0deg); }
 .pkb-l, .pkb-r { position: relative; display: flex; flex-direction: column; align-items: center; gap: 4px; color: #fff; text-shadow: 0 3px 10px rgba(0,0,0,0.5); }
-.pkb-ovr { font-family: 'Pretendard', sans-serif; font-weight: 800; font-size: clamp(3.4rem, 7vw, 5.6rem); line-height: 1; }
-.pkb-l small { font-weight: 800; opacity: 0.85; } .pkb-l em { font-style: normal; font-family: 'Pretendard', sans-serif; font-weight: 800; font-size: 1.7rem; color: #fde047; }
-.pkb-st { display: grid; grid-template-columns: repeat(3, auto); gap: 4px 18px; } .pkb-st div { display: flex; flex-direction: column; align-items: center; } .pkb-st small { font-size: 0.72rem; font-weight: 800; opacity: 0.85; } .pkb-st b { font-size: 1.5rem; font-weight: 900; }
-.pkb-card { position: relative; z-index: 2; margin-top: -30px; filter: drop-shadow(0 0 22px var(--pk)); animation: pkCard 0.8s cubic-bezier(.2,.9,.3,1.2) both 0.1s; }
-.pkb-card .fc { --w: min(240px, 30vh); }
+.pkb-ovr { font-family: 'Pretendard', sans-serif; font-weight: 800; font-size: var(--pk-ovr); line-height: 1; }
+.pkb-l small { font-size: var(--pk-t2); font-weight: 800; opacity: 0.85; } .pkb-l em { font-style: normal; font-family: 'Pretendard', sans-serif; font-weight: 800; font-size: var(--pk-org); color: #fde047; }
+.pkb-st { display: grid; grid-template-columns: repeat(3, auto); gap: 4px 18px; } .pkb-st div { display: flex; flex-direction: column; align-items: center; } .pkb-st small { font-size: var(--pk-t2); font-weight: 800; opacity: 0.85; } .pkb-st b { font-size: var(--pk-st); font-weight: 900; }
+.pkb-card { position: relative; z-index: 2; margin-top: 0; filter: drop-shadow(0 0 22px var(--pk)); animation: pkCard 0.8s cubic-bezier(.2,.9,.3,1.2) both 0.1s; }
+.pkb-card .fc { --w: var(--pk-card); }
 .pkb-card.t3 { filter: drop-shadow(0 0 26px #fbbf24) drop-shadow(0 0 50px #f97316); } .pkb-card.t2 { filter: drop-shadow(0 0 24px #c084fc); } .pkb-card.t1 { filter: drop-shadow(0 0 20px #38bdf8); } .pkb-card.t0 { filter: drop-shadow(0 0 16px #34d399); }
 @keyframes pkCard { from { transform: translateY(-60px) scale(1.3) rotateY(90deg); opacity: 0; } to { transform: none; opacity: 1; } }
-.pkb-name { position: absolute; left: 50%; bottom: -2%; transform: translateX(-50%); z-index: 3; display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; justify-content: center; white-space: nowrap; padding: 8px 26px; border-radius: 10px; background: linear-gradient(180deg, rgba(12,20,52,0.9), rgba(30,58,138,0.9)); border: 1px solid rgba(255,255,255,0.3); color: #fff; font-family: 'Pretendard', sans-serif; font-weight: 800; font-size: clamp(1.3rem, 2.6vw, 2rem); text-shadow: 0 2px 0 #000; }
-.pkb-name i { font-style: normal; color: #fde047; } .pkb-name small { flex-basis: 100%; text-align: center; font-family: inherit; font-size: 0.8rem; font-weight: 700; text-shadow: none; color: #cbd5e1; font-family: system-ui, sans-serif; }
-.pk-strip-wrap { position: relative; margin-top: 3vh; width: min(1000px, 94vw); }
-.pk-strip-h { color: #e2e8f0; font-weight: 800; font-size: 0.86rem; margin-bottom: 4px; } .pk-strip-h b { color: #fde047; } .pk-strip-h small { color: #94a3b8; margin-left: 8px; }
+.pkb-name { position: absolute; left: 50%; bottom: 0; height: var(--pk-name-h); align-content: center; transform: translateX(-50%); z-index: 3; display: flex; align-items: baseline; gap: 2px 12px; flex-wrap: wrap; justify-content: center; white-space: nowrap; padding: 8px 26px; border-radius: 10px; background: linear-gradient(180deg, rgba(12,20,52,0.9), rgba(30,58,138,0.9)); border: 1px solid rgba(255,255,255,0.3); color: #fff; font-family: 'Pretendard', sans-serif; font-weight: 800; font-size: var(--pk-name); text-shadow: 0 2px 0 #000; }
+.pkb-name i { font-style: normal; color: #fde047; } .pkb-name small { flex-basis: 100%; text-align: center; font-family: inherit; font-size: var(--pk-t3); font-weight: 700; text-shadow: none; color: #cbd5e1; }
+.pk-strip-wrap { position: relative; margin-top: var(--pk-gap); width: min(var(--pk-w), calc(100% - 32px)); }
+.pk-strip-h { color: #e2e8f0; font-weight: 800; font-size: var(--pk-t2); margin-bottom: 4px; } .pk-strip-h b { color: #fde047; } .pk-strip-h small { color: #94a3b8; margin-left: 8px; font-size: var(--pk-t3); }
 .pk-strip { display: flex; gap: 10px; overflow-x: auto; overflow-y: hidden; padding: 8px 4px 10px; background: rgba(0,0,0,0.35); border-radius: 10px; scrollbar-width: thin; scroll-behavior: smooth; }
-.pk-mini { flex: none; display: flex; flex-direction: column; align-items: center; gap: 2px; background: none; border: 2px solid transparent; border-radius: 8px; padding: 3px; cursor: pointer; color: #fde047; font-weight: 900; font-size: 0.68rem; }
-.pk-mini .fc { --w: 66px; } .pk-mini.on { border-color: #fde047; background: rgba(253,224,71,0.12); } .pk-mini:hover { background: rgba(255,255,255,0.08); }
+.pk-strip > :first-child { margin-left: auto; } .pk-strip > :last-child { margin-right: auto; } /* 카드가 적으면 가운데 · 많으면 왼쪽부터 휠로 이동 */
+.pk-mini { flex: none; display: flex; flex-direction: column; align-items: center; gap: 2px; background: none; border: 2px solid transparent; border-radius: 8px; padding: 3px; cursor: pointer; color: #fde047; font-weight: 900; font-size: var(--pk-t3); }
+.pk-mini .fc { --w: var(--pk-mini); } .pk-mini.on { border-color: #fde047; background: rgba(253,224,71,0.12); } .pk-mini:hover { background: rgba(255,255,255,0.08); }
 .pk-mini.t3 .fc { box-shadow: none; filter: drop-shadow(0 0 6px #fbbf24); } .pk-mini.t2 .fc { filter: drop-shadow(0 0 5px #c084fc); }
-.pk-btns { position: relative; display: flex; gap: 10px; margin: 3vh 0 0; }
-.pk-skip { position: absolute; bottom: 12px; width: 100%; text-align: center; color: rgba(255,255,255,0.5); font-size: 0.78rem; pointer-events: none; } #pack-open.p8 .pk-skip { display: none; }
+.pk-btns { position: relative; display: flex; gap: 10px; margin: var(--pk-gap) 0 0; }
+.pk-skip { position: absolute; bottom: 14px; width: 100%; text-align: center; color: rgba(255,255,255,0.65); font-size: var(--pk-t3); pointer-events: none; text-shadow: 0 1px 3px rgba(0,0,0,0.8); } #pack-open.p8 .pk-skip { display: none; }
 /* 라인업 카드: 공용 등장 애니메이션(itemIn)이 가운데 맞춤(translate -50%)을 덮어써서 카드가 다른 곳에 있다 제자리로 오던 문제 → 전용 애니메이션 */
 .sub.enter .sq-card { animation-name: sqCardIn !important; }
 @keyframes sqCardIn { from { opacity: 0; transform: translate(-50%, calc(-50% + 12px)); } to { opacity: 1; transform: translate(-50%, -50%); } }
@@ -1441,9 +1460,15 @@ table.st .pts { font-weight: 900; color: #fff; }
 #curl-tag.show { display: block; }
 
 /* 능력치 설명 말풍선 */
-#stat-tip { position: fixed; z-index: 9999; display: none; max-width: 260px; background: #0b1120; color: #e2e8f0; border: 1px solid #4cc9ff; border-radius: 8px; padding: 7px 10px; font-size: 0.78rem; line-height: 1.45; pointer-events: none; box-shadow: 0 6px 18px rgba(0,0,0,0.45); }
+/* 능력치 설명 말풍선 — body에 붙어 게임 화면 확대/축소를 안 받으므로 --gs(게임 화면 배율, applyAspect)를 곱해 크기를 맞춤 (사용자 요청 '너무 커')
+   예전: 글자 12.48px · 최대 폭 260px · 안쪽 여백 7 · 10px 고정 (창이 작을수록 게임 글자보다 상대적으로 커졌음 — 1024 창에서 1.5배) */
+#stat-tip {
+  --tip-f: 11px;    --tip-fmin: 10px; --tip-fmax: 12px;   /* 글자: 게임 화면 기준 11px × 배율, 10 ~ 12px 사이 */
+  --tip-w: 210px;   --tip-wmin: 170px; --tip-wmax: 230px; /* 최대 폭: 게임 화면 기준 210px × 배율, 170 ~ 230px 사이 */
+  position: fixed; z-index: 9999; display: none; max-width: clamp(var(--tip-wmin), calc(var(--tip-w) * var(--gs, 1)), var(--tip-wmax)); background: #0b1120; color: #e2e8f0; border: 1px solid #4cc9ff; border-radius: 6px; padding: 5px 8px; font-size: clamp(var(--tip-fmin), calc(var(--tip-f) * var(--gs, 1)), var(--tip-fmax)); line-height: 1.4; pointer-events: none; box-shadow: 0 4px 12px rgba(0,0,0,0.45);
+}
 #stat-tip.show { display: block; }
-#stat-tip b { display: block; color: #facc15; font-weight: 800; margin-bottom: 2px; }
+#stat-tip b { display: block; color: #facc15; font-weight: 800; margin-bottom: 1px; }
 [data-tip] { cursor: help; }
 
 /* 선수 사진 (SD 선수 등 · 배경 투명 400×500) */

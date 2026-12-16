@@ -190,8 +190,10 @@ const STAT_DESC = {
     const r = el.getBoundingClientRect();
     tip.classList.add('show');
     const w = tip.offsetWidth, h = tip.offsetHeight;
-    tip.style.left = `${clamp(r.left, 6, innerWidth - w - 6)}px`;
-    tip.style.top = `${r.top - h - 6 < 6 ? r.bottom + 6 : r.top - h - 6}px`;
+    // 게임 화면(검은 여백 제외) 안에만 — 위에 자리가 없으면 아래로
+    const g = wrap.getBoundingClientRect(), L = Math.max(0, g.left) + 6, T = Math.max(0, g.top) + 6, R = Math.min(innerWidth, g.right) - 6, B = Math.min(innerHeight, g.bottom) - 6;
+    tip.style.left = `${clamp(r.left, L, Math.max(L, R - w))}px`;
+    tip.style.top = `${r.top - h - 6 < T ? Math.min(r.bottom + 6, B - h) : r.top - h - 6}px`;
   });
 })();
 /** 능력치에 마우스를 올리면 나오는 설명 */

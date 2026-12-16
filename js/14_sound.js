@@ -18,6 +18,7 @@ function applyAspect() {
   stageScale = sc;
   Object.assign(wrap.style, { width: `${bw}px`, height: `${bh}px`, transform: `scale(${sc})`, left: `${Math.floor((W - bw * sc) / 2)}px`, top: `${Math.floor((H - bh * sc) / 2)}px` });
   wrap.style.setProperty?.('--vh', `${bh / 100}px`);
+  document.documentElement.style.setProperty('--gs', String(sc)); // 게임 화면 배율 (body에 붙은 말풍선 크기용)
   camera.aspect = bw / bh;
   camera.updateProjectionMatrix();
   renderer.setPixelRatio(Math.min((window.devicePixelRatio || 1) * sc, 1.5));
