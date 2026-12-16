@@ -5,7 +5,7 @@
 // ===== 이적시장 (선수 정보 · 능력치 보기) =====
 // ----- 이적시장 = 선수 도감: 모든 선수(BS 190명 + SD 카드) 검색 · 정보 보기 -----
 // 같은 선수라도 카드 종류(BS · SD)가 다르면 별도 카드 (tid가 다름: SD = SD_TID0 + sid)
-const CARD_KINDS = { BS: 'BS (Basic Start)', SD: 'SD (Sports Day)', SP: 'SP (Special)' }; // 카드 종류 이름
+const CARD_KINDS = { BS: 'BS (Basic Start)', SD: 'SD (Sports Day)', PC: 'PC (Physical Education Class)', SP: 'SP (Special)' }; // 카드 종류 이름
 const MKT_GROUPS = { all: ['전체', null], fw: ['공격', ['ST', 'LW', 'RW']], mf: ['미드필더', ['CAM', 'CM', 'CDM']], df: ['수비', ['CB', 'LB', 'RB']], gk: ['골키퍼', ['GK']] };
 const MKT_POS_GRP = [['fw', 'FW'], ['mf', 'MF'], ['df', 'DF'], ['gk', 'GK']];     // 포지션 그룹 (검색 화면 이름)
 const MKT_POS = ['ST', 'LW', 'RW', 'CAM', 'CM', 'CDM', 'LB', 'CB', 'RB', 'GK'];   // 세부 포지션
@@ -18,7 +18,7 @@ let mktUi = { ...emptyMktFilter(), sort: 'ovr', dir: 'desc', open: false };
 const ownedCount = tid => (ensureRoster(), userSetup.roster.filter(c => c.tid === tid).length);
 const dexKind = T => T.type || CARD_TYPE;
 const dexSeasonOf = T => (dexKind(T) === CARD_TYPE ? CARD_SEASON : '');
-const dexAll = () => [...playerDb(), ...sdPlayers(), ...spPlayers()];
+const dexAll = () => [...playerDb(), ...sdPlayers(), ...pcPlayers(), ...spPlayers()];
 /** 도감 수집 기록: 한 번이라도 얻은 선수 카드(tid) — 계정 저장 · 예전 계정은 지금 가진 카드부터 */
 function dexSeen() {
   const s = new Set(Array.isArray(userSetup.dexSeen) ? userSetup.dexSeen : []);
@@ -94,7 +94,7 @@ function renderMarket(keepFocus = false) {
   if (!el) return;
   const list = marketList(), all = dexAll(), seen = dexSeen();
   const prog = k => { const L = k ? all.filter(T => dexKind(T) === k) : all; return [L.filter(T => seen.has(T.tid)).length, L.length]; };
-  const [pa, ta] = prog(), [pb, tb] = prog('BS'), [ps, ts] = prog('SD'), [pp, tp] = prog('SP');
+  const [pa, ta] = prog(), [pb, tb] = prog('BS'), [ps, ts] = prog('SD'), [pp, tp] = prog('SP'), [pq, tq] = prog('PC');
   const f = mktUi;
   const nations = [...new Set(all.map(T => T.nation).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'ko'));
   const seasons = [...new Set(all.map(dexSeasonOf))];
@@ -104,11 +104,11 @@ function renderMarket(keepFocus = false) {
       <div class="dx-search"><input id="dx-q" type="search" placeholder="선수 이름 · 국적 · 포지션 검색" value="${escapeHtml(f.q)}"></div>
       <button type="button" class="chip dx-fbtn ${f.open ? 'active' : ''}" id="dx-fbtn">🔍 상세 검색${tags.length ? ` <b>${tags.length}</b>` : ''}</button>
       <span class="dx-own">${[['all', '전체'], ['own', '보유'], ['not', '미보유']].map(([k, n]) => `<button type="button" class="chip ${f.own === k ? 'active' : ''}" data-own="${k}">${n}</button>`).join('')}</span>
-      <span class="dx-prog" title="한 번이라도 얻은 카드">도감 수집 <b>${pa}</b> / ${ta} <small>BS ${pb}/${tb} · SD ${ps}/${ts}${tp ? ` · SP ${pp}/${tp}` : ''}</small></span>
+      <span class="dx-prog" title="한 번이라도 얻은 카드">도감 수집 <b>${pa}</b> / ${ta} <small>BS ${pb}/${tb} · SD ${ps}/${ts}${tq ? ` · PC ${pq}/${tq}` : ''}${tp ? ` · SP ${pp}/${tp}` : ''}</small></span>
     </div>
     <div class="dx-filter ${f.open ? 'show' : ''}">
       <div class="dxf-row"><span>카드 종류</span><div>${chips('kinds', Object.entries(CARD_KINDS))}</div></div>
-      <div class="dxf-row"><span>카드 시즌</span><div>${chips('seasons', seasons.map(s => [s, s || '시즌 없음 (SD)']))}</div></div>
+      <div class="dxf-row"><span>카드 시즌</span><div>${chips('seasons', seasons.map(s => [s, s || '시즌 없음 (SD · PC · SP)']))}</div></div>
       <div class="dxf-row"><span>포지션</span><div>${chips('grps', MKT_POS_GRP)}<i class="dxf-sep"></i>${chips('pos', MKT_POS.map(p => [p, p]))}</div></div>
       <div class="dxf-row"><span>소속 구단</span><div>${chips('clubs', [...TEAM_COLORS.map(c => [c.id, clubName(c.id)]), ['fa', '자유계약']])}</div></div>
       <div class="dxf-row"><span>국적</span><div>${chips('nations', nations.map(n => [n, n]))}</div></div>

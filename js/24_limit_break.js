@@ -328,14 +328,14 @@ function devTap() {
     devTaps = 0;
     const v = ensureInv();
     // 개발자 지급 (예전 지급량 기준: 코인 ×100 · 나머지 ×10)
-    const DEV = { coins: 10000000, scoins: 10000, breakTk: 10000, redist: 200, spTk: 100, enhBox: 200, lbEach: 30, lb1000: 100, exp1000: 1000, expSmall: 100, bsPack: 100, sdPack: 100, spPack: 100, trainBox: 100, breakBox: 100, enhCard: 10 };
+    const DEV = { coins: 10000000, scoins: 10000, breakTk: 10000, redist: 200, spTk: 100, enhBox: 200, lbEach: 30, lb1000: 100, exp1000: 1000, expSmall: 100, bsPack: 100, sdPack: 100, spPack: 100, mixPack: 100, trainBox: 100, breakBox: 100, enhCard: 10 };
     userSetup.coins = (userSetup.coins || 0) + DEV.coins;
     v.breakTk += DEV.breakTk;
     v.redist += DEV.redist;
     v.spTk += DEV.spTk;
     v.enhBox += DEV.enhBox;
     v.bsPack += DEV.bsPack;
-    v.sdPack += DEV.sdPack; v.spPack = (v.spPack || 0) + DEV.spPack;
+    v.sdPack += DEV.sdPack; v.spPack = (v.spPack || 0) + DEV.spPack; v.mixPack = (v.mixPack || 0) + DEV.mixPack;
     userSetup.scoins = (userSetup.scoins || 0) + DEV.scoins;
     v.trainBox += DEV.trainBox;
     v.breakBox += DEV.breakBox;

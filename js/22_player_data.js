@@ -4,7 +4,7 @@
 'use strict';
 // ===== 선수 카드 · 훈련 · 훈련 돌파 · 상점 · 내 아이템 =====
 const CARD_BADGE = 'BS'; // 기본 지급 선수 = BS(베이스) 카드
-const badgeHtml = (t = CARD_BADGE) => `<span class="cbadge${t === 'SD' ? ' sd' : t === 'SP' ? ' sp' : ''}">${t}</span>`;
+const badgeHtml = (t = CARD_BADGE) => `<span class="cbadge${t === 'SD' ? ' sd' : t === 'SP' ? ' sp' : t === 'PC' ? ' pc' : ''}">${t}</span>`;
 // SP 카드 디자인: 'd1' 흰 진주(지금) · 'd2' 블랙 골드 · 'd3' 화이트 마블 · 'd4' 골드 선버스트 · 'd5' 크리스탈 컷 · 'd6' 블랙·화이트 반반 · 'd7' 블랙 크리스탈 컷 — 사용자가 7번 고름
 const SP_DESIGN = 'd7';
 // SP 위쪽 문장: 'c1' 별 3개(지금) · 'c0' 없음 · 'c2' 큰 별 + 빛살 · 'c3' 왕관 · 'c4' SPECIAL 리본 · 'c5' 월계관 + 별 — 사용자가 '없음' 고름
@@ -13,14 +13,16 @@ const SP_CREST = 'c0';
 const SP_FRAME = 'f0';
 // SP 가장 바깥 금 테두리: 'r0' 지금(사선 새김 금) · 'r1' 거울 금 · 'r2' 꼬인 금줄 · 'r3' 금 구슬 줄 · 'r4' 검정 에나멜 · 'r5' 그리스 무늬 · 'r6' 금 사슬 — 후보는 tools/sp_designs.html
 const SP_RING = 'r4'; // 사용자가 E(검정 에나멜) 고름
-const cardCls = t => (t === 'SD' ? 'sd ' : t === 'SP' ? `sp ${SP_DESIGN} ${SP_CREST} ${SP_FRAME} ${SP_RING} ` : ''); // 카드 종류별 .fc 클래스 (BS = 없음)
+// PC 카드 디자인: 'p36c' 성운 구름 옅게 + 작은 별 (사용자 결정 · 다른 시안은 tools/pc_designs.html)
+const PC_DESIGN = 'p36c';
+const cardCls = t => (t === 'SD' ? 'sd ' : t === 'SP' ? `sp ${SP_DESIGN} ${SP_CREST} ${SP_FRAME} ${SP_RING} ` : t === 'PC' ? `pc ${PC_DESIGN} ` : ''); // 카드 종류별 .fc 클래스 (BS = 없음)
 // 카드 오버롤 숫자: 2자리 · 3자리 모두 같은 글자 크기 (.fc-ovr · --ovr-font — style.css, 사용자 요청) · o3 = 3자리 표시(모양은 같음)
 const ovrTag = o => `<span class="fc-ovr${String(o).length >= 3 ? ' o3' : ''}">${o}</span>`;
 // SP 카드 위에 얹는 반짝임: 테두리 장식(frame) · 지나가는 빛(sheen) · 반짝이는 별(spk) · 위쪽 금색 문장 — 모양 · 움직임은 style.css의 .fc.sp (겉모습만)
 const SP_FX = `<span class="sp-fx"><i class="sp-frame"></i><i class="sp-crest"></i><i class="sp-sheen"></i>${Array.from({ length: 7 }, (_, k) => `<i class="sp-spk k${k}"></i>`).join('')}</span>`;
 // ===================== 훈련 · 훈련 돌파 설정값 (숫자는 여기서 바꾸면 됨) =====================
 const TRAIN_BASE_MAX = 5;                 // 기본 최대 훈련 레벨
-const BREAK_MAX_BY = { BS: 5, SD: 8, SP: 15 }; // 카드 종류별 훈련 돌파 최대 횟수 (BS 최대 10레벨 · SD 최대 13레벨 · SP 최대 20레벨 — 사용자 결정)
+const BREAK_MAX_BY = { BS: 5, SD: 8, PC: 8, SP: 15 }; // 카드 종류별 훈련 돌파 최대 횟수 (BS 최대 10레벨 · SD 최대 13레벨 · SP 최대 20레벨 — 사용자 결정 · PC 8회 = SD와 같게, 임의로 정한 값)
 const BREAK_MAX = BREAK_MAX_BY.BS;        // (BS 기준 — 예전 코드 호환)
 const TRAIN_LV_CAP = TRAIN_BASE_MAX + Math.max(...Object.values(BREAK_MAX_BY)); // 저장 데이터 범위 (20)
 const SP_UNLOCK_LV = 10;                  // 특훈 해금 훈련 레벨 (BS · SD 같음)
@@ -61,20 +63,20 @@ const SHOP = [
   { id: 'bsPack', name: 'BS 랜덤 선수팩', price: 10000, ico: '🃏', desc: '모든 선수(8구단 + 이적시장 190명) 중 1명 · 모두 같은 확률 · 보관함으로' },
   { id: 'storeTk', name: '보관함 확장권', price: 10000, ico: '🗄', desc: '쓰면 보관함 최대 인원 +10명 (기본 100명 · 최대 200명) · 아이템 화면에서 사용' },
   { id: 'sdPack', name: 'SD 랜덤 선수팩', price: SD_PACK_PRICE, cur: 'S', ico: '🃏', desc: 'SD(Sports Day) 선수 중 1명 · 모두 같은 확률 · 보관함으로 · S코인으로 구매' },
-  { id: 'spPack', name: 'SP 스페셜 선수팩', price: SP_PACK_PRICE, cur: 'S', ico: '🃏', desc: 'SP(Special) 선수 중 1명 · 모두 같은 확률 · 보관함으로 · S코인으로 구매' },
+  { id: 'mixPack', name: 'SD · PC · SP 랜덤 선수팩', price: MIX_PACK_PRICE, cur: 'S', ico: '🃏', desc: 'SD 80% · PC 19% · SP 1% 중 1명 · 보관함으로 · S코인으로 구매' }, // SP 스페셜 선수팩은 상점에서 뺌 (사용자 요청)
 ];
 const EXP_CARDS = [1000, 500, 250, 100];
 const statLabel = k => FO_LABEL[k] || STAT_DEFS.find(d => d.key === k)?.label || k;
 const trainNeed = lv => ({ exp: 500 + 250 * (lv - 1), coin: 100 + 50 * (lv - 1) }); // lv = 올라갈 레벨
 function emptyTrain() { return { lv: 0, brk: 0, exp: 0, bonus: {}, brkFail: 0, sp: {}, enh: 1, lb: 0, lbExp: 0 }; }
-function emptyInv() { return { trainBox: 0, breakBox: 0, redist: 0, breakTk: 0, spTk: 0, enhBox: 0, bsPack: 0, sdPack: 0, spPack: 0, exp: { 100: 0, 250: 0, 500: 0, 1000: 0 }, enhCard: { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0, 7: 0, 8: 0, 9: 0, 10: 0 }, lbCard: { 300: 0, 500: 0, 600: 0, 1000: 0, 1500: 0, 3000: 0, 4500: 0 } }; }
+function emptyInv() { return { trainBox: 0, breakBox: 0, redist: 0, breakTk: 0, spTk: 0, enhBox: 0, bsPack: 0, sdPack: 0, spPack: 0, mixPack: 0, exp: { 100: 0, 250: 0, 500: 0, 1000: 0 }, enhCard: { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0, 7: 0, 8: 0, 9: 0, 10: 0 }, lbCard: { 300: 0, 500: 0, 600: 0, 1000: 0, 1500: 0, 3000: 0, 4500: 0 } }; }
 function ensureInv() {
   if (!userSetup.inv) userSetup.inv = emptyInv();
   const v = userSetup.inv;
   v.exp = Object.assign({ 100: 0, 250: 0, 500: 0, 1000: 0 }, v.exp || {});
   v.enhCard = Object.assign({ 1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0, 7: 0, 8: 0, 9: 0, 10: 0 }, v.enhCard || {});
   v.lbCard = Object.assign({ 300: 0, 500: 0, 600: 0, 1000: 0, 1500: 0, 3000: 0, 4500: 0 }, v.lbCard || {});
-  for (const k of ['trainBox', 'breakBox', 'redist', 'breakTk', 'spTk', 'enhBox', 'bsPack', 'sdPack', 'spPack', 'storeTk']) v[k] = Math.max(0, Math.floor(v[k] || 0));
+  for (const k of ['trainBox', 'breakBox', 'redist', 'breakTk', 'spTk', 'enhBox', 'bsPack', 'sdPack', 'spPack', 'mixPack', 'storeTk']) v[k] = Math.max(0, Math.floor(v[k] || 0));
   ensureRoster();
   return v;
 }
@@ -128,14 +130,41 @@ function spDb() {
   return SP_MAP;
 }
 const spPlayers = () => [...spDb().values()];
-const isSpTid = tid => tid >= SP_TID0;
+const isSpTid = tid => tid >= SP_TID0 && tid < PC_TID0;
+// ----- PC(Physical Education Class) 카드 선수: players_pc.json (따로 · 사용자가 tools/pc_input.html로 능력치 입력) · 번호(tid) = PC_TID0 + sid -----
+// SD · SP와 같은 방식: 능력치를 하나라도 쓴 선수만 게임에 들어감
+const PC_TID0 = 3000;
+const PC_JSON = APEX_BOOT.PC_JSON || { players: [] };
+let PC_MAP = null;
+function pcDb() {
+  if (PC_MAP) return PC_MAP;
+  PC_MAP = new Map((PC_JSON.players || []).filter(p => p && p.fo && Object.values(p.fo).some(v => v > 0)).map((p, k) => {
+    const sid = Number.isInteger(p.sid) ? p.sid : k;
+    const t = { ...p, sid, tid: PC_TID0 + sid, type: 'PC', club: null, grp: null, fo: { ...p.fo } };
+    const ks = posKeys(t.pos); t.ovr = Math.round(ks.reduce((a, q) => a + (t.fo[q] || 0), 0) / ks.length);
+    return [t.tid, t];
+  }));
+  return PC_MAP;
+}
+const pcPlayers = () => [...pcDb().values()];
+const isPcTid = tid => tid >= PC_TID0;
+const kindPlayers = k => (k === 'SD' ? sdPlayers() : k === 'PC' ? pcPlayers() : k === 'SP' ? spPlayers() : []);
+/** SD · PC · SP 랜덤 선수팩 1장: 종류 확률(MIX_PACK_RATE) → 그 종류 선수 중 같은 확률 (선수가 0명인 종류는 빼고 나눔) */
+function rollMixPack() {
+  const R = MIX_PACK_RATE.filter(([k]) => kindPlayers(k).length);
+  if (!R.length) return null;
+  let x = Math.random() * R.reduce((a, [, w]) => a + w, 0), k = R[R.length - 1][0];
+  for (const [kk, w] of R) { if (x < w) { k = kk; break; } x -= w; }
+  const L = kindPlayers(k);
+  return L[Math.floor(Math.random() * L.length)].tid;
+}
 // SD · SP 카드 소속 (구단 대신 학교 · 반 — 사용자 결정). 표시만 · 구단 필터 · 유니폼은 그대로(구단 없음)
-const CARD_SCHOOL = { SD: '여수고등학교 2-5반', SP: '여수고등학교 2-4반' };
+const CARD_SCHOOL = { SD: '여수고등학교 2-5반', SP: '여수고등학교 2-4반', PC: '여수고등학교 2-5반' }; // PC = SD와 같은 반 (임의로 정한 값)
 const orgOf = T => CARD_SCHOOL[kindOfTid(T.tid)] || clubName(T.club); // 소속 표시 글자 (BS = 구단 · 자유계약)
 const isSdTid = tid => tid >= SD_TID0 && tid < SP_TID0;
 /** 카드 종류 (선수 번호로): BS · SD · SP */
-const kindOfTid = tid => (isSpTid(tid) ? 'SP' : isSdTid(tid) ? 'SD' : CARD_TYPE);
-const tplOf = tid => (isSpTid(tid) ? spDb().get(tid) : isSdTid(tid) ? sdDb().get(tid) : playerDb()[tid]) || playerDb()[0];
+const kindOfTid = tid => (isPcTid(tid) ? 'PC' : isSpTid(tid) ? 'SP' : isSdTid(tid) ? 'SD' : CARD_TYPE);
+const tplOf = tid => (isPcTid(tid) ? pcDb().get(tid) : isSpTid(tid) ? spDb().get(tid) : isSdTid(tid) ? sdDb().get(tid) : playerDb()[tid]) || playerDb()[0];
 /** 주발 · 약발 표시: 주발이 먼저 — "오른발 5 · 왼발 3" (weakFoot 5 = 양발잡이) */
 const footText = t => { const w = clamp(Math.round(t?.weakFoot ?? 3), 1, 5); return t?.foot === 'left' ? `왼발 5 · 오른발 ${w}` : `오른발 5 · 왼발 ${w}`; };
 // 선수 사진: players.json의 "photo" 칸(photos 폴더 안 파일 이름)을 실제 주소로 바꿔 줌. 빈 칸이면 null
@@ -146,7 +175,7 @@ const playerPhotoUrl = tid => photoUrlOf(tplOf(tid));
 // ===================== SD 선수 겉모습 (faces.js의 SD_FACES · 판정과 무관) =====================
 /** 3D 모델용 겉모습 (SD 선수만 · faces.js에 없으면 null) */
 function lookOf(T) {
-  if (!T || T.type !== 'SD') return null;
+  if (!T || (T.type !== 'SD' && T.type !== 'PC')) return null; // PC 카드도 같은 사람이면 SD 얼굴 (이름으로 찾음)
   const L = SD_FACES[T.name];
   return L ? { ...L, name: T.name } : null;
 }

@@ -77,7 +77,7 @@ function applySetup(d) {
   if (d.inv && typeof d.inv === 'object') userSetup.inv = d.inv;
   if (Array.isArray(d.train) && d.train.length >= 11) userSetup.train = d.train.map(t => ({ lv: clamp(Math.floor(t?.lv || 0), 0, TRAIN_LV_CAP), brk: clamp(Math.floor(t?.brk || 0), 0, TRAIN_LV_CAP - TRAIN_BASE_MAX), exp: Math.max(0, Math.floor(t?.exp || 0)), brkFail: clamp(Math.floor(t?.brkFail || 0), 0, 100), bonus: migrateFo(t?.bonus), sp: migrateFo(t?.sp), enh: clamp(Math.floor(t?.enh || 1), 1, 10), lb: clamp(Math.floor(t?.lb || 0), 0, 5), lbExp: Math.max(0, Math.floor(t?.lbExp || 0)) }));
   userSetup.rosterV = d.rosterV || 0;
-  userSetup.roster = Array.isArray(d.roster) && d.roster.length >= 11 ? d.roster.map(x => (Number.isInteger(x?.tid) ? { uid: String(x.uid || Math.random()), tid: x.tid, season: x.type === 'SD' || x.type === 'SP' ? '' : (x.season || CARD_SEASON), type: x.type || CARD_TYPE } : null)) : null;
+  userSetup.roster = Array.isArray(d.roster) && d.roster.length >= 11 ? d.roster.map(x => (Number.isInteger(x?.tid) ? { uid: String(x.uid || Math.random()), tid: x.tid, season: x.type === 'SD' || x.type === 'SP' || x.type === 'PC' ? '' : (x.season || CARD_SEASON), type: x.type || CARD_TYPE } : null)) : null;
   if (userSetup.roster && userSetup.roster.some(x => !x)) userSetup.roster = null;
   userSetup.lineup = d.lineup && typeof d.lineup === 'object' ? d.lineup : null;
   userSetup.tactics = d.tactics && typeof d.tactics === 'object' ? d.tactics : null;

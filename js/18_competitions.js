@@ -260,13 +260,16 @@ const SEASON_ITEMS = [{ enhBox: 3, bsPack: 2 }, { enhBox: 2, bsPack: 1 }, { enhB
 const APC_STAGE = ['8강 탈락', '4강 탈락', '준우승', '우승'];
 const APC_PRIZE = [3000, 7000, 14000, 30000];
 const APC_ITEMS = [null, { enhBox: 1 }, { enhBox: 2, bsPack: 1 }, { enhBox: 4, bsPack: 3 }];
-const ITEM_NAME = { enhBox: '강화 박스', bsPack: 'BS 선수팩', sdPack: 'SD 선수팩', spPack: 'SP 선수팩', trainBox: '훈련박스', breakBox: '훈련돌파박스' };
+const ITEM_NAME = { enhBox: '강화 박스', bsPack: 'BS 선수팩', sdPack: 'SD 선수팩', spPack: 'SP 선수팩', mixPack: 'SD · PC · SP 선수팩', trainBox: '훈련박스', breakBox: '훈련돌파박스' };
 // ===================== S코인 (스카웃 전용 코인 · SD 선수팩) 설정값 =====================
 // 우승했을 때만 지급 (못 하면 0) — 리그 1위: 리그가 높을수록 +1 · APL 20 · APC 에펙컵 우승 20
 const SCOIN_LEAGUE_WIN = { amateur: 0, semi3: 1, semi2: 2, semi1: 3, pro3: 4, pro2: 5, pro1: 6, master3: 7, master2: 8, master1: 9, challenger: 10, apl: 20 };
 const SCOIN_APC_WIN = 20;
 const SD_PACK_PRICE = 100;   // SD 랜덤 선수팩 가격 (S코인)
-const SP_PACK_PRICE = 300;   // SP 스페셜 선수팩 가격 (S코인) — 임의로 정한 값
+const SP_PACK_PRICE = 300;   // SP 스페셜 선수팩 가격 (S코인) — 임의로 정한 값 · 상점에서는 뺌(사용자 요청 'SP선수팩 삭제') · 이미 가진 팩은 아이템 화면에서 열 수 있음
+// SD · PC · SP 랜덤 선수팩 (사용자 결정: S코인 300 · SD 80% · PC 19% · SP 1%) — 고른 종류 안에서는 모두 같은 확률 · 그 종류 선수가 0명이면 남은 종류끼리 비율대로
+const MIX_PACK_PRICE = 300;
+const MIX_PACK_RATE = [['SD', 80], ['PC', 19], ['SP', 1]];
 const scoinIco = (cls = '') => `<span class="coin s ${cls}">S</span>`;
 function giveItems(it) { const v = ensureInv(); for (const [k, n] of Object.entries(it || {})) v[k] = (v[k] || 0) + n; }
 const itemsText = it => Object.entries(it || {}).map(([k, n]) => `${ITEM_NAME[k] || k} ${n}개`).join(' · ');

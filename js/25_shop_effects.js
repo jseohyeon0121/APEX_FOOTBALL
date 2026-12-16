@@ -39,12 +39,15 @@ const expCardArt = e => cardArt('train', EXP_COL[e] || '#22c55e', '훈련 카드
 const enhCardArt = l => cardArt('enh', ENH_COL[l] || '#64748b', '강화 카드', `${l}강`);
 const lbCardArt = e => cardArt('lb', LB_COL[e] || '#7c3aed', '한계 돌파', String(e), 'EXP');
 const SD_PACK_SVG = `<svg viewBox="0 0 120 120" class="ia"><defs><linearGradient id="sp1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffcc33"/><stop offset=".5" stop-color="#ff7a00"/><stop offset="1" stop-color="#b3200c"/></linearGradient></defs><rect x="26" y="18" width="62" height="84" rx="8" fill="#0b0b0d" stroke="#3a3a40" stroke-width="2" transform="rotate(-10 57 60)"/><rect x="34" y="16" width="62" height="86" rx="8" fill="url(#sp1)" stroke="#0b0b0d" stroke-width="3"/><text x="65" y="56" text-anchor="middle" font-size="22" font-weight="900" fill="#fff" font-family="sans-serif">SD</text><text x="65" y="82" text-anchor="middle" font-size="26" font-weight="900" fill="#0b0b0d" font-family="sans-serif">?</text></svg>`;
+// SD · PC · SP 랜덤 선수팩 그림: 주황(SD) · 보라(PC) · 금(SP) 카드 세 장을 겹침
+const MIX_PACK_SVG = `<svg viewBox="0 0 120 120" class="ia"><defs><linearGradient id="mx1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffcc33"/><stop offset=".5" stop-color="#ff7a00"/><stop offset="1" stop-color="#b3200c"/></linearGradient><linearGradient id="mx2" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#c084fc"/><stop offset=".55" stop-color="#6d28d9"/><stop offset="1" stop-color="#1e0b3a"/></linearGradient><linearGradient id="mx3" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff6d5"/><stop offset=".4" stop-color="#e6c25a"/><stop offset="1" stop-color="#9a6f12"/></linearGradient></defs><rect x="14" y="24" width="54" height="76" rx="7" fill="url(#mx3)" stroke="#0b0b0d" stroke-width="2.5" transform="rotate(-14 41 62)"/><rect x="52" y="24" width="54" height="76" rx="7" fill="url(#mx2)" stroke="#0b0b0d" stroke-width="2.5" transform="rotate(14 79 62)"/><rect x="33" y="16" width="54" height="80" rx="7" fill="url(#mx1)" stroke="#0b0b0d" stroke-width="3"/><text x="60" y="50" text-anchor="middle" font-size="15" font-weight="900" fill="#fff" font-family="sans-serif">SD·PC</text><text x="60" y="66" text-anchor="middle" font-size="13" font-weight="900" fill="#fff6d5" font-family="sans-serif">SP</text><text x="60" y="88" text-anchor="middle" font-size="20" font-weight="900" fill="#0b0b0d" font-family="sans-serif">?</text></svg>`;
 const SP_PACK_SVG = `<svg viewBox="0 0 120 120" class="ia"><defs><linearGradient id="spg1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff6d5"/><stop offset=".35" stop-color="#e6c25a"/><stop offset=".6" stop-color="#9a6f12"/><stop offset="1" stop-color="#f4dc8a"/></linearGradient><linearGradient id="spg2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#ece6d6"/></linearGradient></defs><rect x="26" y="18" width="62" height="84" rx="8" fill="#0b0b0d" stroke="url(#spg1)" stroke-width="2" transform="rotate(-10 57 60)"/><rect x="34" y="16" width="62" height="86" rx="8" fill="url(#spg2)" stroke="url(#spg1)" stroke-width="4"/><path d="M42 92 L84 30" stroke="#e6c25a" stroke-opacity=".55" stroke-width="7"/><path d="M50 98 L90 40" stroke="#fff" stroke-opacity=".8" stroke-width="3"/><text x="65" y="58" text-anchor="middle" font-size="22" font-weight="900" fill="#0b0b0d" font-family="sans-serif">SP</text><text x="65" y="84" text-anchor="middle" font-size="24" font-weight="900" fill="#b8891c" font-family="sans-serif">★</text></svg>`;
 const BS_PACK_SVG = `<svg viewBox="0 0 120 120" class="ia"><defs><linearGradient id="bp1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#22d3ee"/><stop offset="1" stop-color="#1e3a8a"/></linearGradient></defs><rect x="26" y="18" width="62" height="84" rx="8" fill="#0f172a" stroke="#64748b" stroke-width="2" transform="rotate(-10 57 60)"/><rect x="34" y="16" width="62" height="86" rx="8" fill="url(#bp1)" stroke="#e0f2fe" stroke-width="2.5"/><text x="65" y="56" text-anchor="middle" font-size="22" font-weight="900" fill="#fff" font-family="sans-serif">BS</text><text x="65" y="82" text-anchor="middle" font-size="26" font-weight="900" fill="#fde047" font-family="sans-serif">?</text></svg>`;
 const ITEM_ART = {
   get bsPack() { return uniqSvg(BS_PACK_SVG); },
   get sdPack() { return uniqSvg(SD_PACK_SVG); },
   get spPack() { return uniqSvg(SP_PACK_SVG); },
+  get mixPack() { return uniqSvg(MIX_PACK_SVG); },
   get redist() { return ITEM_ART.redistTk; },
   get spTk() { return ITEM_ART.spTkCard; },
   get trainBox() { return boxArt('train', '#64748b'); },
@@ -60,7 +63,7 @@ function renderShop() {
   const el = $('shop-body');
   if (!el) return;
   const v = ensureInv();
-  const own = { trainBox: v.trainBox, breakBox: v.breakBox, redist: v.redist, spTk: v.spTk, enhBox: v.enhBox, bsPack: v.bsPack, storeTk: v.storeTk, sdPack: v.sdPack, spPack: v.spPack }; // 보관함 확장권도 (예전엔 빠져서 '보유 undefined개')
+  const own = { trainBox: v.trainBox, breakBox: v.breakBox, redist: v.redist, spTk: v.spTk, enhBox: v.enhBox, bsPack: v.bsPack, storeTk: v.storeTk, sdPack: v.sdPack, spPack: v.spPack, mixPack: v.mixPack }; // 보관함 확장권도 (예전엔 빠져서 '보유 undefined개')
   const feat = SHOP[1];
   el.innerHTML = `
     <div class="shop-hero">
@@ -93,6 +96,7 @@ function openBuy(id) {
   if (it?.cur === 'S') {
     if (id === 'sdPack' && !sdPlayers().length) { toast('SD 선수를 준비 중이에요 — 곧 추가돼요'); return; }
     if (id === 'spPack' && !spPlayers().length) { toast('SP 선수를 준비 중이에요 — 곧 추가돼요'); return; }
+    if (id === 'mixPack' && rollMixPack() == null) { toast('SD · PC · SP 선수를 준비 중이에요 — 곧 추가돼요'); return; }
     const have = userSetup.scoins || 0;
     if (have < it.price) { toast(`S코인이 부족해요 (보유 ${have.toLocaleString()} / ${it.price.toLocaleString()})`, 2400); return; }
   }
@@ -174,7 +178,7 @@ function renderBuy() {
 let boxAnim = null;
 function rarityOf(id, val) {
   if (id === 'enhBox') return ['r0', 'r0', 'r1', 'r2', 'r3', 'r3', 'r3', 'r3', 'r3', 'r3', 'r3'][val] || 'r0';
-  if (id === 'bsPack' || id === 'sdPack' || id === 'spPack') return val >= 85 ? 'r3' : val >= 75 ? 'r2' : val >= 64 ? 'r1' : 'r0';
+  if (id === 'bsPack' || id === 'sdPack' || id === 'spPack' || id === 'mixPack') return val >= 85 ? 'r3' : val >= 75 ? 'r2' : val >= 64 ? 'r1' : 'r0';
   const order = id === 'trainBox' ? [100, 250, 500, 1000] : [1, 2, 5, 10];
   return ['r0', 'r1', 'r2', 'r3'][order.indexOf(val)] || 'r0';
 }
@@ -182,7 +186,8 @@ function openBox(id, n = 1) {
   const v = ensureInv();
   n = Math.min(n, v[id]);
   if (n <= 0 || boxAnim || packFx) return;
-  const isPack = id === 'bsPack' || id === 'sdPack' || id === 'spPack'; // 선수팩 (BS · SD · SP 같은 방식)
+  const isPack = id === 'bsPack' || id === 'sdPack' || id === 'spPack' || id === 'mixPack'; // 선수팩 (BS · SD · SP · SD/PC/SP 같은 방식)
+  if (id === 'mixPack' && rollMixPack() == null) { toast('SD · PC · SP 선수를 준비 중이에요 — 곧 추가돼요'); return; }
   if (id === 'sdPack' && !sdPlayers().length) { toast('SD 선수를 준비 중이에요 — 곧 추가돼요'); return; }
   if (id === 'spPack' && !spPlayers().length) { toast('SP 선수를 준비 중이에요 — 곧 추가돼요'); return; }
   if (isPack && storeCount() >= storeMax()) { toast('🗄 보관함에 선수가 다 찼어요 — 방출하거나 보관함 확장권을 써 주세요', 2600); return; }
@@ -197,6 +202,7 @@ function openBox(id, n = 1) {
     else if (id === 'bsPack') { val = Math.floor(Math.random() * playerDb().length); addCard(val); } // 모든 선수 같은 확률 → 보관함
     else if (id === 'sdPack') { const L = sdPlayers(); val = L[Math.floor(Math.random() * L.length)].tid; addCard(val); } // SD 선수 같은 확률 → 보관함
     else if (id === 'spPack') { const L = spPlayers(); val = L[Math.floor(Math.random() * L.length)].tid; addCard(val); } // SP 선수 같은 확률 → 보관함
+    else if (id === 'mixPack') { val = rollMixPack(); addCard(val); } // SD 80 · PC 19 · SP 1% → 보관함
     else { val = rollTable([[1, 0.5], [2, 0.3], [5, 0.15], [10, 0.05]]); v.breakTk += val; }
     got[val] = (got[val] || 0) + 1;
     best = isPack ? Math.max(best, tplOf(val).ovr) : Math.max(best, val);
@@ -260,6 +266,9 @@ let packFx = null;
 function wheelX(el) { el?.addEventListener('wheel', e => { if (el.scrollWidth <= el.clientWidth) return; e.preventDefault(); el.scrollLeft += (Math.abs(e.deltaY) > Math.abs(e.deltaX) ? e.deltaY : e.deltaX); }, { passive: false }); }
 // SP 카드 결과 화면: 카드 둘레로 튀어 나가는 금 · 흰 조각 (첫 사진의 금빛 조각 느낌 · 겉모습만)
 const SP_SHARDS = `<span class="sp-shards">${Array.from({ length: 14 }, (_, k) => `<i class="sh${k}"></i>`).join('')}</span>`;
+// 선수팩 결과 화면 배경 (사용자 요청): BS = 검정에 가까운 회색(예전 SD 배경색) 하나로 — 팀 색에 따라 안 바뀜
+// SD = 주황 시안 's1' 불빛 · 's2' 사선 줄무늬 · 's3' 빛줄기 · 's4' 점무늬 · 's5' 불꽃 · 's6' 크리스탈 / PC = 보라 시안 'p1' 불빛 · 'p2' 성운 · 'p3' 빛줄기 · 'p4' 크리스탈 · 'p5' 체육관 코트 · 'p6' 오로라 (style.css 끝 · 사용자가 고르면 이 값만 바꿈)
+const PACK_BG = { BS: '#475569', SD: 's1', PC: 'p1' };
 function openPackFx(tids, packId = 'bsPack') {
   const el = $('pack-open');
   if (!el || !tids.length) return;
@@ -277,9 +286,10 @@ function openPackFx(tids, packId = 'bsPack') {
     <div class="pk-skip">클릭 · Space 건너뛰기</div>`;
   const showMain = k => {
     const T = all[k], g = foGroups(T.fo, T.pos === 'GK');
-    const c = TEAM_COLORS.find(x => x.id === T.club), ty = dexKind(T), sp = ty === 'SP';
+    const ty = dexKind(T), sp = ty === 'SP';
     const org = orgOf(T); // 소속 (SD · SP = 학교 · 반)
-    $('pk-banner').innerHTML = `<div class="pkb-bg${sp ? ' sp' : ''}" style="--cc:${sp ? '#b8891c' : c ? c.css : '#475569'}"></div>
+    const bg = sp ? ' sp' : ty === 'SD' ? ` sd ${PACK_BG.SD}` : ty === 'PC' ? ` pc ${PACK_BG.PC}` : ''; // BS = 팀 색 없이 검정에 가까운 회색 하나 (사용자 요청)
+    $('pk-banner').innerHTML = `<div class="pkb-bg${bg}" style="--cc:${sp ? '#b8891c' : PACK_BG.BS}"></div>
       <div class="pkb-l"><b class="pkb-ovr">${T.ovr}</b><small>${T.pos} · ${escapeHtml(T.nation)}</small><em>${escapeHtml(org)}</em></div>
       <div class="pkb-card ${sp ? 'sp' : packTier(T.ovr)}">${sp ? SP_SHARDS : ''}${dexCard(T, 'big')}</div>
       <div class="pkb-r"><b class="pkb-ovr">${T.ovr}</b><div class="pkb-st">${g.map(([n, v]) => `<div><small>${n}</small><b>${v}</b></div>`).join('')}</div></div>
