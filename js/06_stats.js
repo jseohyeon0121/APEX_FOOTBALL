@@ -401,7 +401,8 @@ function writeFrame(f, ps) {
   f[0] = ball.x; f[1] = ball.y; f[2] = ball.z;
   let i = 3;
   for (const p of ps) {
-    f[i++] = p.x; f[i++] = p.z; f[i++] = p.faceX; f[i++] = p.faceZ; f[i++] = p.vx; f[i++] = p.vz;
+    const ky = p.kickYaw || 0, kc = Math.cos(ky), ks = Math.sin(ky); // 슛할 때 몸 돌림도 리플레이에 (겉모습만)
+    f[i++] = p.x; f[i++] = p.z; f[i++] = p.faceX * kc + p.faceZ * ks; f[i++] = p.faceZ * kc - p.faceX * ks; f[i++] = p.vx; f[i++] = p.vz;
     f[i++] = p.jumpY || 0; f[i++] = p.kickAnim || 0; f[i++] = p.dive || 0; f[i++] = p.diveDir || 1;
   }
   f[i++] = referee.x; f[i++] = referee.z;

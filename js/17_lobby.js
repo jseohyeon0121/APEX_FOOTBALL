@@ -70,6 +70,7 @@ function updateLobbyPlay() {
   const p = lobby.star;
   if (!p) return;
   if (p.kickAnim > 0) p.kickAnim--;
+  stepKickYaw(p); // 슛할 때 몸 돌림 (겉모습만)
   if (p.touchAnim > 0) p.touchAnim--;
   const on = lobbyCtlOn();
   if (!on) { keys.ArrowUp = keys.ArrowDown = keys.ArrowLeft = keys.ArrowRight = false; lobby.ch = null; if (pshot?.lobby) pshot = null; }
@@ -180,14 +181,15 @@ function lobbyKick(kind, power, hold = 0) {
   const sideZ = sideKey * (Math.sign(cfx) || 1); // 화면 오른쪽 = 카메라 오른쪽 벡터(-cfz, cfx)의 z 방향
   const finish = statMul(p, 'finishing'), shotPow = statMul(p, 'shotPower'), curve = curveStat(p);
   let tz, ty, spd, spin, vy0 = 0.12, curl = 0, isPower = false, fin = null;
+  const tk = shotTurnK(p, goalX, sideZ * (GOAL_W / 2 - SHOT_AIM.cornerIn)); // 몸 방향과 슛 방향 차이 감점 (경기와 같음 · SHOT_BODY)
   if (kind === 'shoot') {
     const G = TUNE.shot;
     ty = shotHoldY(power);
-    ty += gauss() * 0.1 * clamp(1.4 - finish, 0.4, 1.2);
-    if (sideZ) tz = aimShotZ(sideZ, finish); // 구석: 경기와 같은 계산 (골대 안 구석 · 결정력 낮으면 가운데 쪽 · 흩어짐)
-    else tz = (Math.random() - 0.5) * GOAL_W * 0.08 * clamp(1.4 - finish, 0.35, 1.2); // 가운데: 예전 그대로
+    ty += gauss() * 0.1 * clamp(1.4 - finish, 0.4, 1.2) * tk.err;
+    if (sideZ) tz = aimShotZ(sideZ, finish, tk.err); // 구석: 경기와 같은 계산 (골대 안 구석 · 결정력 낮으면 가운데 쪽 · 흩어짐)
+    else tz = (Math.random() - 0.5) * GOAL_W * 0.08 * clamp(1.4 - finish, 0.35, 1.2) * tk.err; // 가운데: 예전 그대로 (× 꺾어 차기 오차)
     if (power > G.barMax) tz += Math.sign(tz || (Math.random() - 0.5)) * GOAL_W * (power - G.barMax) * 0.8;
-    spd = powerRange(SHOT_ARC.minSpd, 1.55, Math.min(power, 0.85)) * (0.88 + shotPow * 0.2) * SHOT_ARC.spd;
+    spd = powerRange(SHOT_ARC.minSpd, 1.55, Math.min(power, 0.85)) * (0.88 + shotPow * 0.2) * SHOT_ARC.spd * tk.pow;
     spin = { side: 0, top: -(SHOT_ARC.back + Math.min(power, 0.8) * SHOT_ARC.backK) };
   } else if (kind === 'finesse') {
     const sgn = sideZ || -(Math.sign(p.z) || (Math.random() < 0.5 ? -1 : 1)); // 기본: 먼 쪽 포스트
@@ -197,16 +199,16 @@ function lobbyKick(kind, power, hold = 0) {
     const dSpd = powerRange(SHOT_ARC.minSpd, 1.55, Math.min(power, 0.85)) * (0.88 + shotPow * 0.2) * SHOT_ARC.spd; // 같은 게이지 로비 D슛 속도
     curl = Math.min(1, sideMag * curve * 1.4);
     // 경기와 같은 규칙: 같은 게이지 일반 D슛보다 FINESSE.yAdd만 높게 · spdK배 속도
-    const fs = solveFinesse(p, goalX, tz, power, dSpd, curlToward(ddx, ddz, 0, -sgn) * sideMag * SHOT_ARC.finCurl * FINESSE.curlComp);
+    const fs = solveFinesse(p, goalX, tz, power, dSpd, curlToward(ddx, ddz, 0, -sgn) * sideMag * SHOT_ARC.finCurl * FINESSE.curlComp, tk.pow);
     fin = fs; spd = fs.spd; spin = fs.spin;
   } else {
     // 파워슛: 게이지가 초록에서 벗어난 정도대로 — 경기와 같음
     isPower = true;
     tz = sideZ ? sideZ * GOAL_W * 0.33 : (Math.random() - 0.5) * GOAL_W * 0.4;
     ty = shotHoldY(hold, PSHOT_HEIGHT.lowY, PSHOT_HEIGHT.highY); // 처음 D를 누른 시간 = 높이 (경기와 같음)
-    tz += gauss() * (0.12 + (1 - finish) * 0.6); ty += gauss() * 0.15;
+    tz += gauss() * (0.12 + (1 - finish) * 0.6) * tk.err; ty += gauss() * 0.15 * tk.err;
     [tz, ty] = pshotMissApply(power, tz, ty); // 노랑 · 빨강 = 초록에서 벗어난 만큼 흩어지고 뜸 (경기와 같음)
-    spd = 1.62 * 1.128 * (0.88 + shotPow * 0.22) * SHOT_ARC.pwrSpd;
+    spd = 1.62 * 1.128 * (0.88 + shotPow * 0.22) * SHOT_ARC.pwrSpd * tk.pow;
     spin = { side: 0, top: SHOT_ARC.pwrTop }; vy0 = 0.14;
   }
   const sol = fin || solveShot(p, goalX, tz, Math.max(0.15, ty), spd, vy0, spin);
@@ -216,7 +218,8 @@ function lobbyKick(kind, power, hold = 0) {
   Object.assign(ball, makeLaunch(sx, sz, BALL_R, dx, dz, spd * SHOT_SPEED_SCALE, sol.vy, spin));
   ball.owner = null; ball.holdByGk = null; ball.trap = null; ball.knuckle = false; ball.curl = curl; ball.powerShot = isPower;
   ball.lastShot = false; ball.kt = 0; ball.kph = Math.random() * Math.PI * 2;
-  p.faceX = dx; p.faceZ = dz; p.kickAnim = 14; p.kickLeft = p.preferredFoot === 'left'; p.drib = null;
+  if (SHOT_BODY.on) shotBodyTurn(p, dx, dz); else { p.faceX = dx; p.faceZ = dz; } // 몸(달리는) 방향 그대로 · 겉모습만 조금 (경기와 같음)
+  p.kickAnim = 14; p.kickLeft = p.preferredFoot === 'left'; p.drib = null;
   glbKickCue(p, { isShot: true, lead: GLB_ACT.kickLead }); // 새 모델 슛 동작 (겉모습만)
   lobby.shot = true; lobby.knock = false; lobby.ballT = 0; lobby.outT = 0;
   sndKick(Math.min(1.4, spd / 1.3));

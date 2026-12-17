@@ -1,0 +1,7 @@
+{
+  "type": "APEX_MOTIONS",
+  "version": 1,
+  "note": "tools/motion_editor.html이 만드는 파일 — 비어 있으면 게임 기본값 (겉모습만)",
+  "values": {},
+  "remap": {}
+}

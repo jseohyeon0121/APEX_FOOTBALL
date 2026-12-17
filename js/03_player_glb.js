@@ -83,6 +83,42 @@ const GLB_ACT = {
   },
 };
 
+// ===================== 모션 편집기 설정 (tools/motion_editor.html · motions.json — 겉모습만, 판정 · 이동 · 공은 그대로) =====================
+// motions.json = { type:'APEX_MOTIONS', version:1, values:{ '설정.이름.경로': 숫자 }, remap:{ 상황(게임이 고른 동작): 대신 틀 동작 } }
+// 같은 브라우저에서 편집기 「이 브라우저 게임에 바로 적용」을 켜면 파일 대신 편집기 값(localStorage MOTION_LS)을 씀
+const GLB_CLIP_SPEED = {}; // 동작별 재생 빠르기 배율 (없으면 1) — 한 번 하는 동작 = 공에 닿는 순간 뒤 · 대기 자세 · 키퍼 옆걸음
+const GLB_REMAP = {};      // 상황(게임이 고른 동작 이름) → 대신 틀 동작 이름 (없으면 그대로)
+const MOTION_LS = 'apexFootball.motions.v1';
+const MOTION_ROOTS = { MODEL3D: null, GLB_ACT: null, ANIM: null, GLB_CLIP_SPEED: null, SHOT_BODY: ['maxTurn', 'inF', 'holdF', 'outF'] }; // 바꿀 수 있는 설정 (SHOT_BODY는 몸 돌림 겉모습만)
+const MOTION_CFG = (() => {
+  if (APEX_BOOT.noMotionCfg) return null; // 편집기: 기본값을 먼저 읽고 직접 적용함
+  let ls = null; try { ls = JSON.parse(localStorage.getItem(MOTION_LS) || 'null'); } catch (e) { ls = null; }
+  const src = ls?.apply ? ls : APEX_BOOT.MOTIONS;
+  if (!src || typeof src !== 'object') return null;
+  return { values: src.values && typeof src.values === 'object' ? src.values : {}, remap: src.remap && typeof src.remap === 'object' ? src.remap : {}, from: ls?.apply ? 'browser' : 'file' };
+})();
+/** 설정 하나(obj = 그 설정 객체)에 motions 값을 넣음 — 원래 숫자인 칸만 · 잘못된 값은 무시 */
+function motionApply(root, obj, cfg = MOTION_CFG) {
+  if (!cfg || !obj) return 0;
+  let n = 0;
+  for (const [path, v] of Object.entries(cfg.values)) {
+    const ks = path.split('.');
+    if (ks[0] !== root || ks.length < 2 || typeof v !== 'number' || !Number.isFinite(v)) continue;
+    if (MOTION_ROOTS[root] && !MOTION_ROOTS[root].includes(ks[1])) continue;
+    let o = obj;
+    for (let i = 1; i < ks.length - 1 && o; i++) o = o[ks[i]];
+    const last = ks[ks.length - 1];
+    if (!o || typeof o !== 'object') continue;
+    if (root === 'GLB_CLIP_SPEED') { o[last] = clamp(v, 0.1, 4); n++; continue; }
+    if (typeof o[last] !== 'number') continue;
+    o[last] = v; n++;
+  }
+  if (root === 'GLB_ACT' && cfg.remap) for (const [a, b] of Object.entries(cfg.remap)) if (typeof b === 'string' && b && a !== b) GLB_REMAP[a] = b;
+  return n;
+}
+motionApply('MODEL3D', MODEL3D); motionApply('GLB_ACT', GLB_ACT); motionApply('ANIM', ANIM); motionApply('GLB_CLIP_SPEED', GLB_CLIP_SPEED);
+if (MOTION_CFG && (Object.keys(MOTION_CFG.values).length || Object.keys(MOTION_CFG.remap).length)) console.info(`모션 설정 적용 (${MOTION_CFG.from === 'browser' ? '이 브라우저 편집기 값' : 'motions.json'})`);
+
 // ===================== 옷감 · 피부 재질 (시험 페이지와 같은 셰이더) =====================
 // 이어 붙여도 이음매 없는 높이 맵 → R · G = 기울기, B = 높이. slope = 기울기 최대값
 function glbHeightTex(N, fn) {
@@ -385,20 +421,29 @@ function glbKickCue(p, o = {}) {
   else name = o.isShot ? (left ? 'shot_L' : 'shot') : (left ? 'pass_L' : 'pass');
   at = at ?? CM[name].contactT ?? 0;
   const lead = o.lead ?? A.kickLead;
-  glbCue(p, name, [[0, Math.max(0, at - lead)]], { exit: at + A.exitAfter, kick: true });
+  glbCue(p, name, [[0, Math.max(0, at - lead)], [Math.min(lead, at), at]], { exit: at + A.exitAfter, kick: true }); // 닿는 순간 = 공이 나간 뒤 lead초 (빠르기 배율과 상관없이)
 }
 /** 키퍼가 공을 잡는 순간 (gkCatch): 낮은 공 = 줍기 · 높은 공 = 뛰어 잡기 (다이빙 · 점프 동작 중이면 그대로) */
 function glbCatchCue(p, y) {
   if (!GLB) return;
-  const u = p.mesh?.userData?.glb, cur = u?.one?.name || '';
+  const u = p.mesh?.userData?.glb, cur = u?.one?.src || '';
   if (/^gk_(dive|catch|block)/.test(cur)) return;
   const T = GLB_ACT.T;
   if (y < GLB_ACT.scoopY) glbCue(p, 'gk_scoop', [[0, T.scoop[0]], [0.1, T.scoop[1]]], { end: T.scoop[2], exit: T.scoop[2] });
   else if (y > GLB_ACT.highY) glbCue(p, 'gk_catch', [[0, T.catchUp[1]]], { end: T.catchUp[3], exit: T.catchUp[2] });
 }
+/** 상황 → 대신 틀 동작 (GLB_REMAP): 동작 시각을 새 동작에 맞게 옮김 (둘 다 공에 닿는 순간이 있으면 닿는 순간끼리 맞춤 · 아니면 길이 비율) */
+function glbRemapCue(cue) {
+  const CM = GLB.CM, to = GLB_REMAP[cue.name], id = t => t;
+  if (!to || to === cue.name || !CM[to] || !CM[cue.name]) return { ...cue, src: cue.name, map: id };
+  const a = CM[cue.name], b = CM[to], ca = a.contactT, cb = b.contactT;
+  const f = ca > 0 && ca < a.dur && cb > 0 && cb < b.dur ? t => (t <= ca ? t * cb / ca : cb + (t - ca) * (b.dur - cb) / (a.dur - ca)) : t => t * b.dur / a.dur;
+  return { ...cue, src: cue.name, name: to, map: f, keys: cue.keys.map(([e, c]) => [e, f(c)]), end: Math.min(b.dur, f(cue.end)), exit: cue.exit >= 99 ? cue.exit : f(cue.exit) };
+}
 /** 한 번 하는 동작 시작 */
 function glbStartOne(g, cue) {
   const G = GLB;
+  cue = glbRemapCue(cue);
   if (g.one && g.one.name !== cue.name) g.one.act.stop();
   const act = g.mixer.clipAction(G.CLIP[cue.name]);
   if (!act.isRunning()) { act.reset(); act.timeScale = 0; act.play(); }
@@ -408,7 +453,7 @@ function glbStartOne(g, cue) {
 function glbOneTime(one) {
   const K = one.keys, e = one.e;
   for (let i = 1; i < K.length; i++) if (e <= K[i][0]) { const [g0, c0] = K[i - 1], [g1, c1] = K[i]; return c0 + (c1 - c0) * (e - g0) / Math.max(1e-6, g1 - g0); }
-  const [gl, cl] = K[K.length - 1]; return cl + (e - gl);
+  const [gl, cl] = K[K.length - 1]; return cl + (e - gl) * (GLB_CLIP_SPEED[one.name] ?? 1); // 마지막 뒤로는 보통 빠르기 × 동작별 배율 (모션 편집기)
 }
 /** animatePlayer 끝에서 부름: 반복 동작 섞기 → 한 번 하는 동작 → 예전 동작 옮겨 섞기 */
 function driveGlb(p, u) {
@@ -432,7 +477,7 @@ function driveGlb(p, u) {
   const cue = p.glbCue;
   if (cue && cue !== g.cueSeen) { g.cueSeen = cue; glbStartOne(g, cue); }
   const placing = p.crouch > 0 && p.placeK != null;
-  if (placing && g.one?.name !== 'gk_place') glbStartOne(g, { name: 'gk_place', keys: [[0, T.place[0]]], end: T.place[1], exit: 99, keepY: false, pin: true });
+  if (placing && g.one?.src !== 'gk_place') glbStartOne(g, { name: 'gk_place', keys: [[0, T.place[0]]], end: T.place[1], exit: 99, keepY: false, pin: true });
   // ---- 반복 동작: 속도 → 서기 · 걷기 · 느린 조깅 · 조깅 비중, E 질주(p.sprK)는 질주 동작
   const w = { idle: 0, walk: 0, mx_jog: 0, jog: 0, sprint: 0, off_idle: 0, gk_idle: 0, gk_side: 0, gk_side_R: 0 }, sk = p.sprK || 0;
   const MJ = A.slowJog && g.acts.mx_jog ? CM.mx_jog.travelSpeed : 0;
@@ -446,6 +491,7 @@ function driveGlb(p, u) {
   if (sk > 0) { for (const n in w) w[n] *= 1 - sk; w.sprint = sk; }
   // 경기 중 서 있을 땐 대기 자세 (키퍼 = 키퍼 준비 자세 · 필드 선수 = 공격 대기 자세)
   if (inMatch && w.idle > 0) { const n = gk ? 'gk_idle' : 'off_idle'; if (g.acts[n]) { w[n] = w.idle; w.idle = 0; } }
+  for (const n of ['idle', 'off_idle', 'gk_idle']) { const to = GLB_REMAP[n]; if (to && to !== n && w[n] > 0 && to in w && g.acts[to]) { w[to] += w[n]; w[n] = 0; } } // 대기 자세 바꾸기 (모션 편집기)
   // 키퍼가 옆으로 움직임 → 옆걸음
   if (inMatch && gk && s > A.side[0] && s < A.side[1] && g.acts.gk_side) {
     const lat = ((p.vx || 0) * (p.faceZ || 0) - (p.vz || 0) * (p.faceX || 0)) * 60; // + = 몸 왼쪽
@@ -497,8 +543,8 @@ function driveGlb(p, u) {
   let W1 = 0;
   if (one) {
     one.e += dt;
-    let t = one.name === 'gk_place' ? lerp(T.place[0], T.place[1], clamp(p.placeK ?? 1, 0, 1)) : glbOneTime(one);
-    const over = t >= one.end - 1e-3 || (one.name === 'gk_place' && !placing);
+    let t = one.src === 'gk_place' ? one.map(lerp(T.place[0], T.place[1], clamp(p.placeK ?? 1, 0, 1))) : glbOneTime(one);
+    const over = t >= one.end - 1e-3 || (one.src === 'gk_place' && !placing);
     if (over || (t > one.exit && s > A.exitSpeed) || p.lying > 0 || p.cheer > 0 || p.shake > 0) one.off = true;
     one.w += ((one.off ? 0 : 1) - one.w) * Math.min(1, dt * (one.off ? A.fadeOut : A.fadeIn));
     one.act.time = Math.min(t, CM[one.name].dur - 1e-3); one.act.setEffectiveWeight(one.w);
@@ -506,8 +552,8 @@ function driveGlb(p, u) {
   }
   for (const n in g.acts) {
     const a = g.acts[n], wn = w[n] * (1 - W1);
-    a.time = n === 'idle' || n === 'off_idle' || n === 'gk_idle' ? g.idleT % CM[n].dur
-      : n === 'gk_side' || n === 'gk_side_R' ? g.sideT % CM[n].dur
+    a.time = n === 'idle' || n === 'off_idle' || n === 'gk_idle' ? (g.idleT * (GLB_CLIP_SPEED[n] ?? 1)) % CM[n].dur
+      : n === 'gk_side' || n === 'gk_side_R' ? (g.sideT * (GLB_CLIP_SPEED[n] ?? 1)) % CM[n].dur
         : n === 'mx_jog' ? ((g.phase + A.mxJogPhase) % 1) * CM[n].dur : g.phase * CM[n].dur;
     a.setEffectiveWeight(wn);
   }

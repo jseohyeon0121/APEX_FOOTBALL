@@ -253,7 +253,8 @@ function releaseAction(action, power) {
       goalZ = sd * GOAL_W * (0.2 + power * 0.2);
     } else goalZ = side * (GOAL_W / 2 - SHOT_AIM.cornerIn); // (골킥에서 쓰는 값)
 
-    const dE = directErr(p) * footErr(p) * composureErr(p) * volleyErr(p) * (1 + fatigue * 1.5); // 다이렉트 · 약발 · 압박(침착성) · 떠 있는 공(발리) · 피로는 덜 정확
+    const tk = phase === 'play' ? shotTurnK(p, goalX, goalZ) : { err: 1, pow: 1 }; // 몸 방향과 슛 방향 차이 감점 (SHOT_BODY)
+    const dE = directErr(p) * footErr(p) * composureErr(p) * volleyErr(p) * (1 + fatigue * 1.5) * tk.err; // 다이렉트 · 약발 · 압박(침착성) · 떠 있는 공(발리) · 피로 · 꺾어 차기는 덜 정확
 
     const shotPow = statMul(p, 'shotPower');
     // 정확도 = 가까우면 골 결정력 · 멀면 중거리 슛 − 압박(침착성) · 다이렉트/떠 있는 공(발리)만큼
@@ -277,7 +278,7 @@ function releaseAction(action, power) {
       else if (keys.ArrowDown) ty *= 0.5;
     }
     let spd = powerRange(SHOT_ARC.minSpd, 1.55, Math.min(power, 0.85)) * SHOT_ARC.spd;
-    spd *= (0.82 + shotPow * STAT_FX.shotPow) * (p.kickFoot?.powMul ?? 1); // 슛 파워
+    spd *= (0.82 + shotPow * STAT_FX.shotPow) * (p.kickFoot?.powMul ?? 1) * tk.pow; // 슛 파워 · 꺾어 차기 세기
     goalZ = aimShotZ(side, finish, dE); // 골 결정력: 노린 구석으로 정확히(예리한 슛) / 낮으면 가운데 쪽으로 몰림
     if (power > G.barMax) goalZ += Math.sign(goalZ || (Math.random() - 0.5)) * GOAL_W * (power - G.barMax) * 0.8; // 너무 세면 옆으로도 조금
     const top = -(SHOT_ARC.back + Math.min(power, 0.8) * SHOT_ARC.backK); // 약한 역회전 — 낮고 곧게 (궤적은 아래 계산에 포함)
@@ -287,6 +288,61 @@ function releaseAction(action, power) {
     if (setpiece?.type !== 'goalkick') stats.shots[0]++;
     pendingReceiver = null;
   }
+}
+
+// ===================== 슛할 때 몸 방향 (사용자 요청 '몸을 확 돌리지 말고 이동 방향을 유지한 채 차기') =====================
+// 예전: 차는 순간(1프레임) 몸을 슛 방향으로 다 돌림 → 달리던 방향도 같이 꺾여 멈칫함
+// 지금: 몸(달리는) 방향은 그대로 두고, 겉모습만 슛 방향 쪽으로 최대 maxTurn°까지 천천히 돌렸다가 되돌림 (kickYaw · 그리기 전용)
+//       공이 날아가는 방향은 슛 조준 규칙 그대로 · 몸 방향과 슛 방향 차이가 크면 정확도 · 세기 감점 (사용자 결정 '각도별 감점')
+//       사람 슛(일반 D · 다이렉트 · 달리며 · 감아차기 · 파워슛) · AI 슛 · 로비 슛 모두 (세트피스 · 페널티는 도움닫기라 예전 그대로)
+const SHOT_BODY = {
+  on: true,
+  maxTurn: 35,   // 몸(겉모습)은 슛 방향 쪽으로 최대 35°만 돌림 (사용자 결정 추천안)
+  inF: 6,        // 그 각도까지 6프레임(게임 시간 0.1초)에 걸쳐 돌림 (사용자 결정 추천안)
+  holdF: 8,      // 차는 동안 그대로 (임의로 정한 값)
+  outF: 14,      // 다시 달리는 방향으로 돌아오는 프레임 (임의로 정한 값)
+  freeAng: 45,   // 몸 방향과 슛 방향 차이가 45°까지는 감점 없음
+  midAng: 90,    // 45 → 90°: 오차 ×1 → ×errMid · 세기 ×1 → ×powMid (부드럽게 이어짐)
+  errMid: 1.5, powMid: 0.9,
+  fullAng: 110,  // 90 → 110°: ×errMid → ×errMax · ×powMid → ×powMax, 그 위는 그대로 (110은 임의로 정한 값)
+  errMax: 2.0, powMax: 0.8,
+};
+motionApply('SHOT_BODY', SHOT_BODY); // 모션 편집기 값 (몸 돌림 겉모습 4개만 — maxTurn · inF · holdF · outF)
+/** 몸 방향과 슛 방향 차이(°) — 몸 방향 = 지금 바라보는(달리는) 방향 */
+function shotTurnAngle(p, tx, tz) {
+  const atBall = shotFromBall(p);
+  const [dx, dz] = norm2(tx - (atBall ? ball.x : p.x), tz - (atBall ? ball.z : p.z));
+  const [fx, fz] = norm2(p.faceX || dx, p.faceZ || dz);
+  return Math.acos(clamp(fx * dx + fz * dz, -1, 1)) * 180 / Math.PI;
+}
+/** 각도 감점: { err: 오차 배율, pow: 세기 배율, ang } */
+function shotTurnK(p, tx, tz) {
+  const B = SHOT_BODY, ang = shotTurnAngle(p, tx, tz);
+  if (!B.on || ang <= B.freeAng) return { err: 1, pow: 1, ang };
+  const ease = t => t * t * (3 - 2 * t);
+  if (ang <= B.midAng) { const t = ease((ang - B.freeAng) / (B.midAng - B.freeAng)); return { err: lerp(1, B.errMid, t), pow: lerp(1, B.powMid, t), ang }; }
+  const t = ease(clamp((ang - B.midAng) / (B.fullAng - B.midAng), 0, 1));
+  return { err: lerp(B.errMid, B.errMax, t), pow: lerp(B.powMid, B.powMax, t), ang };
+}
+/** 차는 순간: 몸(겉모습)만 슛 방향 쪽으로 조금 — 실제 바라보는 방향 · 달리는 속도는 그대로 */
+function shotBodyTurn(p, dx, dz) {
+  const fx = p.faceX || dx, fz = p.faceZ || dz;
+  let a = Math.atan2(dx, dz) - Math.atan2(fx, fz);
+  while (a > Math.PI) a -= Math.PI * 2;
+  while (a < -Math.PI) a += Math.PI * 2;
+  const m = SHOT_BODY.maxTurn * Math.PI / 180;
+  p.kickYawT = { to: clamp(a, -m, m), t: 0 };
+}
+/** 매 프레임: 몸 돌림(kickYaw) 진행 — 들어갈 때 inF · 유지 holdF · 돌아올 때 outF */
+function stepKickYaw(p) {
+  const k = p.kickYawT;
+  if (!k) { p.kickYaw = 0; return; }
+  const B = SHOT_BODY, ease = t => t * t * (3 - 2 * t);
+  k.t++;
+  if (k.t <= B.inF) p.kickYaw = k.to * ease(k.t / B.inF);
+  else if (k.t <= B.inF + B.holdF) p.kickYaw = k.to;
+  else if (k.t <= B.inF + B.holdF + B.outF) p.kickYaw = k.to * (1 - ease((k.t - B.inF - B.holdF) / B.outF));
+  else { p.kickYaw = 0; p.kickYawT = null; }
 }
 
 // ===================== 슛 조준 설정값 (일반 · 다이렉트 · 달리며 · 감아차기 · 파워슛 공통) =====================
@@ -404,7 +460,8 @@ function finesseShot(p, power) {
   const curve = curveStat(p), finish = shotAcc(p, Math.hypot(goalX - p.x, p.z)), fatigue = staminaFatigue(p);
   // 방향은 모든 슛과 같은 규칙 (↑ 위쪽 구석 · ↓ 아래쪽 구석 · 없으면 중앙) · 바깥을 보고 차서 안쪽으로 휘어 들어감
   const side = shotAimSide();
-  const dE = directErr(p) * footErr(p) * composureErr(p) * volleyErr(p) * (1 + fatigue * 1.5);
+  const tk = shotTurnK(p, goalX, side * (GOAL_W / 2 - SHOT_AIM.cornerIn)); // 몸 방향과 슛 방향 차이 감점 (SHOT_BODY)
+  const dE = directErr(p) * footErr(p) * composureErr(p) * volleyErr(p) * (1 + fatigue * 1.5) * tk.err;
   const acc = finish * 0.6 + curve * 0.4 - (composureErr(p) - 1) * STAT_FX.composure.fin; // 감아차기 정확도 = 결정력 60% + 커브 40%
   const tz = aimShotZ(side, acc, dE);
   const dSpd = powerRange(SHOT_ARC.minSpd, 1.55, Math.min(power, 0.85)) * SHOT_ARC.spd * (0.82 + statMul(p, 'shotPower') * STAT_FX.shotPow); // 같은 게이지 일반 D슛 속도
@@ -415,7 +472,7 @@ function finesseShot(p, power) {
   const [wx, wz] = side ? [0, -side] : [ddz * curlSignFor(p), -ddx * curlSignFor(p)]; // 키커 왼쪽 = (dz, −dx)
   const spinSide = curlToward(ddx, ddz, wx, wz) * sideMag * SHOT_ARC.finCurl * FINESSE.curlComp;
   decideKickFoot(p, goalX, tz, spinSide < 0); // 안쪽으로 휘게 하려면 그 방향으로 감기는 발로 참 (약발이면 부정확)
-  const sol = solveFinesse(p, goalX, tz, power, dSpd, spinSide, p.kickFoot?.powMul ?? 1), spd = sol.spd, spin = sol.spin; // 약발 세기까지 넣어 궤적 계산 (예측과 실제가 같게)
+  const sol = solveFinesse(p, goalX, tz, power, dSpd, spinSide, (p.kickFoot?.powMul ?? 1) * tk.pow), spd = sol.spd, spin = sol.spin; // 약발 세기까지 넣어 궤적 계산 (예측과 실제가 같게)
   // 좌우는 aimShotZ에서 정함 · 높이만 조금 흔들림 + 너무 세게 누르면 뜸
   const aimZ = sol.aimZ;
   const vy = sol.vy + gauss() * (0.003 + Math.max(0, 1 - acc) * 0.01) * dE + (power > 0.88 ? (power - 0.88) * 0.9 : 0);
@@ -531,15 +588,16 @@ function firePowerShot(queued) {
   const shotPow = statMul(p, 'shotPower'), finish = shotAcc(p, Math.hypot(goalX - p.x, p.z));
   // 방향은 모든 슛과 같은 규칙 (↑ 위쪽 구석 · ↓ 아래쪽 구석 · 없으면 중앙)
   const aim = shotAimSide();
-  const dE = directErr(p) * footErr(p) * composureErr(p) * volleyErr(p) * (1 + staminaFatigue(p) * 1.5);
   let tz = aim * (GOAL_W / 2 - SHOT_AIM.cornerIn);
+  const tk = shotTurnK(p, goalX, tz); // 몸 방향과 슛 방향 차이 감점 (SHOT_BODY)
+  const dE = directErr(p) * footErr(p) * composureErr(p) * volleyErr(p) * (1 + staminaFatigue(p) * 1.5) * tk.err;
   let ty = shotHoldY(ps.hold || 0, PSHOT_HEIGHT.lowY, PSHOT_HEIGHT.highY); // 처음 D를 누른 시간 = 골라인 높이 (너무 길면 크로스바 위)
   decideKickFoot(p, goalX, tz);
   // 초록 = 골 결정력대로(aimShotZ) · 노랑 · 빨강 = 거기서 게이지가 벗어난 만큼 흩어지고 뜸 (pshotMissApply — 주사위 없음)
   tz = aimShotZ(aim, finish - (composureErr(p) - 1) * STAT_FX.composure.fin, dE);
   ty += gauss() * 0.15 * dE;
   [tz, ty] = pshotMissApply(ps.t, tz, ty);
-  const spd = 1.62 * 1.128 * (0.8 + shotPow * 0.31) * SHOT_ARC.pwrSpd * (p.kickFoot?.powMul ?? 1); // 파워 슛 공 속도 (슛 파워 영향 큼) · 약발 세기까지 넣어 높이 계산
+  const spd = 1.62 * 1.128 * (0.8 + shotPow * 0.31) * SHOT_ARC.pwrSpd * (p.kickFoot?.powMul ?? 1) * tk.pow; // 파워 슛 공 속도 (슛 파워 영향 큼) · 약발 세기까지 넣어 높이 계산
   const spin = { side: 0, top: SHOT_ARC.pwrTop };
   const sol = solveShot(p, goalX, tz, ty, spd, 0.14, spin);
   kickFrom(p, spd, goalX, sol.aimZ, { vy: sol.vy, isShot: true, spin, powerShot: true, footScaled: true });

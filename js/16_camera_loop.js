@@ -388,7 +388,7 @@ function syncMeshes() {
   for (const p of allPlayers()) {
     if (p.sentOff) { p.mesh.visible = false; continue; }
     p.mesh.position.set(ix(p, 'x', 'px'), 0, ix(p, 'z', 'pz'));
-    if (Math.hypot(p.faceX, p.faceZ) > 0.1) p.mesh.rotation.y = Math.atan2(p.faceX, p.faceZ);
+    if (Math.hypot(p.faceX, p.faceZ) > 0.1) p.mesh.rotation.y = Math.atan2(p.faceX, p.faceZ) + (phase === 'replay' ? 0 : p.kickYaw || 0); // + 슛할 때 몸 돌림 (SHOT_BODY)
     p.mesh.userData.ring.visible = p === active && phase !== 'prematch' && phase !== 'sp_intro';
     // 이름표: 기본은 내가 조작하는 선수만 (N키로 전체 표시 토글), 리플레이·세리머니 때는 모두 숨김
     const spr = p.mesh.userData.sprite;

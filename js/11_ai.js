@@ -47,7 +47,7 @@ const bodySpeedMul = p => clamp(1 - Math.max(0, (p.weight || 76) - 76) * STAT_FX
 const bodyStrengthMul = p => clamp(1 + ((p.weight || 76) - 76) * STAT_FX.body.wStr, 0.92, 1.08);  // 체중: 몸싸움 유리
 const bodyReachAdd = p => clamp(((p.height || 181) - 181) * STAT_FX.body.hReach, -0.12, 0.12); // 키: 공중볼에 닿는 높이
 function maxRunSpeed(p) {
-  return (p.role === 'GK' ? SPRINT * 0.88 : SPRINT) * statMul(p, 'speed') * sprintMult(p) * bodySpeedMul(p);
+  return (p.role === 'GK' ? SPRINT * 0.88 * GK_SLOW.k : SPRINT) * statMul(p, 'speed') * sprintMult(p) * bodySpeedMul(p); // 키퍼 × GK_SLOW
 }
 
 function moveToward(p, tx, tz, speed) {
@@ -108,7 +108,7 @@ function aiGk(p) {
 
   if (ball.holdByGk === p && !p.isBlue) {
     const edge = FIELD_W / 2 - PEN_W + 3;
-    moveToward(p, edge, clamp(p.z * 0.7, -GOAL_W, GOAL_W), WALK * 0.35);
+    moveToward(p, edge, clamp(p.z * 0.7, -GOAL_W, GOAL_W), WALK * 0.35 * GK_SLOW.k);
     p.x = clamp(p.x, t.boxMinX + 0.5, t.boxMaxX - 0.5);
     p.z = clamp(p.z, -PEN_H / 2 + 1, PEN_H / 2 - 1);
     p.faceX = -1;
@@ -128,7 +128,7 @@ function aiGk(p) {
     if (p.penDive.delay-- > 0) return;
     const pd = p.penDive;
     p.penDive = null;
-    p.dive = 40;
+    p.dive = GK_PEN_DIVE_F();
     p.diveZ = pd.z;
     p.diveDir = Math.sign((pd.z - p.z) * (p.isBlue ? 1 : -1)) || 0;
     p.diveHigh = pd.high;
@@ -136,8 +136,8 @@ function aiGk(p) {
   }
   // 다이빙 중: 예측 지점으로 몸을 날리고, 성공 판정이면 공이 손에 닿을 때 처리
   if (p.dive > 0 && p.diveZ != null) {
-    p.z = lerp(p.z, clamp(p.diveZ, -GOAL_W / 2 - 0.5, GOAL_W / 2 + 0.5), inPens ? 0.16 : 0.11);
-    const prog = 1 - p.dive / 40;
+    p.z = lerp(p.z, clamp(p.diveZ, -GOAL_W / 2 - 0.5, GOAL_W / 2 + 0.5), (inPens ? 0.16 : 0.11) * GK_SLOW.k); // × GK_SLOW
+    const prog = 1 - p.dive / GK_PEN_DIVE_F();
     p.jumpY = Math.max(0, Math.sin(Math.PI * clamp(prog * 1.4, 0, 1)) * (p.diveHigh ? 0.75 : 0.35));
     const reachH = p.diveHigh ? 2.7 : 2.1;
     if (p.saveRoll && !ball.owner && !ball.holdByGk && dist2(p, ball) < (inPens ? (ball.y < 0.7 ? 1.35 : 1.15) : 1.35) && ball.y < reachH) {
@@ -197,6 +197,11 @@ function predictShotAt(planeX, goalX) {
 // 키퍼 선방 설정값 (사용자 요청 '키퍼 능력치에 따른 성능 조금 줄여줘 · 캐칭은 많이 하향 · 대부분 쳐내기')
 // statK: 슛 막을 때 쓰는 키퍼 능력치(다이빙 · 핸들링 · 반응 · 위치선정) 효과 배율 (예전 1)
 // 잡을 확률 = clamp(catchBase + 핸들링 × catchHand − 공 속도 × catchSpd, catchMin, catchMax) — 못 잡으면 쳐냄 (예전 0.3 + ×0.45 − ×0.12 · 0.2~0.85)
+// 골키퍼 움직임 30% 느리게 (사용자 요청 '골키퍼 움직임(행동) 30% 느리게' · 사용자 결정: 모든 키퍼 움직임 · AI · 사람 모두)
+//  k = 속도 배율 → 이동(자리 잡기 · 앞으로 나오기 · 공 쫓기 · 사람 조작) · 옆걸음 · 다이빙 속도 · 페널티 다이빙은 × k,
+//  반응 시간 · 점프 · 다이빙 동작 시간은 ÷ k (같은 비율로 길어짐)
+const GK_SLOW = { k: 0.7 };
+const GK_PEN_DIVE_F = () => Math.round(40 / GK_SLOW.k); // 페널티 다이빙 동작 프레임 (예전 40)
 const GK_SAVE = { statK: 0.8, catchBase: 0.09, catchHand: 0.3, catchSpd: 0.12, catchMin: 0.05, catchMax: 0.4 };
 const gkSaveStat = (p, k) => gkm(p, k) * GK_SAVE.statK;
 function gkShotLogic(p) {
@@ -211,7 +216,7 @@ function gkShotLogic(p) {
     const reaction = gkSaveStat(p, 'reaction'), gkPos = gkSaveStat(p, 'gkPositioning');
     const sd0 = Math.hypot((ball.shotX0 ?? ball.x) - goalX, ball.shotZ0 ?? ball.z);
     // 반응 속도 · 위치선정(미리 자세): 가까이서 슛하려는 상대 앞에선 이미 자세를 잡고 있어 판단이 빠름
-    const readF = (G.react + (1.1 - reaction) * G.reactStat) * (1 + G.posRead * (0.75 - gkPos)) * clamp(G.closeRead + sd0 / G.closeReadD * (1 - G.closeRead), G.closeRead, 1);
+    const readF = (G.react + (1.1 - reaction) * G.reactStat) * (1 + G.posRead * (0.75 - gkPos)) * clamp(G.closeRead + sd0 / G.closeReadD * (1 - G.closeRead), G.closeRead, 1) / GK_SLOW.k; // 반응 시간 ÷ GK_SLOW
     const errK = clamp(1.5 - reaction * 0.5, 0.7, 1.1) * clamp(1 + G.posErr * (0.75 - gkPos), 0.7, 1.3);
     S = p.gs = { id: ball.kph, read: Math.max(1, Math.round(readF)), mode: 'read', done: false, diveT: 0, err: gauss() * G.readErr * errK }; // 궤적을 읽는 오차(사람이니까)
   }
@@ -225,7 +230,8 @@ function gkShotLogic(p) {
   const diving = gkSaveStat(p, 'diving');
   const gap = plane.z + S.err * clamp(plane.t / 25, 0.3, 1) - p.z, ag = Math.abs(gap); // 멀리서 온 공일수록 판단 오차가 남음 (가까울수록 눈으로 보고 보정)
   const standR = G.standReach;
-  const diveSpd = G.diveSpd * (0.7 + diving * 0.42);       // 프레임당 옆으로 날아가는 거리
+  const diveSpd = G.diveSpd * (0.7 + diving * 0.42) * GK_SLOW.k; // 프레임당 옆으로 날아가는 거리 (× GK_SLOW)
+  const stepSpd = G.stepSpd * GK_SLOW.k, gkT = t => t / GK_SLOW.k; // 옆걸음 · 동작 시간 (GK_SLOW)
   // 슛 거리: 가까운 슛은 잘 들어가고, 먼 슛은 볼 시간이 많아 잘 막음
   const shotD = Math.hypot((ball.shotX0 ?? ball.x) - goalX, ball.shotZ0 ?? ball.z);
   const farK = clamp((shotD - G.farFrom) / G.farSpan, 0, 1), nearK = clamp((G.nearTo - shotD) / G.nearTo, 0, 1);
@@ -234,19 +240,19 @@ function gkShotLogic(p) {
   if (!reading && S.mode !== 'dive' && S.mode !== 'spread' && S.mode !== 'jump') {
     if (!onTarget && !S.locked) {
       // 빗나가는 슛: 몸만 살짝 따라가며 지켜봄
-      p.z += clamp(clamp(plane.z, -GOAL_W / 2, GOAL_W / 2) - p.z, -0.04, 0.04);
+      p.z += clamp(clamp(plane.z, -GOAL_W / 2, GOAL_W / 2) - p.z, -0.04 * GK_SLOW.k, 0.04 * GK_SLOW.k);
       return true;
     }
     S.locked = true;
     if (ag <= G.jumpZ && plane.y >= 1.95 && plane.y < 3.1) {
       // 몸 근처 높은 공: 제자리에서 두 팔을 뻗고 점프 (타이밍 맞춰 뜀)
-      p.z += clamp(gap, -G.stepSpd, G.stepSpd);
+      p.z += clamp(gap, -stepSpd, stepSpd);
       if (plane.t <= 9) { S.mode = 'jump'; S.jt = 0; }
       else S.mode = 'set';
     } else if (ag <= standR && plane.y < 1.95) {
       // 몸 가까이: 다이빙 없이 옆걸음으로 맞춰 손으로
       S.mode = 'set';
-      p.z += clamp(gap, -G.stepSpd, G.stepSpd);
+      p.z += clamp(gap, -stepSpd, stepSpd);
     } else if (plane.t <= G.closeT && ag <= spreadZ - 0.1 && plane.y < 2.0 && shotD < G.spreadMaxD) { // 벌린 팔다리가 실제로 닿는 범위 안일 때만 (예전엔 닿지 않는 공도 벌리기를 골라 실점)
       // 아주 가까운 거리에서 빠르게 온 슛: 몸을 날리지 않고 팔다리를 벌려 막음 (반사 블록)
       S.mode = 'spread'; S.dir = Math.sign(gap) || 1; S.jt = 0;
@@ -256,18 +262,18 @@ function gkShotLogic(p) {
       if (plane.t < G.lungeT && ag <= standR + diveMax * G.lungeK) {
         // 가까이서 빠르게: 짧게 몸을 던져 손을 뻗음 (닿는 범위가 짧음)
         S.mode = 'dive'; S.dir = Math.sign(gap) || 1; S.high = plane.y > 1.35; S.left = Math.min(ag - 0.35, diveMax * G.lungeK);
-        p.dive = 30; p.diveDir = Math.sign(S.dir * (p.isBlue ? 1 : -1)) || 1; p.diveHigh = S.high;
+        p.dive = Math.round(gkT(30)); p.diveDir = Math.sign(S.dir * (p.isBlue ? 1 : -1)) || 1; p.diveHigh = S.high;
       } else if (plane.t < G.lungeT) {
         // 몸을 날릴 틈도 없음 — 움찔하고 끝
         S.mode = 'beaten';
       } else if (plane.t <= need + 4) {
         S.mode = 'dive'; S.dir = Math.sign(gap) || 1; S.high = plane.y > 1.35; S.left = Math.min(ag - 0.35, diveMax);
-        p.dive = 30; p.diveDir = Math.sign(S.dir * (p.isBlue ? 1 : -1)) || 1; p.diveHigh = S.high;
-      } else p.z += clamp(gap, -G.stepSpd, G.stepSpd); // 그 전엔 옆걸음으로 조금씩
+        p.dive = Math.round(gkT(30)); p.diveDir = Math.sign(S.dir * (p.isBlue ? 1 : -1)) || 1; p.diveHigh = S.high;
+      } else p.z += clamp(gap, -stepSpd, stepSpd); // 그 전엔 옆걸음으로 조금씩
     } else {
       // 닿을 수 없는 구석: 한두 걸음만
       S.mode = 'beaten';
-      p.z += clamp(gap, -G.stepSpd, G.stepSpd);
+      p.z += clamp(gap, -stepSpd, stepSpd);
     }
   }
   if (S.mode === 'dive') {
@@ -275,10 +281,10 @@ function gkShotLogic(p) {
     const mv = Math.min(diveSpd, Math.max(0, S.left));
     p.z += S.dir * mv; S.left -= mv;
     // 높은 쪽은 몸을 띄워 손을 위로 뻗음
-    p.jumpY = Math.max(p.jumpY || 0, Math.sin(Math.PI * clamp(S.diveT / 26, 0, 1)) * (S.high ? 1.0 : 0.3) * gkJumpK(p));
+    p.jumpY = Math.max(p.jumpY || 0, Math.sin(Math.PI * clamp(S.diveT / gkT(26), 0, 1)) * (S.high ? 1.0 : 0.3) * gkJumpK(p));
   }
-  if (S.mode === 'jump') { S.jt++; p.jumpY = Math.max(p.jumpY || 0, Math.sin(Math.PI * clamp(S.jt / 22, 0, 1)) * G.jumpH * gkJumpK(p)); }
-  if (S.mode === 'spread') { S.jt++; p.z += S.dir * Math.min(0.05, Math.abs(gap)); }
+  if (S.mode === 'jump') { S.jt++; p.jumpY = Math.max(p.jumpY || 0, Math.sin(Math.PI * clamp(S.jt / gkT(22), 0, 1)) * G.jumpH * gkJumpK(p)); }
+  if (S.mode === 'spread') { S.jt++; p.z += S.dir * Math.min(0.05 * GK_SLOW.k, Math.abs(gap)); }
   p.gkPose = S.mode === 'jump' ? 'up' : S.mode === 'spread' ? 'spread' : null;
   p.gkPoseT = 20;
   p.z = clamp(p.z, -GOAL_W / 2 - 1.6, GOAL_W / 2 + 1.6);
@@ -874,7 +880,7 @@ function computeBallPath() {
 /** 이 선수가 공을 가장 빨리 따라잡을 수 있는 지점과 프레임 */
 function predictIntercept(p, forwardOnly = false) {
   if (!ballPathLen) return { x: ball.x, z: ball.z, k: dist2(p, ball) / (SPRINT * 0.9) };
-  const spd = (p.role === 'GK' ? SPRINT * 0.85 : SPRINT * 0.92) * statMul(p, 'speed') * sprintMult(p);
+  const spd = (p.role === 'GK' ? SPRINT * 0.85 * GK_SLOW.k : SPRINT * 0.92) * statMul(p, 'speed') * sprintMult(p);
   // 받는 선수: 공이 뒤에서 날아오면 뒤로 돌아가지 말고, 공이 가는 방향(앞쪽)에서 만남
   const bs = Math.hypot(ball.vx, ball.vz);
   const fwd = forwardOnly && bs > 0.12;
@@ -1401,9 +1407,10 @@ function aiTryShot(p, force = false) {
   if (Math.abs(p.z) > 6) side = -Math.sign(p.z);
   let aimZ = side * (GOAL_W / 2 - 0.75);
   decideKickFoot(p, goalX, aimZ);
-  const err = GOAL_W * Math.max(0.03, 0.26 - finish * 0.15 + fatigue * 0.22 + dist * 0.004 + dumb(p) * 0.22) * footErr(p) * composureErr(p) * volleyErr(p);
+  const tk = shotTurnK(p, goalX, aimZ); // 몸 방향과 슛 방향 차이 감점 (SHOT_BODY · AI도 같음 — 사용자 결정)
+  const err = GOAL_W * Math.max(0.03, 0.26 - finish * 0.15 + fatigue * 0.22 + dist * 0.004 + dumb(p) * 0.22) * footErr(p) * composureErr(p) * volleyErr(p) * tk.err;
   aimZ += (Math.random() - 0.5) * 2 * err;
-  const spd = clamp(1.0 + dist * 0.012, 1.0, 1.45) * (0.82 + shotPow * STAT_FX.shotPow);
+  const spd = clamp(1.0 + dist * 0.012, 1.0, 1.45) * (0.82 + shotPow * STAT_FX.shotPow) * tk.pow;
   const low = Math.random() < 0.55;
   const vy = ((low ? 0.05 + dist * 0.002 : 0.1 + dist * 0.006) + fatigue * 0.06) * 1.12;
   kickFrom(p, spd, goalX, aimZ, { lift: 0.08, vy, isShot: true, spin: { side: 0, top: 0.45 } });

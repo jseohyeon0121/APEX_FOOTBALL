@@ -312,8 +312,8 @@ function kickFrom(owner, power, tx, tz, opts = {}) {
   kickCooldown = 14;
   lastToucher = owner;
   ball.loftMark = !opts.isShot && !wasThrow && (opts.vy || 0) > 0.08; // 띄운 패스 · 크로스 → 낙하지점 표시
-  owner.faceX = dx;
-  owner.faceZ = dz;
+  if (opts.isShot && !fromSet && SHOT_BODY.on) shotBodyTurn(owner, dx, dz); // 슛: 몸(달리는) 방향은 그대로 · 겉모습만 최대 35° (SHOT_BODY)
+  else { owner.faceX = dx; owner.faceZ = dz; owner.kickYawT = null; owner.kickYaw = 0; }
   owner.kickAnim = 14;
   glbKickCue(owner, { isShot: !!opts.isShot, thrown: wasThrow, hand: handKick, lofted: (opts.vy || 0) > 0.08, dist: Math.hypot(tx - owner.x, tz - owner.z) }); // 새 모델 동작 (겉모습만)
   if (owner.role === 'GK') owner.holdTicks = 0;
@@ -520,8 +520,8 @@ function userPenGk(p) {
   const scr = keys.ArrowLeft ? -1 : keys.ArrowRight ? 1 : 0;
   const worldZ = scr * gs;                    // 키커 뒤 카메라 기준 오른쪽 = gs * +z
   if (p.dive > 0) {
-    p.z = lerp(p.z, clamp(p.diveZ, -GOAL_W / 2 - 0.5, GOAL_W / 2 + 0.5), 0.16);
-    const prog = 1 - p.dive / 40;
+    p.z = lerp(p.z, clamp(p.diveZ, -GOAL_W / 2 - 0.5, GOAL_W / 2 + 0.5), 0.16 * GK_SLOW.k); // × GK_SLOW
+    const prog = 1 - p.dive / GK_PEN_DIVE_F();
     p.jumpY = Math.max(0, Math.sin(Math.PI * clamp(prog * 1.4, 0, 1)) * (p.diveHigh ? 0.8 : 0.35));
     const reachH = p.diveHigh ? 2.8 : 2.1;
     if (p.userSave && !ball.owner && !ball.holdByGk && ball.lastShot && dist2(p, ball) < (ball.y < 0.7 ? 1.55 : 1.3) && ball.y < reachH) {
@@ -530,7 +530,7 @@ function userPenGk(p) {
     }
   } else {
     // 골문을 세로 4칸으로 나눴을 때 2~3번째 칸(가운데 절반) 안에서만 이동
-    if (!p.diveUsed) p.z = clamp(p.z + worldZ * 0.055 * realK(), -GOAL_W / 4, GOAL_W / 4);
+    if (!p.diveUsed) p.z = clamp(p.z + worldZ * 0.055 * GK_SLOW.k * realK(), -GOAL_W / 4, GOAL_W / 4); // × GK_SLOW
     p.jumpY = 0;
     // 다이빙 안 해도 몸 근처로 오는 공은 자동으로 잡거나 쳐냄
     if (!p.autoSaved && !ball.owner && !ball.holdByGk && ball.lastShot && dist2(p, ball) < (ball.y < 0.7 ? 1.45 : 1.25) && ball.y < 2.3) { // 손 + 발
@@ -550,7 +550,7 @@ function userGkDive() {
   const gs = penCam ? penCam.gs : -1;
   const scr = keys.ArrowLeft ? -1 : keys.ArrowRight ? 1 : 0;
   const dz = scr * gs;
-  p.dive = 40;
+  p.dive = GK_PEN_DIVE_F(); // GK_SLOW
   p.diveUsed = true;
   p.diveZ = dz ? clamp(p.z + dz * 3.3, -GOAL_W / 2 - 0.4, GOAL_W / 2 + 0.4) : p.z;
   p.diveDir = dz ? Math.sign((p.diveZ - p.z) * (p.isBlue ? 1 : -1)) : 0;
@@ -588,7 +588,7 @@ function penaltyShot(p, power, aimZ) {
     const readIt = Math.random() < clamp(0.12 + react * 0.3 + (1 - fin) * 0.3, 0.15, 0.6); // 실제 키퍼도 반쯤은 방향을 못 읽음
     const stay = Math.random() < 0.12;
     const side = readIt ? Math.sign(tz || 1) : (Math.random() < 0.5 ? -1 : 1);
-    gk.penDive = { delay: 4 + Math.floor((1.1 - react) * 10), z: stay ? 0 : side * (1.6 + Math.random() * 1.6), high: ty > 1.4 };
+    gk.penDive = { delay: Math.round((4 + Math.floor((1.1 - react) * 10)) / GK_SLOW.k), z: stay ? 0 : side * (1.6 + Math.random() * 1.6), high: ty > 1.4 };
   }
   stats.shots[p.isBlue ? 0 : 1]++;
   pendingReceiver = null;

@@ -131,7 +131,7 @@ function checkFouls() {
 /** 사람이 조작하는 선수의 목표 속도 (경기 · 로비 공통). 공을 몰거나 치고 달리기로 쫓는 중이면 드리블 배율(DRIB_SPEED) */
 function humanTopSpeed(p, sprint) {
   const spdStat = statMul(p, 'speed'), body = bodySpeedMul(p);
-  const v = sprint ? (p.role === 'GK' ? SPRINT * 0.88 : SPRINT) * sprintMult(p) * spdStat * body : (p.role === 'GK' ? WALK * 0.95 : WALK) * spdStat * body;
+  const v = sprint ? (p.role === 'GK' ? SPRINT * 0.88 * GK_SLOW.k : SPRINT) * sprintMult(p) * spdStat * body : (p.role === 'GK' ? WALK * 0.95 * GK_SLOW.k : WALK) * spdStat * body; // 사람이 조작하는 키퍼도 × GK_SLOW
   const dribbling = ball.owner === p || (ball.knockBy === p && !ball.owner && !ball.holdByGk) || (phase === 'menu' && p === lobby.star && lobby.knock);
   return v * (dribbling ? dribSpeedMul(p, sprint) : 1);
 }
@@ -170,6 +170,7 @@ function updatePlayer(p, isActive, dtSec) {
   if (p.tackleCd > 0) p.tackleCd--;
   if (p.dispossessCd > 0) p.dispossessCd--;
   if (p.kickAnim > 0) p.kickAnim--;
+  stepKickYaw(p); // 슛할 때 몸 돌림 (겉모습만)
   if (p.touchAnim > 0) p.touchAnim--;
   if (p.dive > 0) { p.dive--; if (p.dive === 0 && p.role === 'GK' && ball.holdByGk !== p && !inPens) p.stun = Math.max(p.stun || 0, Math.round(clamp(1.2 - statMul(p, 'agility'), 0.1, 1) * STAT_FX.gkGetUp)); } // 키퍼: 다이빙 뒤 일어나는 시간 (민첩성)
   if (p.dive <= 0 && p.role === 'GK' && !p.penDive && p.jumpY > 0) p.jumpY = Math.max(0, p.jumpY - 0.05);
