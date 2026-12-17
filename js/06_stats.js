@@ -63,6 +63,11 @@ const STAT_FX = {
   gkDive: { arm: 0.5, save: 0.5 },       // GK 다이빙: 팔 길이 + (다이빙 − 0.45)×arm m · 다이빙 선방 확률 × (1 + (다이빙 − 0.45)×save)
 };
 const sm = statMul;
+// ===== 커브 능력치 효과 (사용자 요청 '커브 능력치에 따른 성능 50% 하향' → '커브 효과 자체를 절반') =====
+// 경기에서 커브를 쓰는 곳(감아차기 · 프리킥이 휘는 양 · 감아차기 정확도 · 크로스 정확도)은 모두 이 값 = 커브 배율 × CURVE_FX_K
+// (키퍼 하향 GK_SAVE.statK와 같은 방식 · 선수 카드 숫자 · 전술 화면 프리키커 순위(fkRating)는 그대로)
+const CURVE_FX_K = 0.5;
+const curveStat = p => statMul(p, 'curve') * CURVE_FX_K;
 /** 키퍼 전용 배율 (키퍼끼리 기준으로 바뀐 만큼 빼서 보통 키퍼가 예전과 같게) */
 /** 키퍼 점프 배율: 점프 능력치 (보통 1) */
 const gkJumpK = p => clamp(STAT_FX.jump.gkBase + statMul(p, 'jump') * STAT_FX.jump.gkK, 0.6, 1.3) / (STAT_FX.jump.gkBase + 0.6 * STAT_FX.jump.gkK);

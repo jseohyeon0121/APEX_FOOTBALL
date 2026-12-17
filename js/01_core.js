@@ -115,7 +115,8 @@ const PSHOT_HEIGHT = { lowY: 0.3, highY: 2.2 };
 const PSHOT_MISS = { zOut: 4.0, zSd: 0.6, yUp: 2.5, ySd: 0.3, eMax: 2.5 };
 // 파워슛 게이지 결과 표시: D로 멈춘 순간 막대 전체가 맞춘 구간 색으로 바뀌어 이 시간(실제 ms) 동안 보임
 const PSHOT_RESULT_MS = 700;
-const PSHOT_FRAMES = 63; // 파워슛 게이지가 끝까지 도는 프레임 (이전 76보다 20% 빠르게)
+const PSHOT_SPEED_K = 1.05; // 파워슛 게이지 차는 속도 배율 (사용자 요청 '5% 상향', 예전 1)
+const PSHOT_FRAMES = 63 / PSHOT_SPEED_K; // 파워슛 게이지가 끝까지 도는 프레임 (이전 76보다 20% 빠르게 → 63 → 지금 60)
 const CHARGE_FRAMES = 21;   // 패스/로빙/스루/슛 게이지가 가득 차는 프레임
 const LOFT_KINDS = new Set(['lob', 'long', 'lobThrough']); // 띄운 패스 (받는 쪽은 가슴 · 발로 트래핑)
 const CHARGE_KEYS = { KeyA: 'lob', KeyW: 'through', KeyS: 'ground', KeyD: 'shoot' };

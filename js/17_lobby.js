@@ -171,7 +171,7 @@ function lobbyKick(kind, power, hold = 0) {
   const [cfx, cfz] = norm2(camLook.x - camera.position.x, camLook.z - camera.position.z);
   const sideKey = (keys.ArrowRight ? 1 : 0) - (keys.ArrowLeft ? 1 : 0);
   const sideZ = sideKey * (Math.sign(cfx) || 1); // 화면 오른쪽 = 카메라 오른쪽 벡터(-cfz, cfx)의 z 방향
-  const finish = statMul(p, 'finishing'), shotPow = statMul(p, 'shotPower'), curve = statMul(p, 'curve');
+  const finish = statMul(p, 'finishing'), shotPow = statMul(p, 'shotPower'), curve = curveStat(p);
   let tz, ty, spd, spin, vy0 = 0.12, curl = 0, isPower = false, fin = null;
   if (kind === 'shoot') {
     const G = TUNE.shot;

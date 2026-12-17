@@ -357,7 +357,7 @@ function setpieceKickParams(p, action, power, preview = false) {
   // 킥 종류에 따른 회전 (마그누스 효과로 휘거나 떨어짐)
   const kind = p.isBlue ? SET_KICKS[setKickIdx].id : 'inside';
   const foot = curlSignFor(p);              // 오른발 = +1 (왼쪽으로 휨)
-  const curveK = 0.55 + statMul(p, 'curve') * 0.6; // 커브 능력이 높을수록 더 크게 휨
+  const curveK = 0.55 + curveStat(p) * 0.6; // 커브 능력이 높을수록 더 크게 휨
   let side = 0, spinTop = 0, vyAdd = 0, spdK = 1, knuckle = false;
   if (kind === 'inside') { side = foot * curveK * (0.75 + power * 0.35); spinTop = 0.25; }
   else if (kind === 'outside') { side = -foot * curveK * (0.55 + power * 0.25); spinTop = 0.2; }
@@ -388,7 +388,7 @@ function setpieceKickParams(p, action, power, preview = false) {
       isShot: true,
       spin: { side, top: 0.5 + power * 0.5 + spinTop - 0.25 },
       knuckle,
-      curl: Math.min(1, Math.abs(side) * statMul(p, 'curve')),
+      curl: Math.min(1, Math.abs(side) * curveStat(p)),
     };
   }
   return {
@@ -827,7 +827,7 @@ function passSkill(p, kind) {
   switch (kind) {
     case 'short': return m('shortPass') * 0.8 + m('vision') * 0.2;
     case 'long': case 'lob': return m('longPass') * 0.8 + m('vision') * 0.2;
-    case 'cross': return m('crossing') * 0.85 + m('curve') * 0.15;
+    case 'cross': return m('crossing') * 0.85 + curveStat(p) * 0.15;
     case 'through': return m('vision') * 0.55 + m('shortPass') * 0.45;
     case 'lobThrough': return m('vision') * 0.5 + m('longPass') * 0.5;
     default: return m('pass');

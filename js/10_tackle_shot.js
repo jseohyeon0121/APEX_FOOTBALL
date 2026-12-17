@@ -28,6 +28,26 @@ function tackleChance(p, o, kind, tdir = null) {
   ch *= clamp(1 + (strengthOf(p) - strengthOf(o)) * STAT_FX.strength, 0.7, 1.35); // 몸싸움 (체중 포함)
   return { chance: clamp(ch, 0.05, 0.85), front };
 }
+// ===== 태클 성공 = 거리 판정 (사용자 요청 '태클 성공도 확률 말고 거리 판정으로' · 몸으로 뺏기 BODY_DUEL과 같은 방식) =====
+// 태클하는 발이 공에 먼저 닿으면 성공: 태클 선수의 공까지 거리 < 공 가진 선수의 공까지 거리 + 유리함
+// 유리함(m) = 위치별 기본[정면 · 옆 · 뒤](발을 뻗는 길이 — 슬라이딩이 더 김) + (태클 능력치 − 버티는 힘)×skillK + (몸싸움 배율 − 1)×strK
+//            + (태클 방향이 공 쪽인 정도 − 1)×alignK − 공 보호(천천히 · 몸으로 가림)면 shield
+// 기본값은 예전 확률(tackleChance)의 평균 성공률과 같아지게 맞춤 (측정: 스탠딩 정면 67 → 65% · 옆 37 → 37% · 뒤 13 → 12% / 슬라이딩 68 → 68% · 38 → 42% · 13 → 15%) — 임의로 정한 값
+const TACKLE_DUEL = { stand: [0.33, 0.5, 0.6], slide: [0.92, 0.9, 0.8], skillK: 0.5, strK: 0.4, alignK: 0.3, shield: 0.25 };
+function tackleWon(p, o, kind, tdir) {
+  const D = TACKLE_DUEL, CF = STAT_FX.carrier;
+  const [fx, fz] = norm2(o.faceX, o.faceZ), [rx, rz] = norm2(p.x - o.x, p.z - o.z);
+  const front = fx * rx + fz * rz; // 1 정면 · 0 옆 · -1 뒤
+  const tk = kind === 'slide' ? statMul(p, 'slideTackle') : statMul(p, 'standTackle');
+  const hold = statMul(o, 'dribbling') * CF.drib + statMul(o, 'balance') * CF.bal + statMul(o, 'agility') * CF.agi;
+  const pow = clamp(1 + (strengthOf(p) - strengthOf(o)) * STAT_FX.strength, 0.7, 1.35);
+  const shield = Math.hypot(o.vx, o.vz) < 0.06 && Math.hypot(ball.x - p.x, ball.z - p.z) > Math.hypot(o.x - p.x, o.z - p.z);
+  const [bx, bz] = norm2(ball.x - p.x, ball.z - p.z), align = tdir ? Math.max(0, tdir[0] * bx + tdir[1] * bz) : 1;
+  const B = D[kind] || D.stand;
+  const adv = (front > 0.35 ? B[0] : front > -0.25 ? B[1] : B[2]) + (tk - hold) * D.skillK + (pow - 1) * D.strK + (align - 1) * D.alignK - (shield ? D.shield : 0);
+  const margin = dist2(o, ball) + adv - dist2(p, ball); // + = 태클 발이 먼저 닿음
+  return { won: margin > 0, margin, front };
+}
 /** 개발자 그라운드: AI 대신 허수아비(제자리) · 압박(공으로 돌진) */
 function devAiOverride(p, mode) {
   if (mode === 'dummy') { p.vx *= 0.7; p.vz *= 0.7; if (ball.owner !== p) [p.faceX, p.faceZ] = norm2(ball.x - p.x, ball.z - p.z); return true; }
@@ -85,21 +105,20 @@ function resolveTackle(p, T) {
     T.won = true;
     return;
   }
-  const { chance, front } = tackleChance(p, o, T.kind, [T.dx, T.dz]);
-  const won = Math.random() < chance;
+  const { won, margin, front } = tackleWon(p, o, T.kind, [T.dx, T.dz]); // 거리 판정 (예전 확률 tackleChance는 남겨 둠 — 안 씀)
   const back = front < -0.25;
   if (tackleFoulExt(p, o, won, slide, back)) { T.won = false; return; }
   stats.tackles = stats.tackles || [0, 0];
   if (!won) {
-    emitEvent('tackle_fail', { kind: T.kind, by: p, victim: o, chance, msg: `태클 실패 (${Math.round(chance * 100)}%) — ${pname2(p)} → ${pname2(o)}` });
+    emitEvent('tackle_fail', { kind: T.kind, by: p, victim: o, margin, msg: `태클 실패 (${margin.toFixed(2)}m 늦음) — ${pname2(p)} → ${pname2(o)}` });
     return;
   }
   T.won = true;
   stats.tackles[p.isBlue ? 0 : 1]++;
   o.dispossessCd = 42;
   o.stun = Math.max(o.stun || 0, Math.round(clamp(1.1 - statMul(o, 'balance'), 0, 0.8) * STAT_FX.stumble)); // 밸런스가 낮으면 비틀거림
-  // 4. 공 분리: 태클 방향으로 자연스럽게 (스탠딩은 절반 확률로 바로 내 공)
-  if (!slide && Math.random() < 0.55) {
+  // 4. 공 분리: 태클 방향으로 자연스럽게 — 스탠딩은 공이 공 가진 선수보다 내 발에 가까우면 바로 내 공 (예전 55% 주사위 → 거리)
+  if (!slide && dist2(p, ball) < dist2(o, ball)) {
     takeBall(p, 'tackle');
   } else {
     ball.owner = null;
@@ -108,7 +127,7 @@ function resolveTackle(p, T) {
     touchBall(p);
     ball.lockT = TUNE.claimLock;
   }
-  emitEvent('tackle_win', { kind: T.kind, by: p, victim: o, chance, msg: `태클 성공 (${Math.round(chance * 100)}%) — ${pname2(p)} ← ${pname2(o)}` });
+  emitEvent('tackle_win', { kind: T.kind, by: p, victim: o, margin, msg: `태클 성공 (${margin.toFixed(2)}m 먼저) — ${pname2(p)} ← ${pname2(o)}` });
 }
 function pokeBall(p, T, spd) {
   ball.owner = null; ball.holdByGk = null;
@@ -354,7 +373,7 @@ function solveFinesse(p, goalX, tz, power, dSpd, side, footK = 1) {
 /** Z+D 감아차기: 먼 쪽 구석 바깥을 보고 차서 안쪽으로 휘어 들어감. 커브가 좋을수록 더 크게 휘고 정확함 */
 function finesseShot(p, power) {
   const goalX = p.isBlue ? FIELD_W / 2 : -FIELD_W / 2;
-  const curve = statMul(p, 'curve'), finish = shotAcc(p, Math.hypot(goalX - p.x, p.z)), fatigue = staminaFatigue(p);
+  const curve = curveStat(p), finish = shotAcc(p, Math.hypot(goalX - p.x, p.z)), fatigue = staminaFatigue(p);
   // 방향은 모든 슛과 같은 규칙 (↑ 위쪽 구석 · ↓ 아래쪽 구석 · 없으면 중앙) · 바깥을 보고 차서 안쪽으로 휘어 들어감
   const side = shotAimSide();
   const dE = directErr(p) * footErr(p) * composureErr(p) * volleyErr(p) * (1 + fatigue * 1.5);
