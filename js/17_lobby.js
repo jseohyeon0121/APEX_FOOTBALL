@@ -136,7 +136,7 @@ function updateLobbyPlay() {
   lobby.keyD = dNow;
   if (pshot?.lobby) {
     pshot.t += 1 / TUNE.gauge.pshot;
-    if (!pshot.released) { if (dNow) pshot.hold = Math.min(1.2, pshot.hold + 1 / TUNE.gauge.charge); else pshot.released = true; } // 처음 D를 누르고 있는 시간 = 높이 (경기와 같음)
+    if (!pshot.released) { if (dNow) pshot.hold = Math.min(1.2, pshot.hold + 1 / TUNE.gauge.pshotHold); else pshot.released = true; } // 처음 D를 누르고 있는 시간 = 높이 (경기와 같음)
     if (!on) pshot = null;
     else if ((dEdge && pshot.released) || pshot.t >= 1) { const ps = pshot; pshot = null; ps.t = Math.min(1, ps.t); pshotShowResult(ps); lobbyKick('power', ps.t, ps.hold); }
   } else if (dEdge && on && keys.KeyF) {

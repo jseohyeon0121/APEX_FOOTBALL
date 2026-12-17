@@ -115,9 +115,12 @@ const PSHOT_HEIGHT = { lowY: 0.3, highY: 2.2 };
 const PSHOT_MISS = { zOut: 4.0, zSd: 0.6, yUp: 2.5, ySd: 0.3, eMax: 2.5 };
 // 파워슛 게이지 결과 표시: D로 멈춘 순간 막대 전체가 맞춘 구간 색으로 바뀌어 이 시간(실제 ms) 동안 보임
 const PSHOT_RESULT_MS = 700;
-const PSHOT_SPEED_K = 1.05; // 파워슛 게이지 차는 속도 배율 (사용자 요청 '5% 상향', 예전 1)
-const PSHOT_FRAMES = 63 / PSHOT_SPEED_K; // 파워슛 게이지가 끝까지 도는 프레임 (이전 76보다 20% 빠르게 → 63 → 지금 60)
-const CHARGE_FRAMES = 21;   // 패스/로빙/스루/슛 게이지가 가득 차는 프레임
+const PSHOT_SPEED_K = 1.05 * 1.03; // 파워슛 게이지 차는 속도 배율 (사용자 요청 '5% 상향' → 그 뒤 '파워슛은 3%만' 한 번 더, 예전 1)
+const PSHOT_FRAMES = 63 / PSHOT_SPEED_K; // 파워슛 게이지가 끝까지 도는 프레임 (이전 76보다 20% 빠르게 → 63 → 60 → 지금 약 58)
+const GAUGE_SPEED_K = 1.08;  // 패스 · 슛 게이지 차는 속도 배율 (사용자 요청 '전체적으로 8% 빠르게', 예전 1)
+const PSHOT_HOLD_K = 1.03;   // 파워슛 높이(처음 D 누른 시간) 게이지 배율 — 파워슛은 3%만 (사용자 요청)
+const CHARGE_FRAMES = 21 / GAUGE_SPEED_K;   // 패스/로빙/스루/슛 게이지가 가득 차는 프레임 (21 → 약 19.4)
+const PSHOT_HOLD_FRAMES = 21 / PSHOT_HOLD_K; // 파워슛 높이 게이지 (21 → 약 20.4)
 const LOFT_KINDS = new Set(['lob', 'long', 'lobThrough']); // 띄운 패스 (받는 쪽은 가슴 · 발로 트래핑)
 const CHARGE_KEYS = { KeyA: 'lob', KeyW: 'through', KeyS: 'ground', KeyD: 'shoot' };
 /** 조합 키 동작이 어느 키를 떼면 나가는지 */

@@ -160,14 +160,21 @@ function tackleFoulExt(p, o, won, slide, back) {
   awardFoul(p, o, o.x, o.z, cardYellow(p, o, back, slide)); // 경고 = 점수 (A3 · 13_fouls_setpieces.js CARD)
   return true;
 }
-/** 공이 떨어질 곳 (띄운 공일 때) — 프레임마다 1번만 계산 */
+/** 공이 떨어질 곳 (띄운 공일 때) — 프레임마다 1번만 계산
+ *  첫 바운드 = 내려오던 공이 땅에 닿는 순간(바운드로 위로 바뀜). 예전엔 '튐이 끝나 멈춘 순간'을 150프레임 안에서 찾아서
+ *  바운드 50%(공 물리 E) 뒤 높은 크로스 · 로빙은 늘 null → 키퍼가 안 나오고 낙하지점 표시도 안 떴음 (docs/크로스_측정_보고서.md 4번) */
+const LAND_PRED_MAX = 240; // 미리 굴려 볼 최대 프레임 (임의로 정한 값 — 예전 150)
 let landCache = { f: -1, v: null };
 function predictLanding() {
   if (landCache.f === simFrame) return landCache.v;
   let v = null;
   if (!ball.owner && !ball.holdByGk && ball.y > BALL_R + 0.3) {
     const b = { ...ball };
-    for (let i = 1; i < 150; i++) { stepBallPhysics(b); if (b.y <= BALL_R + 0.05 && b.vy <= 0.001) { v = { x: b.x, z: b.z, t: i }; break; } }
+    for (let i = 1; i < LAND_PRED_MAX; i++) {
+      const pvy = b.vy;
+      stepBallPhysics(b);
+      if (pvy < 0 && (b.vy >= 0 || b.y <= BALL_R + 0.05)) { v = { x: b.x, z: b.z, t: i }; break; }
+    }
   }
   landCache = { f: simFrame, v };
   return v;
@@ -505,7 +512,7 @@ function updatePowerShot() {
   const p = pshot.p;
   if (phase !== 'play' || getActive() !== p || (ball.owner !== p && !shotBufferable(p, true))) { pshot = null; return; }
   pshot.t += realK() / TUNE.gauge.pshot;
-  if (!pshot.released) { if (keys.KeyD) pshot.hold = Math.min(1.2, pshot.hold + realK() / TUNE.gauge.charge); else pshot.released = true; } // 처음 D를 누르고 있는 시간 = 높이 (일반 D 게이지와 같은 속도)
+  if (!pshot.released) { if (keys.KeyD) pshot.hold = Math.min(1.2, pshot.hold + realK() / TUNE.gauge.pshotHold); else pshot.released = true; } // 처음 D를 누르고 있는 시간 = 높이 (파워슛 높이 게이지 — 일반 D보다 덜 빨라짐, PSHOT_HOLD_K)
   if (pshot.t >= 1) { pshot.t = 1; firePowerShot(); }
 }
 function firePowerShot(queued) {

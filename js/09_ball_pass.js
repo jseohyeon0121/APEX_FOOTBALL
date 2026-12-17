@@ -675,7 +675,7 @@ const TUNE = {
     // 이상 동작 수정 (6번): 제자리 점프는 손이 닿는 옆 거리 안일 때만(그 밖 높은 공은 높은 다이빙) · 몸 정면으로 온 공은 몸으로 막음 · 먼 슛엔 벌리기 대신 다이빙
     jumpZ: 0.8, bodyZ: 0.45, bodyLo: 0.2, bodyHi: 1.8, bodySave: 0.9, spreadMaxD: 14 },   // 소유권이 바뀐 뒤 다른 선수가 다시 뺏을 수 없는 프레임
   shot: { lowY: 0.35, inMax: 0.7, highY: 2.05, barMax: 0.75, barY: 2.6, overK: 18 }, // 일반 슛(D) 높이: 게이지 → 골라인 높이
-  gauge: { charge: CHARGE_FRAMES, pshot: PSHOT_FRAMES, y1: 0.12, g1: 0.46, g2: 0.66, y2: 0.78 }, // 게이지: 가득 차는 프레임 · 파워슛 초록/노랑 구간 폭
+  gauge: { charge: CHARGE_FRAMES, pshotHold: PSHOT_HOLD_FRAMES, pshot: PSHOT_FRAMES, y1: 0.12, g1: 0.46, g2: 0.66, y2: 0.78 }, // 게이지: 가득 차는 프레임 · 파워슛 초록/노랑 구간 폭
 };
 let passSeq = 0;
 /** 점 (px,pz)와 선분 (ax,az)-(bx,bz) 사이 거리 */
