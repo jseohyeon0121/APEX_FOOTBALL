@@ -58,7 +58,10 @@
   #views { position: absolute; right: 10px; top: 10px; display: flex; gap: 5px; }
   .sits { display: flex; flex-wrap: wrap; gap: 5px; }
   .sits button { padding: 4px 8px; font-size: 12.5px; }
-  #loading { position: absolute; inset: 0; display: grid; place-items: center; font-weight: 700; color: var(--muted); }
+  #loading { position: absolute; inset: 0; display: grid; place-items: center; align-content: center; gap: 8px; padding: 24px; text-align: center; line-height: 1.7; font-weight: 700; color: var(--muted); }
+  #loading.err { color: #fca5a5; }
+  #loading code { background: #0b1222; border: 1px solid var(--line); border-radius: 6px; padding: 2px 6px; color: #e2e8f0; font-weight: 500; user-select: all; }
+  #loading .sm { font-size: 12.5px; font-weight: 500; color: var(--muted); }
   [hidden] { display: none !important; }
 </style>
 </head>
@@ -66,6 +69,27 @@
 <div id="wrap">
   <div id="view">
     <div id="loading">모델을 불러오는 중…</div>
+    <script>
+    // 불러오기 실패를 화면에 보여 줌 (예전엔 '불러오는 중…'에서 멈춰 아무 안내가 없었음)
+    window.EDITOR_FAIL = function (msg, hint) {
+      var el = document.getElementById('loading'); if (!el || el.className) return; // 처음 난 오류만 (원인에 가까움)
+      el.className = 'err';
+      el.innerHTML = '<div>모델을 불러오지 못했어요</div><div class="sm">' + String(msg).replace(/</g, '&lt;') + '</div>' + (hint ? '<div class="sm">' + hint + '</div>' : '');
+    };
+    if (location.protocol === 'file:') {
+      // 파일을 더블클릭해서 열면(file://) 브라우저가 모델 · 게임 파일 읽기를 막음 → 웹 서버로 열어야 함
+      document.getElementById('loading').className = 'err';
+      document.getElementById('loading').innerHTML = '<div>파일을 더블클릭해서 열면 모델을 못 불러와요 — 웹 서버로 열어 주세요</div>'
+        + '<div class="sm">① VS Code: 게임 폴더(APEX_FOOTBALL)를 연 뒤 tools/motion_editor.html에서 오른쪽 클릭 → Open with Live Server</div>'
+        + '<div class="sm">② 게임 폴더에서 <code>python3 -m http.server 8080</code> → 주소창에 <code>http://localhost:8080/tools/motion_editor.html</code></div>'
+        + '<div class="sm">③ GitHub Pages: 게임 주소 뒤에 <code>tools/motion_editor.html</code></div>';
+    } else {
+      window.addEventListener('error', function (e) { if (e.message) EDITOR_FAIL(e.message + (e.filename ? ' — ' + e.filename.split('/').slice(-2).join('/') + ':' + e.lineno : '')); });
+      window.addEventListener('unhandledrejection', function (e) { EDITOR_FAIL(e.reason && e.reason.message || e.reason); });
+      // 모듈 자체가 못 뜬 경우(인터넷 끊김 · three.js CDN 막힘 등) — 20초 지나도 그대로면 안내
+      setTimeout(function () { var el = document.getElementById('loading'); if (el && !el.className) EDITOR_FAIL('20초가 지나도 다 못 불러왔어요', 'three.js를 인터넷(cdn.jsdelivr.net)에서 받아요 — 인터넷 연결을 확인하고 새로 고침(Ctrl+F5) 해 주세요'); }, 20000);
+    }
+    </script>
     <div id="info"></div>
     <div id="views">
       <button data-v="front">앞</button><button data-v="side">옆</button><button data-v="back">뒤</button><button data-v="top">위</button>
@@ -115,18 +139,22 @@
 </div>
 
 <script type="module">
-import * as THREE from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
-import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { SD_FACES, buildFaceGeometry } from '../faces.js';
-// 게임 파일을 그대로 씀 (03_player_model · 03_player_glb · 10_tackle_shot의 몸 돌림 부분) → 미리보기 = 게임과 같은 동작
-if (location.protocol === 'file:') { document.getElementById('loading').innerHTML = '파일을 더블클릭으로 열면 안 돼요 — 웹 서버로 열어 주세요<br>(게임 폴더에서 python3 -m http.server 8080 → http://localhost:8080/tools/motion_editor.html)'; throw new Error('file://'); }
+if (location.protocol === 'file:') throw new Error('file://'); // 안내는 위 일반 script가 띄움
+const step = t => { const el = document.getElementById('loading'); if (el && !el.className) el.firstChild.textContent = t; };
+const need = (p, what, hint) => p.catch(e => { EDITOR_FAIL(what + ' — ' + (e && e.message || e), hint); throw e; });
+step('three.js 불러오는 중… (인터넷)');
+const NET = 'three.js를 인터넷(cdn.jsdelivr.net)에서 받아요 — 인터넷 연결을 확인하고 새로 고침(Ctrl+F5) 해 주세요';
+const [THREE, { GLTFLoader }, SkeletonUtils, { OrbitControls }] = await need(Promise.all([import('three'), import('three/addons/loaders/GLTFLoader.js'), import('three/addons/utils/SkeletonUtils.js'), import('three/addons/controls/OrbitControls.js')]), 'three.js를 못 받았어요', NET);
 const ROOT = new URL('../', location.href);
+const HERE = '게임 폴더 안 tools/motion_editor.html로 열었는지 확인해 주세요 (지금 주소: ' + location.pathname + ')';
+const { SD_FACES, buildFaceGeometry } = await need(import(new URL('faces.js', ROOT).href), 'faces.js를 못 찾았어요', HERE);
+// 게임 파일을 그대로 씀 (03_player_model · 03_player_glb · 10_tackle_shot의 몸 돌림 부분) → 미리보기 = 게임과 같은 동작
+step('선수 모델 · 동작 파일 불러오는 중… (약 5MB)');
 const gltf = new GLTFLoader();
-const [player, anims] = await Promise.all(['apex_player.glb', 'apex_anims.glb'].map(f => gltf.loadAsync(new URL('assets/models/' + f, ROOT).href)));
+const [player, anims] = await Promise.all(['apex_player.glb', 'apex_anims.glb'].map(f => need(gltf.loadAsync(new URL('assets/models/' + f, ROOT).href), 'assets/models/' + f + ' 를 못 불러왔어요', HERE)));
+step('게임 동작 코드 불러오는 중…');
 const get = f => fetch(new URL(f, ROOT), { cache: 'no-cache' }).then(r => { if (!r.ok) throw new Error(f + ' ' + r.status); return r.text(); });
-const [mdl, glb, tk] = await Promise.all(['js/03_player_model.js', 'js/03_player_glb.js', 'js/10_tackle_shot.js'].map(get));
+const [mdl, glb, tk] = await need(Promise.all(['js/03_player_model.js', 'js/03_player_glb.js', 'js/10_tackle_shot.js'].map(get)), '게임 파일을 못 읽었어요', HERE);
 const sb = tk.slice(tk.indexOf('const SHOT_BODY = {'), tk.indexOf('// ===================== 슛 조준 설정값'));
 window.APEX_BOOT = { THREE, SD_FACES, buildFaceGeometry, MODEL: { player, anims }, SkeletonUtils, noMotionCfg: true };
 window.EDITOR_LIB = { OrbitControls };
