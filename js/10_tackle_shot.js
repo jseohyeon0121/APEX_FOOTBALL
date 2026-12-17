@@ -173,6 +173,23 @@ function predictLanding() {
   return v;
 }
 
+/** 프리킥에서 패스 키를 인플레이 패스로 처리할지 (false = 예전 프리킥 전용 방식) */
+const FK_PASS_INPLAY = true;
+const FK_PASS_OF = { ground: 'short', long: 'long', lob: 'lob', through: 'through', lobThrough: 'lobThrough' };
+const fkPassInPlay = () => FK_PASS_INPLAY && phase === 'setpiece' && setpiece?.type === 'freekick';
+/** 프리킥 패스 방향키 = 지금 화면(키커 뒤 프리킥 카메라) 기준: ↑ 화면 안쪽 · ↓ 바깥쪽 · ← → 화면 왼쪽/오른쪽 (로비와 같은 변환) */
+function fkScreenDir() {
+  const iu = (keys.ArrowUp ? 1 : 0) - (keys.ArrowDown ? 1 : 0), ir = (keys.ArrowRight ? 1 : 0) - (keys.ArrowLeft ? 1 : 0);
+  if (!iu && !ir) return null;
+  const [fx, fz] = norm2(camLook.x - camera.position.x, camLook.z - camera.position.z);
+  return norm2(fx * iu - fz * ir, fz * iu + fx * ir);
+}
+/** 프리킥 패스 계산 동안만 방향키를 화면 기준으로 */
+function withFkDir(fn) {
+  const keep = inputDirOverride;
+  inputDirOverride = fkScreenDir() || keep;
+  try { return fn(); } finally { inputDirOverride = keep; }
+}
 function releaseAction(action, power) {
   if (phase !== 'play' && phase !== 'setpiece') return;
   if (penRun || fkRun || setpiece?.cut) return;
@@ -186,6 +203,10 @@ function releaseAction(action, power) {
   }
 
   if (ctMode) ctEvent('act', { action, side: shotAimSide() });
+  // 프리킥 패스 키(S · Z+S · A · W · Q+W) = 인플레이 패스와 똑같이 (받는 선수 · 게이지 · 궤적 · 정확도) — 슛(D)만 프리킥 방식
+  if (fkPassInPlay() && FK_PASS_OF[action]) {
+    if (withFkDir(() => doPass(p, FK_PASS_OF[action], power))) return; // 받을 동료가 없으면(프리킥 연습 등) 예전 프리킥 방식
+  }
   if (phase === 'setpiece' && setpiece && (setpiece.type === 'corner' || setpiece.type === 'freekick')) {
     const k = setpieceKickParams(p, action === 'long' ? 'ground' : action === 'lobThrough' ? 'lob' : action, power);
     if (k.isShot && setpiece.indirect) showMsg('간접 프리킥 — 바로 넣으면 무효', 1200);

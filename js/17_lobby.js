@@ -166,10 +166,17 @@ function lobbyKnock(p, dx, dz) {
   return true;
 }
 /** 로비 슛: 위쪽 골대(+x)를 향해 경기와 같은 계산으로 참 (키퍼 없음 · 기록 · 해설 없음) */
+// 로비 슛 조준 설정 (사용자 요청 '대각선으로 움직이며 찬 슛이 빗나감' 수정)
+//  예전: ← → 구석 = 게이지 · 결정력에 따라 가운데에서 약 3.8~4.2m → 기둥(3.66m) 밖이라 ← · → · 대각선 슛이 거의 다 빗나감
+//  지금: 일반 D슛 구석 = 경기와 같은 구석(SHOT_AIM: 기둥 안쪽 0.45m · 결정력만큼 가운데로 몰림 · aimShotZ)
+const LOBBY_SHOT = {
+  diagCorner: true, // 대각선(↖ ↗ ↙ ↘)도 ← → 성분대로 구석 (false = 대각선은 가운데)
+};
 function lobbyKick(kind, power, hold = 0) {
   const p = lobby.star, goalX = FIELD_W / 2;
   const [cfx, cfz] = norm2(camLook.x - camera.position.x, camLook.z - camera.position.z);
-  const sideKey = (keys.ArrowRight ? 1 : 0) - (keys.ArrowLeft ? 1 : 0);
+  const diag = (keys.ArrowUp || keys.ArrowDown) && !LOBBY_SHOT.diagCorner;
+  const sideKey = diag ? 0 : (keys.ArrowRight ? 1 : 0) - (keys.ArrowLeft ? 1 : 0);
   const sideZ = sideKey * (Math.sign(cfx) || 1); // 화면 오른쪽 = 카메라 오른쪽 벡터(-cfz, cfx)의 z 방향
   const finish = statMul(p, 'finishing'), shotPow = statMul(p, 'shotPower'), curve = curveStat(p);
   let tz, ty, spd, spin, vy0 = 0.12, curl = 0, isPower = false, fin = null;
@@ -177,9 +184,8 @@ function lobbyKick(kind, power, hold = 0) {
     const G = TUNE.shot;
     ty = shotHoldY(power);
     ty += gauss() * 0.1 * clamp(1.4 - finish, 0.4, 1.2);
-    tz = sideZ * GOAL_W * powerRange(0.12, 0.72, power) * 1.05;
-    tz *= clamp(1.55 - finish * 0.55, 0.55, 1.35);
-    tz += (Math.random() - 0.5) * GOAL_W * 0.08 * clamp(1.4 - finish, 0.35, 1.2);
+    if (sideZ) tz = aimShotZ(sideZ, finish); // 구석: 경기와 같은 계산 (골대 안 구석 · 결정력 낮으면 가운데 쪽 · 흩어짐)
+    else tz = (Math.random() - 0.5) * GOAL_W * 0.08 * clamp(1.4 - finish, 0.35, 1.2); // 가운데: 예전 그대로
     if (power > G.barMax) tz += Math.sign(tz || (Math.random() - 0.5)) * GOAL_W * (power - G.barMax) * 0.8;
     spd = powerRange(SHOT_ARC.minSpd, 1.55, Math.min(power, 0.85)) * (0.88 + shotPow * 0.2) * SHOT_ARC.spd;
     spin = { side: 0, top: -(SHOT_ARC.back + Math.min(power, 0.8) * SHOT_ARC.backK) };
@@ -204,8 +210,10 @@ function lobbyKick(kind, power, hold = 0) {
     spin = { side: 0, top: SHOT_ARC.pwrTop }; vy0 = 0.14;
   }
   const sol = fin || solveShot(p, goalX, tz, Math.max(0.15, ty), spd, vy0, spin);
-  const [dx, dz] = norm2(goalX - p.x, sol.aimZ - p.z);
-  Object.assign(ball, makeLaunch(p.x + dx * 0.9, p.z + dz * 0.9, BALL_R, dx, dz, spd * SHOT_SPEED_SCALE, sol.vy, spin));
+  const atBall = shotFromBall(p); // 조준 계산(solveShot)과 같은 출발 자리 — 공을 가진 채면 실제 공 자리
+  const [dx, dz] = atBall ? norm2(goalX - ball.x, sol.aimZ - ball.z) : norm2(goalX - p.x, sol.aimZ - p.z);
+  const sx = atBall ? ball.x : p.x + dx * 0.9, sz = atBall ? ball.z : p.z + dz * 0.9;
+  Object.assign(ball, makeLaunch(sx, sz, BALL_R, dx, dz, spd * SHOT_SPEED_SCALE, sol.vy, spin));
   ball.owner = null; ball.holdByGk = null; ball.trap = null; ball.knuckle = false; ball.curl = curl; ball.powerShot = isPower;
   ball.lastShot = false; ball.kt = 0; ball.kph = Math.random() * Math.PI * 2;
   p.faceX = dx; p.faceZ = dz; p.kickAnim = 14; p.kickLeft = p.preferredFoot === 'left'; p.drib = null;

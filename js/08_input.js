@@ -152,10 +152,11 @@ window.addEventListener('keydown', ev => {
       }
       charge.action = CHARGE_KEYS[e.code];
       if (charge.action === 'shoot' && keys.KeyZ && !zUsed && phase === 'play') charge.action = 'finesse'; // Z+D 감아차기 (긴 패스에 쓴 Z는 다시 눌러야 함)
-      if (charge.action === 'ground' && keys.KeyZ && phase === 'play') { charge.action = 'long'; zUsed = true; } // Z+S 긴 패스 → 이 Z는 '사용됨'
-      if (charge.action === 'through' && keys.KeyQ && phase === 'play') charge.action = 'lobThrough'; // Q+W 로빙 스루
+      const fkP = fkPassInPlay(); // 프리킥 패스 = 인플레이 패스 (Z+S · Q+W도 같게)
+      if (charge.action === 'ground' && keys.KeyZ && (phase === 'play' || fkP)) { charge.action = 'long'; zUsed = true; } // Z+S 긴 패스 → 이 Z는 '사용됨'
+      if (charge.action === 'through' && keys.KeyQ && (phase === 'play' || fkP)) charge.action = 'lobThrough'; // Q+W 로빙 스루
       charge.power = 0;
-      if ((charge.action === 'through' || charge.action === 'lobThrough') && phase === 'play' && ball.owner === p) startPreRun(p, charge.action);
+      if ((charge.action === 'through' || charge.action === 'lobThrough') && ((phase === 'play' && ball.owner === p) || (fkP && setpiece.taker === p))) (fkP ? withFkDir(() => startPreRun(p, charge.action)) : startPreRun(p, charge.action));
     }
   }
 });

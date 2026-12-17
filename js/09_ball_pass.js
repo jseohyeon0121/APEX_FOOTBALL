@@ -983,7 +983,7 @@ function doPass(p, kind, power = 0.5, opts = {}) {
   } else return null;
 
   // 유저 패스: 세기와 거리는 받는 선수까지의 거리가 아니라 '게이지'로 정함 (방향만 받는 선수 쪽)
-  const userGauge = isUser && phase === 'play' && !!PASS_GAUGE[kind];
+  const userGauge = isUser && (phase === 'play' || fkPassInPlay()) && !!PASS_GAUGE[kind]; // 프리킥 패스도 인플레이처럼 게이지로
   if (userGauge) {
     const [g0, g1] = PASS_GAUGE[kind];
     const gp = kind === 'through' || kind === 'lobThrough' ? power * THROUGH_GAUGE_K : power; // 스루패스는 게이지 75%로

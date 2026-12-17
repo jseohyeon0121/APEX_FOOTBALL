@@ -456,10 +456,11 @@ function syncMeshes() {
     dirArrow.rotation.y = Math.atan2(ax, az);
   }
 
-  kickGuide.visible = !!aimedSet;
-  kickAimRing.visible = !!aimedSet;
-  kickCone.visible = !!aimedSet;
-  if (aimedSet) previewSetpieceTrajectory(setpiece.taker);
+  const showGuide = aimedSet && !(fkPassInPlay() && FK_PASS_OF[charge.action]); // 프리킥 패스를 모으는 중엔 프리킥 궤적 안 보임 (인플레이 패스처럼)
+  kickGuide.visible = !!showGuide;
+  kickAimRing.visible = !!showGuide;
+  kickCone.visible = !!showGuide;
+  if (showGuide) previewSetpieceTrajectory(setpiece.taker);
   syncSetpieceUi();
 }
 
