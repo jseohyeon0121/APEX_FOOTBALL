@@ -76,10 +76,12 @@
       el.className = 'err';
       el.innerHTML = '<div>모델을 불러오지 못했어요</div><div class="sm">' + String(msg).replace(/</g, '&lt;') + '</div>' + (hint ? '<div class="sm">' + hint + '</div>' : '');
     };
-    if (location.protocol === 'file:') {
-      // 파일을 더블클릭해서 열면(file://) 브라우저가 모델 · 게임 파일 읽기를 막음 → 웹 서버로 열어야 함
+    if (!/^https?:$/.test(location.protocol)) {
+      // 웹 서버 주소(http · https)가 아니면 모델 · 게임 파일을 못 읽음 — 파일 더블클릭(file://) · 앱 미리보기(about:srcdoc · blob: 등)
+      window.EDITOR_NO_SERVER = true;
       document.getElementById('loading').className = 'err';
-      document.getElementById('loading').innerHTML = '<div>파일을 더블클릭해서 열면 모델을 못 불러와요 — 웹 서버로 열어 주세요</div>'
+      document.getElementById('loading').innerHTML = '<div>' + (location.protocol === 'file:' ? '파일을 더블클릭해서 열면' : '미리보기 창(Claude 앱 · 에디터 미리보기 등)에서는') + ' 모델을 못 불러와요 — 웹 서버로 열어 주세요</div>'
+        + '<div class="sm">지금 주소: ' + String(location.href).slice(0, 60).replace(/</g, '&lt;') + '</div>'
         + '<div class="sm">① VS Code: 게임 폴더(APEX_FOOTBALL)를 연 뒤 tools/motion_editor.html에서 오른쪽 클릭 → Open with Live Server</div>'
         + '<div class="sm">② 게임 폴더에서 <code>python3 -m http.server 8080</code> → 주소창에 <code>http://localhost:8080/tools/motion_editor.html</code></div>'
         + '<div class="sm">③ GitHub Pages: 게임 주소 뒤에 <code>tools/motion_editor.html</code></div>';
@@ -139,7 +141,7 @@
 </div>
 
 <script type="module">
-if (location.protocol === 'file:') throw new Error('file://'); // 안내는 위 일반 script가 띄움
+if (window.EDITOR_NO_SERVER) await new Promise(() => {}); // 웹 서버가 아님 — 안내는 위 일반 script가 띄움 (여기서 멈춤 · 오류 없음)
 const step = t => { const el = document.getElementById('loading'); if (el && !el.className) el.firstChild.textContent = t; };
 const need = (p, what, hint) => p.catch(e => { EDITOR_FAIL(what + ' — ' + (e && e.message || e), hint); throw e; });
 step('three.js 불러오는 중… (인터넷)');
