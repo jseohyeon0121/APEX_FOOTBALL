@@ -76,20 +76,16 @@
       el.className = 'err';
       el.innerHTML = '<div>모델을 불러오지 못했어요</div><div class="sm">' + String(msg).replace(/</g, '&lt;') + '</div>' + (hint ? '<div class="sm">' + hint + '</div>' : '');
     };
-    if (!/^https?:$/.test(location.protocol)) {
-      // 웹 서버 주소(http · https)가 아니면 모델 · 게임 파일을 못 읽음 — 파일 더블클릭(file://) · 앱 미리보기(about:srcdoc · blob: 등)
-      window.EDITOR_NO_SERVER = true;
-      document.getElementById('loading').className = 'err';
-      document.getElementById('loading').innerHTML = '<div>' + (location.protocol === 'file:' ? '파일을 더블클릭해서 열면' : '미리보기 창(Claude 앱 · 에디터 미리보기 등)에서는') + ' 모델을 못 불러와요 — 웹 서버로 열어 주세요</div>'
-        + '<div class="sm">지금 주소: ' + String(location.href).slice(0, 60).replace(/</g, '&lt;') + '</div>'
-        + '<div class="sm">① VS Code: 게임 폴더(APEX_FOOTBALL)를 연 뒤 tools/motion_editor.html에서 오른쪽 클릭 → Open with Live Server</div>'
-        + '<div class="sm">② 게임 폴더에서 <code>python3 -m http.server 8080</code> → 주소창에 <code>http://localhost:8080/tools/motion_editor.html</code></div>'
-        + '<div class="sm">③ GitHub Pages: 게임 주소 뒤에 <code>tools/motion_editor.html</code></div>';
-    } else {
+    // 웹 서버 주소(http · https)가 아니면(파일 더블클릭 file:// · 앱/에디터 미리보기 about:srcdoc 등) 옆 파일을 못 읽음
+    // → GitHub에 올라간 게임 파일(공개 저장소 main, EDITOR_ONLINE_ROOT)로 대신 불러옴 — 인터넷 필요
+    window.EDITOR_ONLINE_ROOT = 'https://raw.githubusercontent.com/jseohyeon0121/APEX_FOOTBALL/main/';
+    window.EDITOR_ONLINE = !/^https?:$/.test(location.protocol);
+    if (window.EDITOR_ONLINE) document.getElementById('loading').firstChild.textContent = '미리보기 창이라 GitHub에 올라간 게임 파일로 불러오는 중…';
+    {
       window.addEventListener('error', function (e) { if (e.message) EDITOR_FAIL(e.message + (e.filename ? ' — ' + e.filename.split('/').slice(-2).join('/') + ':' + e.lineno : '')); });
       window.addEventListener('unhandledrejection', function (e) { EDITOR_FAIL(e.reason && e.reason.message || e.reason); });
       // 모듈 자체가 못 뜬 경우(인터넷 끊김 · three.js CDN 막힘 등) — 20초 지나도 그대로면 안내
-      setTimeout(function () { var el = document.getElementById('loading'); if (el && !el.className) EDITOR_FAIL('20초가 지나도 다 못 불러왔어요', 'three.js를 인터넷(cdn.jsdelivr.net)에서 받아요 — 인터넷 연결을 확인하고 새로 고침(Ctrl+F5) 해 주세요'); }, 20000);
+      setTimeout(function () { var el = document.getElementById('loading'); if (el && !el.className) EDITOR_FAIL('20초가 지나도 다 못 불러왔어요', 'three.js' + (window.EDITOR_ONLINE ? ' · 게임 파일(GitHub)' : '') + '을 인터넷에서 받아요 — 인터넷 연결을 확인하고 새로 고침(Ctrl+F5) 해 주세요'); }, 20000);
     }
     </script>
     <div id="info"></div>
@@ -141,15 +137,19 @@
 </div>
 
 <script type="module">
-if (window.EDITOR_NO_SERVER) await new Promise(() => {}); // 웹 서버가 아님 — 안내는 위 일반 script가 띄움 (여기서 멈춤 · 오류 없음)
-const step = t => { const el = document.getElementById('loading'); if (el && !el.className) el.firstChild.textContent = t; };
+const ONLINE = !!window.EDITOR_ONLINE; // 미리보기 창 — GitHub 파일로 불러옴
+const step = t => { const el = document.getElementById('loading'); if (el && !el.className) el.firstChild.textContent = (ONLINE ? '[GitHub 파일] ' : '') + t; };
 const need = (p, what, hint) => p.catch(e => { EDITOR_FAIL(what + ' — ' + (e && e.message || e), hint); throw e; });
 step('three.js 불러오는 중… (인터넷)');
 const NET = 'three.js를 인터넷(cdn.jsdelivr.net)에서 받아요 — 인터넷 연결을 확인하고 새로 고침(Ctrl+F5) 해 주세요';
 const [THREE, { GLTFLoader }, SkeletonUtils, { OrbitControls }] = await need(Promise.all([import('three'), import('three/addons/loaders/GLTFLoader.js'), import('three/addons/utils/SkeletonUtils.js'), import('three/addons/controls/OrbitControls.js')]), 'three.js를 못 받았어요', NET);
-const ROOT = new URL('../', location.href);
-const HERE = '게임 폴더 안 tools/motion_editor.html로 열었는지 확인해 주세요 (지금 주소: ' + location.pathname + ')';
-const { SD_FACES, buildFaceGeometry } = await need(import(new URL('faces.js', ROOT).href), 'faces.js를 못 찾았어요', HERE);
+const ROOT = ONLINE ? new URL(window.EDITOR_ONLINE_ROOT) : new URL('../', location.href);
+window.EDITOR_ROOT = ROOT.href;
+const HERE = ONLINE ? '미리보기 창에선 GitHub(' + ROOT.href + ')에서 받아요 — 인터넷 연결을 확인하거나, 게임 폴더를 웹 서버로 열어 주세요 (Live Server · python3 -m http.server 8080)'
+  : '게임 폴더 안 tools/motion_editor.html로 열었는지 확인해 주세요 (지금 주소: ' + location.pathname + ')';
+// faces.js: 웹 서버면 그대로 import · GitHub 파일은 글자(text/plain)로 오므로 받아서 Blob 모듈로 import
+const facesUrl = ONLINE ? await need(fetch(new URL('faces.js', ROOT), { cache: 'no-cache' }).then(r => { if (!r.ok) throw new Error('faces.js ' + r.status); return r.text(); }).then(t => URL.createObjectURL(new Blob([t], { type: 'text/javascript' }))), 'faces.js를 못 받았어요', HERE) : new URL('faces.js', ROOT).href;
+const { SD_FACES, buildFaceGeometry } = await need(import(facesUrl), 'faces.js를 못 찾았어요', HERE);
 // 게임 파일을 그대로 씀 (03_player_model · 03_player_glb · 10_tackle_shot의 몸 돌림 부분) → 미리보기 = 게임과 같은 동작
 step('선수 모델 · 동작 파일 불러오는 중… (약 5MB)');
 const gltf = new GLTFLoader();
@@ -338,9 +338,11 @@ function save() {
 function status() {
   const nv = Object.keys(cur.values).length, nr = Object.keys(cur.remap).length;
   document.getElementById('status').innerHTML = `바꾼 값 <b>${nv}</b>개 · 바꾼 상황 <b>${nr}</b>개 · ${saveT < 0 ? '<span style="color:var(--warn)">자동 저장 실패</span>' : saveT ? '자동 저장됨 ' + new Date(saveT).toLocaleTimeString() : '자동 저장 (이 브라우저)'}`
-    + ` · ${cur.apply ? '<b>이 브라우저 게임에 적용 중</b> (motions.json 대신)' : '게임은 motions.json을 씀'}`;
+    + (window.EDITOR_ONLINE ? ' · <span style="color:var(--warn)">미리보기 창 — GitHub에 올라간 게임 파일(main)로 보는 중 · 게임에 쓰려면 「motions.json 내보내기」</span>'
+      : ` · ${cur.apply ? '<b>이 브라우저 게임에 적용 중</b> (motions.json 대신)' : '게임은 motions.json을 씀'}`);
   document.getElementById('apply').checked = cur.apply;
   document.getElementById('applyLbl').classList.toggle('live', cur.apply);
+  document.getElementById('applyLbl').hidden = !!window.EDITOR_ONLINE; // 미리보기 창은 게임과 저장소가 달라 바로 적용이 안 됨
 }
 const fmt = (v, st) => { const d = st >= 1 ? 0 : st >= 0.1 ? 1 : st >= 0.01 ? 2 : 3; return (+v).toFixed(d); };
 function setVal(path, v) {
@@ -406,14 +408,34 @@ body.addEventListener('click', e => {
 });
 document.getElementById('tabs').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { tab = b.dataset.t; render(); } });
 document.getElementById('apply').addEventListener('change', e => { cur.apply = e.target.checked; save(); });
-document.getElementById('resetAll').addEventListener('click', () => { if (!confirm('바꾼 값 · 상황을 모두 기본값으로 되돌릴까요?')) return; cur.values = {}; cur.remap = {}; applyAll(); save(); render(); });
+document.getElementById('resetAll').addEventListener('click', () => { let ok = true; try { ok = confirm('바꾼 값 · 상황을 모두 기본값으로 되돌릴까요?'); } catch (e) { ok = true; } if (!ok && !window.EDITOR_ONLINE) return; /* 미리보기 창은 확인 창이 막혀 바로 false가 나올 수 있음 */ cur.values = {}; cur.remap = {}; applyAll(); save(); render(); });
 document.getElementById('export').addEventListener('click', () => {
   const vals = Object.fromEntries(Object.keys(cur.values).sort().map(k => [k, cur.values[k]]));
   const out = { type: 'APEX_MOTIONS', version: 1, note: 'tools/motion_editor.html이 만든 파일 — 게임 폴더 맨 위에 motions.json으로 두면 게임이 읽음 (겉모습만)', values: vals, remap: cur.remap };
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([JSON.stringify(out, null, 2) + '\n'], { type: 'application/json' }));
   a.download = 'motions.json'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  if (window.EDITOR_ONLINE) showText(JSON.stringify(out, null, 2) + '\n'); // 미리보기 창은 내려받기가 막힐 수 있어 내용도 보여 줌
 });
+// 내려받기가 안 될 때 — 내용을 보여 주고 복사 (게임 폴더 맨 위 motions.json에 붙여 넣기)
+function showText(txt) {
+  let box = document.getElementById('textBox');
+  if (!box) {
+    box = document.createElement('div'); box.id = 'textBox';
+    box.style.cssText = 'position:fixed;inset:0;z-index:50;background:rgba(2,6,23,.75);display:grid;place-items:center;padding:20px';
+    box.innerHTML = '<div style="background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px;width:min(640px,100%);display:grid;gap:8px">'
+      + '<b>motions.json 내용</b><div style="font-size:12.5px;color:var(--muted)">내려받기가 안 됐으면 아래 내용을 복사해 게임 폴더 맨 위 motions.json에 붙여 넣으세요</div>'
+      + '<textarea readonly style="height:300px;font:12px/1.4 monospace;background:#0b1222;color:#e2e8f0;border:1px solid var(--line);border-radius:8px;padding:8px"></textarea>'
+      + '<div class="row" style="justify-content:flex-end"><button data-k="copy" class="pri">복사</button><button data-k="close">닫기</button></div></div>';
+    box.addEventListener('click', e => {
+      const k = e.target.dataset?.k; const ta = box.querySelector('textarea');
+      if (k === 'copy') { ta.select(); let ok = false; try { ok = document.execCommand('copy'); } catch (er) { ok = false; } if (!ok) navigator.clipboard?.writeText(ta.value).catch(() => {}); e.target.textContent = '복사했어요'; }
+      if (k === 'close' || e.target === box) box.remove();
+    });
+    document.body.appendChild(box);
+  }
+  box.querySelector('textarea').value = txt;
+}
 const fileIn = document.getElementById('file');
 document.getElementById('import').addEventListener('click', () => fileIn.click());
 async function loadObj(o, from) {
@@ -425,7 +447,8 @@ async function loadObj(o, from) {
 }
 fileIn.addEventListener('change', async () => { const f = fileIn.files[0]; if (!f) return; try { await loadObj(JSON.parse(await f.text()), f.name); } catch (e) { alert('파일을 읽지 못했어요: ' + e.message); } fileIn.value = ''; });
 // 처음 열 때 이 브라우저에 저장된 값이 없으면 게임 폴더의 motions.json을 시작값으로
-if (!localStorage.getItem(LS_KEY)) fetch('../motions.json', { cache: 'no-cache' }).then(r => r.ok ? r.json() : null).then(o => { if (o && (Object.keys(o.values || {}).length || Object.keys(o.remap || {}).length)) loadObj(o, 'motions.json'); }).catch(() => {});
+let lsEmpty = true; try { lsEmpty = !localStorage.getItem(LS_KEY); } catch (e) { /* 미리보기 창은 저장소를 막기도 함 */ }
+if (lsEmpty) fetch(new URL('motions.json', EDITOR_ROOT), { cache: 'no-cache' }).then(r => r.ok ? r.json() : null).then(o => { if (o && (Object.keys(o.values || {}).length || Object.keys(o.remap || {}).length)) loadObj(o, 'motions.json'); }).catch(() => {});
 applyAll(); render(); status();
 
 // ===================== 3D 미리보기 =====================
