@@ -79,7 +79,8 @@
     // 웹 서버 주소(http · https)가 아니면(파일 더블클릭 file:// · 앱/에디터 미리보기 about:srcdoc 등) 옆 파일을 못 읽음
     // → GitHub에 올라간 게임 파일(공개 저장소 main, EDITOR_ONLINE_ROOT)로 대신 불러옴 — 인터넷 필요
     window.EDITOR_ONLINE_ROOT = 'https://raw.githubusercontent.com/jseohyeon0121/APEX_FOOTBALL/main/';
-    window.EDITOR_ONLINE = !/^https?:$/.test(location.protocol);
+    window.EDITOR_ARTIFACT = !!window.EDITOR_ARTIFACT; // Claude 앱 「아티팩트」로 올린 판 (tools/make_motion_artifact.py가 켬) — 게임 파일이 페이지 옆에 같이 올라감
+    window.EDITOR_ONLINE = !window.EDITOR_ARTIFACT && !/^https?:$/.test(location.protocol);
     if (window.EDITOR_ONLINE) document.getElementById('loading').firstChild.textContent = '미리보기 창이라 GitHub에 올라간 게임 파일로 불러오는 중…';
     {
       window.addEventListener('error', function (e) { if (e.message) EDITOR_FAIL(e.message + (e.filename ? ' — ' + e.filename.split('/').slice(-2).join('/') + ':' + e.lineno : '')); });
@@ -143,7 +144,7 @@ const need = (p, what, hint) => p.catch(e => { EDITOR_FAIL(what + ' — ' + (e &
 step('three.js 불러오는 중… (인터넷)');
 const NET = 'three.js를 인터넷(cdn.jsdelivr.net)에서 받아요 — 인터넷 연결을 확인하고 새로 고침(Ctrl+F5) 해 주세요';
 const [THREE, { GLTFLoader }, SkeletonUtils, { OrbitControls }] = await need(Promise.all([import('three'), import('three/addons/loaders/GLTFLoader.js'), import('three/addons/utils/SkeletonUtils.js'), import('three/addons/controls/OrbitControls.js')]), 'three.js를 못 받았어요', NET);
-const ROOT = ONLINE ? new URL(window.EDITOR_ONLINE_ROOT) : new URL('../', location.href);
+const ROOT = ONLINE ? new URL(window.EDITOR_ONLINE_ROOT) : window.EDITOR_ARTIFACT ? new URL('./', document.baseURI) : new URL('../', location.href);
 window.EDITOR_ROOT = ROOT.href;
 const HERE = ONLINE ? '미리보기 창에선 GitHub(' + ROOT.href + ')에서 받아요 — 인터넷 연결을 확인하거나, 게임 폴더를 웹 서버로 열어 주세요 (Live Server · python3 -m http.server 8080)'
   : '게임 폴더 안 tools/motion_editor.html로 열었는지 확인해 주세요 (지금 주소: ' + location.pathname + ')';
@@ -153,7 +154,7 @@ const { SD_FACES, buildFaceGeometry } = await need(import(facesUrl), 'faces.js�
 // 게임 파일을 그대로 씀 (03_player_model · 03_player_glb · 10_tackle_shot의 몸 돌림 부분) → 미리보기 = 게임과 같은 동작
 step('선수 모델 · 동작 파일 불러오는 중… (약 5MB)');
 const gltf = new GLTFLoader();
-const [player, anims] = await Promise.all(['apex_player.glb', 'apex_anims.glb'].map(f => need(gltf.loadAsync(new URL('assets/models/' + f, ROOT).href), 'assets/models/' + f + ' 를 못 불러왔어요', HERE)));
+const [player, anims] = await Promise.all(['apex_player.glb', 'apex_anims.glb'].map(f => need(gltf.loadAsync(new URL('assets/models/' + f + (window.EDITOR_ARTIFACT ? '.wasm' : ''), ROOT).href) /* 아티팩트는 .glb 파일 종류를 안 올려 줘서 이름 끝에 .wasm(내용은 그대로 glb) */, 'assets/models/' + f + ' 를 못 불러왔어요', HERE)));
 step('게임 동작 코드 불러오는 중…');
 const get = f => fetch(new URL(f, ROOT), { cache: 'no-cache' }).then(r => { if (!r.ok) throw new Error(f + ' ' + r.status); return r.text(); });
 const [mdl, glb, tk] = await need(Promise.all(['js/03_player_model.js', 'js/03_player_glb.js', 'js/10_tackle_shot.js'].map(get)), '게임 파일을 못 읽었어요', HERE);
@@ -333,16 +334,48 @@ function applyAll() {
 let saveT = 0;
 function save() {
   try { localStorage.setItem(LS_KEY, JSON.stringify(cur)); saveT = Date.now(); } catch (e) { saveT = -1; }
+  if (window.EDITOR_ARTIFACT) dbSave();
   status();
+}
+// ===================== 아티팩트(Claude 앱) — 값을 Claude 저장소(db)에 저장 → Claude가 읽어 게임 motions.json에 넣음 =====================
+const DB_DOC = 'motions/current';
+let dbRef = null, dbT = 0, dbState = window.EDITOR_ARTIFACT ? '저장소 연결 중…' : '', dbTimer = 0, dbBusy = false, dbAgain = false;
+function dbSave() {
+  if (!dbRef) return;
+  clearTimeout(dbTimer); dbTimer = setTimeout(dbWrite, 600); // 슬라이더를 끄는 동안 한 번에 모아 저장
+}
+async function dbWrite() {
+  if (dbBusy) { dbAgain = true; return; }
+  dbBusy = true;
+  try {
+    const vals = Object.fromEntries(Object.keys(cur.values).sort().map(k => [k, cur.values[k]]));
+    await dbRef.set({ type: 'APEX_MOTIONS', version: 1, values: vals, remap: { ...cur.remap }, savedAt: Date.now() });
+    dbT = Date.now(); dbState = '';
+  } catch (e) { dbState = 'Claude 저장소에 저장 실패 (' + (e && (e.code || e.message) || e) + ') — 「motions.json 내보내기」로 복사해 두세요'; }
+  dbBusy = false; status();
+  if (dbAgain) { dbAgain = false; dbWrite(); }
+}
+async function dbInit() {
+  const timer = setTimeout(() => { if (!dbRef) { dbState = 'Claude 저장소에 연결 못 함 — 이 브라우저에만 저장돼요'; status(); } }, 10000);
+  try {
+    const db = await window.claude?.use?.('db');
+    if (!db) { clearTimeout(timer); dbState = 'Claude 저장소를 못 써요 (로그인 · 권한) — 이 브라우저에만 저장돼요'; status(); return; }
+    const ref = db.doc(DB_DOC), snap = await ref.get();
+    clearTimeout(timer); dbRef = ref; dbState = '';
+    const o = snap.exists ? snap.data() : null;
+    if (o && (Object.keys(o.values || {}).length || Object.keys(o.remap || {}).length)) { loadObj(o, 'Claude 저장소', true); dbT = o.savedAt || 0; }
+    status();
+  } catch (e) { clearTimeout(timer); dbState = 'Claude 저장소 오류 (' + (e && (e.code || e.message) || e) + ') — 이 브라우저에만 저장돼요'; status(); }
 }
 function status() {
   const nv = Object.keys(cur.values).length, nr = Object.keys(cur.remap).length;
   document.getElementById('status').innerHTML = `바꾼 값 <b>${nv}</b>개 · 바꾼 상황 <b>${nr}</b>개 · ${saveT < 0 ? '<span style="color:var(--warn)">자동 저장 실패</span>' : saveT ? '자동 저장됨 ' + new Date(saveT).toLocaleTimeString() : '자동 저장 (이 브라우저)'}`
-    + (window.EDITOR_ONLINE ? ' · <span style="color:var(--warn)">미리보기 창 — GitHub에 올라간 게임 파일(main)로 보는 중 · 게임에 쓰려면 「motions.json 내보내기」</span>'
+    + (window.EDITOR_ARTIFACT ? (dbState ? ` · <span style="color:var(--warn)">${dbState}</span>` : ` · <b style="color:var(--acc)">Claude 저장소에 저장됨${dbT ? ' ' + new Date(dbT).toLocaleTimeString() : ''}</b> — 다 고친 뒤 Claude에게 「모션 편집기 값 게임에 넣어줘」라고 말하면 게임 motions.json에 넣어요`)
+      : window.EDITOR_ONLINE ? ' · <span style="color:var(--warn)">미리보기 창 — GitHub에 올라간 게임 파일(main)로 보는 중 · 게임에 쓰려면 「motions.json 내보내기」</span>'
       : ` · ${cur.apply ? '<b>이 브라우저 게임에 적용 중</b> (motions.json 대신)' : '게임은 motions.json을 씀'}`);
   document.getElementById('apply').checked = cur.apply;
   document.getElementById('applyLbl').classList.toggle('live', cur.apply);
-  document.getElementById('applyLbl').hidden = !!window.EDITOR_ONLINE; // 미리보기 창은 게임과 저장소가 달라 바로 적용이 안 됨
+  document.getElementById('applyLbl').hidden = !!(window.EDITOR_ONLINE || window.EDITOR_ARTIFACT); // 미리보기 창은 게임과 저장소가 달라 바로 적용이 안 됨
 }
 const fmt = (v, st) => { const d = st >= 1 ? 0 : st >= 0.1 ? 1 : st >= 0.01 ? 2 : 3; return (+v).toFixed(d); };
 function setVal(path, v) {
@@ -408,14 +441,15 @@ body.addEventListener('click', e => {
 });
 document.getElementById('tabs').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { tab = b.dataset.t; render(); } });
 document.getElementById('apply').addEventListener('change', e => { cur.apply = e.target.checked; save(); });
-document.getElementById('resetAll').addEventListener('click', () => { let ok = true; try { ok = confirm('바꾼 값 · 상황을 모두 기본값으로 되돌릴까요?'); } catch (e) { ok = true; } if (!ok && !window.EDITOR_ONLINE) return; /* 미리보기 창은 확인 창이 막혀 바로 false가 나올 수 있음 */ cur.values = {}; cur.remap = {}; applyAll(); save(); render(); });
+document.getElementById('resetAll').addEventListener('click', () => { let ok = true; try { ok = confirm('바꾼 값 · 상황을 모두 기본값으로 되돌릴까요?'); } catch (e) { ok = true; } if (!ok && !window.EDITOR_ONLINE && !window.EDITOR_ARTIFACT) return; /* 미리보기 창은 확인 창이 막혀 바로 false가 나올 수 있음 */ cur.values = {}; cur.remap = {}; applyAll(); save(); render(); });
 document.getElementById('export').addEventListener('click', () => {
   const vals = Object.fromEntries(Object.keys(cur.values).sort().map(k => [k, cur.values[k]]));
   const out = { type: 'APEX_MOTIONS', version: 1, note: 'tools/motion_editor.html이 만든 파일 — 게임 폴더 맨 위에 motions.json으로 두면 게임이 읽음 (겉모습만)', values: vals, remap: cur.remap };
+  if (window.EDITOR_ARTIFACT) { showText(JSON.stringify(out, null, 2) + '\n'); return; } // 아티팩트는 내려받기가 막혀 있음 — 내용 복사 창만
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([JSON.stringify(out, null, 2) + '\n'], { type: 'application/json' }));
   a.download = 'motions.json'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-  if (window.EDITOR_ONLINE) showText(JSON.stringify(out, null, 2) + '\n'); // 미리보기 창은 내려받기가 막힐 수 있어 내용도 보여 줌
+  if (window.EDITOR_ONLINE || window.EDITOR_ARTIFACT) showText(JSON.stringify(out, null, 2) + '\n'); // 미리보기 창은 내려받기가 막힐 수 있어 내용도 보여 줌
 });
 // 내려받기가 안 될 때 — 내용을 보여 주고 복사 (게임 폴더 맨 위 motions.json에 붙여 넣기)
 function showText(txt) {
@@ -436,20 +470,23 @@ function showText(txt) {
   }
   box.querySelector('textarea').value = txt;
 }
+// 알림 — 아티팩트 · 미리보기 창은 alert가 무시되므로 상태 줄에도 보여 줌
+function note(m) { status(); const el = document.createElement('span'); el.style.color = 'var(--warn)'; el.textContent = ' · ' + m; document.getElementById('status').appendChild(el); try { if (!window.EDITOR_ARTIFACT) alert(m); } catch (e) { /* 막힘 */ } }
 const fileIn = document.getElementById('file');
 document.getElementById('import').addEventListener('click', () => fileIn.click());
-async function loadObj(o, from) {
-  if (!o || typeof o !== 'object' || (o.type && o.type !== 'APEX_MOTIONS')) { alert('모션 파일(motions.json)이 아니에요'); return; }
+async function loadObj(o, from, noDb) {
+  if (!o || typeof o !== 'object' || (o.type && o.type !== 'APEX_MOTIONS')) { note('모션 파일(motions.json)이 아니에요'); return; }
   const vals = {}; for (const [k, v] of Object.entries(o.values || {})) if (k in DEF && typeof v === 'number' && Number.isFinite(v)) vals[k] = v;
   const rm = {}; for (const [k, v] of Object.entries(o.remap || {})) if (typeof v === 'string' && CM[v] && SITS.some(s => s[0] === k)) rm[k] = v;
-  cur.values = vals; cur.remap = rm; applyAll(); save(); render();
+  cur.values = vals; cur.remap = rm; applyAll(); if (noDb) { const r = dbRef; dbRef = null; save(); dbRef = r; } else save(); render();
   document.getElementById('status').insertAdjacentHTML('beforeend', ` · ${from}에서 불러옴`);
 }
-fileIn.addEventListener('change', async () => { const f = fileIn.files[0]; if (!f) return; try { await loadObj(JSON.parse(await f.text()), f.name); } catch (e) { alert('파일을 읽지 못했어요: ' + e.message); } fileIn.value = ''; });
+fileIn.addEventListener('change', async () => { const f = fileIn.files[0]; if (!f) return; try { await loadObj(JSON.parse(await f.text()), f.name); } catch (e) { note('파일을 읽지 못했어요: ' + e.message); } fileIn.value = ''; });
 // 처음 열 때 이 브라우저에 저장된 값이 없으면 게임 폴더의 motions.json을 시작값으로
 let lsEmpty = true; try { lsEmpty = !localStorage.getItem(LS_KEY); } catch (e) { /* 미리보기 창은 저장소를 막기도 함 */ }
 if (lsEmpty) fetch(new URL('motions.json', EDITOR_ROOT), { cache: 'no-cache' }).then(r => r.ok ? r.json() : null).then(o => { if (o && (Object.keys(o.values || {}).length || Object.keys(o.remap || {}).length)) loadObj(o, 'motions.json'); }).catch(() => {});
 applyAll(); render(); status();
+if (window.EDITOR_ARTIFACT) dbInit();
 
 // ===================== 3D 미리보기 =====================
 const view = document.getElementById('view');
