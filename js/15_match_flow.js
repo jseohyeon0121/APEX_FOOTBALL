@@ -336,7 +336,8 @@ function coinToss(kind, done, pre = null) {
   st.t2 = setTimeout(finish, COIN_TOSS.flipMs + COIN_TOSS.showMs);
 }
 window.addEventListener('keydown', e => {
-  if (!coinState || (e.code !== 'Space' && e.code !== 'Enter')) return;
+  const c = keyCodeOf(e.code); // 키 설정을 바꿨으면 바뀐 키로
+  if (!coinState || (c !== 'Space' && c !== 'Enter')) return;
   e.preventDefault(); e.stopImmediatePropagation();
   coinState.finish();
 }, true);

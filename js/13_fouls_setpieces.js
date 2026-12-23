@@ -718,15 +718,16 @@ function beginSetpiece(type, teamBlue, x, z, opts = {}) {
 
   const label = SETPIECE_LABEL[type] || type;
   setpieceHint.style.display = 'block';
+  const K = keyDisp; // 키 설정을 바꿨으면 바뀐 키 이름으로
   let hint = `${teamName(teamBlue)} ${label}${setpiece.indirect ? ' (간접)' : ''}`;
   if (teamBlue) {
-    if (type === 'throw') hint += ' — 방향키로 받을 선수 · S 짧게(16m) / A 길게(26m)';
-    else if (type === 'corner') hint += ' — ←→ 조준 · A 띄우기 / S 패스 / D 슛';
-    else if (type === 'goalkick') hint += ' — S/A/W/D';
-    else if (type === 'freekick') hint += ' — ←→ 조준 · A 띄우기 / S 패스 / D 슛';
-    else if (type === 'penalty') hint += ' — 방향키 + D로 슛';
+    if (type === 'throw') hint += ` — 방향키로 받을 선수 · ${K('KeyS')} 짧게(16m) / ${K('KeyA')} 길게(26m)`;
+    else if (type === 'corner') hint += ` — ${K('ArrowLeft')}${K('ArrowRight')} 조준 · ${K('KeyA')} 띄우기 / ${K('KeyS')} 패스 / ${K('KeyD')} 슛`;
+    else if (type === 'goalkick') hint += ` — ${['KeyS', 'KeyA', 'KeyW', 'KeyD'].map(K).join('/')}`;
+    else if (type === 'freekick') hint += ` — ${K('ArrowLeft')}${K('ArrowRight')} 조준 · ${K('KeyA')} 띄우기 / ${K('KeyS')} 패스 / ${K('KeyD')} 슛`;
+    else if (type === 'penalty') hint += ` — 방향키 + ${K('KeyD')}로 슛`;
   }
-  if (type === 'penalty') hint = teamBlue ? '방향키 + D 슛' : (userGkInPens() ? '방향키 + D 다이빙' : '');
+  if (type === 'penalty') hint = teamBlue ? `방향키 + ${K('KeyD')} 슛` : (userGkInPens() ? `방향키 + ${K('KeyD')} 다이빙` : '');
   setpieceHint.textContent = hint;
   if (type === 'penalty' && !hint) setpieceHint.style.display = 'none';
   if (type === 'corner' || type === 'freekick') pointSetAimAtGoal(teamBlue, type === 'freekick' ? ball : taker);

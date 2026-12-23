@@ -173,7 +173,9 @@
             <div class="card-h"><span>공지사항</span><span>📣</span></div>
             <div class="card-b">
               <ul>
-            <li>🎬 모션 편집기를 Claude 앱 안에서 바로 열어 고칠 수 있게 됨 — 바꾼 값은 자동 저장, Claude에게 말하면 게임에 들어감</li>
+            <li>⚽ 모든 슛이 '달리며 차기' 동작으로 — 서서 찰 땐 게이지를 모으는 동안 한두 걸음 도움닫기 (공 나가는 타이밍 · 조준은 그대로)</li>
+            <li>⌨ 모든 조작 키를 설정에서 바꿀 수 있음 — 이동 · 태클 · 선수 교체 · 이름표 · 연출 넘기기까지 · 겹치면 확인 · 「기본값으로 되돌리기」 (Esc는 고정)</li>
+            <li>📖 가이드 · 조작 튜토리얼 · 세트피스 안내도 바꾼 키로 표시</li>
           </ul>
             </div>
           </div>
@@ -318,7 +320,7 @@
       <div class="set-held">지금 눌려 있는 키: <b id="set-held">없음</b></div>
       <div class="set-note" id="set-keymsg"></div>
       <div class="set-note">키보드에 따라 여러 키를 동시에 누르면 일부 키가 컴퓨터로 안 들어가요 (예: → + ↑ + D). 위 칸에 실제로 다 보이는지 눌러서 확인하고, 안 보이면 그 키를 다른 키로 바꾸세요.</div>
-      <div class="set-btns"><button type="button" class="btn ghost" id="btn-keys-reset">키 기본값</button><button type="button" class="btn ghost" id="btn-set-test">소리 테스트</button><button type="button" class="btn" id="btn-set-close">닫기</button></div>
+      <div class="set-btns"><button type="button" class="btn ghost" id="btn-keys-reset">기본값으로 되돌리기</button><button type="button" class="btn ghost" id="btn-set-test">소리 테스트</button><button type="button" class="btn" id="btn-set-close">닫기</button></div>
     </div>
   </div>
   <div id="pause">
@@ -398,8 +400,8 @@
         <div class="g-sec">수비</div>
         <table>
           <tr><td>선입력 (다이렉트)</td><td>패스가 오는 중에 슛 · 패스 키를 미리 눌렀다 떼면 받자마자 바로 찬다. 다이렉트 슛은 잡고 찰 때보다 덜 정확 (발리슛 능력치가 좋을수록 정확)</td></tr>
-          <tr><td><kbd>S</kbd> (수비 중)</td><td>스탠딩 태클 — 짧고 정확, 실패하면 잠깐 다시 못 함</td></tr>
-          <tr><td><kbd>D</kbd> (수비 중)</td><td>슬라이딩 태클 — 멀리 닿지만 실패하면 넘어지고 뒤에서 하면 파울 위험</td></tr>
+          <tr><td><kbd data-ka="tackleStand">S</kbd> (수비 중)</td><td>스탠딩 태클 — 짧고 정확, 실패하면 잠깐 다시 못 함</td></tr>
+          <tr><td><kbd data-ka="tackleSlide">D</kbd> (수비 중)</td><td>슬라이딩 태클 — 멀리 닿지만 실패하면 넘어지고 뒤에서 하면 파울 위험</td></tr>
           <tr><td>정면에서 붙기</td><td>공 가진 상대 앞쪽으로 붙으면 공을 뺏음 (뒤에서는 못 뺏고 파울 위험)</td></tr>
           <tr><td><kbd>E</kbd> + 방향키</td><td>빠르게 따라붙기</td></tr>
         </table>

@@ -122,11 +122,7 @@ const CT_STEPS = [
 ];
 let ctMode = false;
 const ct = { step: 0, mis: 0, t: 0, wait: 0, done: 0, wp: 0, mates: [], me: null, last: null, knocked: false, meshes: [] };
-const ctKeyPhys = code => { // 키 설정을 바꿨으면 실제 누를 키 이름으로
-  const a = KEY_ACTIONS.find(x => x[2] === code);
-  const km = Object.assign({}, KEY_DEFAULT, settings.keymap || {});
-  return keyName(a ? km[a[0]] : code);
-};
+const ctKeyPhys = code => keyDisp(code); // 키 설정을 바꿨으면 실제 누를 키 이름으로
 function ctMarker(x, z, color = 0xfacc15, r = 1.1) {
   const m = new THREE.Mesh(new THREE.TorusGeometry(r, 0.09, 6, 28), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.9 }));
   m.rotation.x = Math.PI / 2; m.position.set(x, 0.06, z); scene.add(m); ct.meshes.push(m); return m;
@@ -226,7 +222,7 @@ function ctRender() {
   const S = CT_STEPS[ct.step];
   const total = CT_STEPS.reduce((a, s) => a + s.missions.length, 0), doneN = CT_STEPS.slice(0, ct.step).reduce((a, s) => a + s.missions.length, 0) + ct.mis;
   hud.innerHTML = `<div class="ct-top"><div class="ct-steps">${CT_STEPS.map((s, i) => `<span class="${i < ct.step ? 'ok' : i === ct.step ? 'on' : ''}">${i + 1}. ${s.title}</span>`).join('')}</div>
-    <div class="ct-mis">${ct.done > 0 ? '<span class="ct-ok">✔ 성공!</span>' : `<span class="ct-n">미션 ${ct.mis + 1}/${S.missions.length}</span> ${S.missions[ct.mis]}`}</div>
+    <div class="ct-mis">${ct.done > 0 ? '<span class="ct-ok">✔ 성공!</span>' : `<span class="ct-n">미션 ${ct.mis + 1}/${S.missions.length}</span> ${keyRelabel(S.missions[ct.mis])}`}</div>
     <div class="ct-bar"><i style="width:${Math.round(doneN / total * 100)}%"></i></div>
     <button type="button" class="ct-skip" id="ct-skip">튜토리얼 끝내기</button></div>
     <div class="ct-keys">${S.keys.map(([codes, label]) => `<div class="ct-k"><div class="ct-caps">${codes.map(c => `<kbd data-k="${c}">${ctKeyPhys(c)}</kbd>`).join('')}</div><span>${label}</span></div>`).join('')}</div>`;
@@ -264,7 +260,7 @@ function ctEvent(type, v) {
     const S = CT_STEPS[ct.step];
     if (S.id === 'shoot' && v) {
       const a = ct.last?.action, ok = [a === 'shoot' || a === 'finesse' || a === 'power', a === 'shoot' && ct.last.side, a === 'finesse', a === 'power'][ct.mis];
-      if (ok) ctPass(); else showMsg(['', '↑ 또는 ↓를 누른 채 D로 차 보세요', 'Z를 누른 채 D로 감아차기!', 'F를 누른 채 D → 초록에서 D!'][ct.mis] || '다시!', 1600);
+      if (ok) ctPass(); else { const K = keyDisp; showMsg(['', `${K('ArrowUp')} 또는 ${K('ArrowDown')}를 누른 채 ${K('KeyD')}로 차 보세요`, `${K('KeyZ')}를 누른 채 ${K('KeyD')}로 감아차기!`, `${K('KeyF')}를 누른 채 ${K('KeyD')} → 초록에서 ${K('KeyD')}!`][ct.mis] || '다시!', 1600); }
     }
     ct.wait = CT.resetF;
   } else if (type === 'out') { if (!ct.done) showMsg('다시 해 봐요!', 1000); ct.wait = 50; phase = 'fk_wait'; }

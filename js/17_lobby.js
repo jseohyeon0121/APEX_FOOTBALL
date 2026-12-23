@@ -227,7 +227,7 @@ function lobbyKick(kind, power, hold = 0) {
 // 로비에서는 방향키 · D로 페이지가 움직이거나 버튼이 눌리지 않게
 window.addEventListener('keydown', ev => {
   if (!lobbyCtlOn()) return;
-  if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'KeyD'].includes(ev.code)) ev.preventDefault();
+  if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'KeyD', 'Space', 'Tab'].includes(keyCodeOf(ev.code)) || ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(ev.code)) ev.preventDefault();
 }, true);
 
 function crestSvg(css, letter) {

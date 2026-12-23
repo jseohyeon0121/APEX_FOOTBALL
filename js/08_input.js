@@ -4,51 +4,121 @@
 'use strict';
 // ===== 입력 =====
 // 조작 키 바꾸기: 실제 누른 키(물리 키) → 게임 안의 기본 키 이름으로 바꿔서 처리
+// 바꿀 수 있는 키 전체 (사용자 요청 '모든 게임 조작키 편집') — [동작 id, 이름, 기본 키(= 게임 코드가 보는 키 이름), 설명, 묶음]
+//  묶음 'def'(수비 태클) 키는 공을 가졌을 때만 쓰는 키(슛 · 짧은 패스 · 로빙 · 스루)와 겹쳐도 됨 (예전처럼 S · D 같이 씀)
 const KEY_ACTIONS = [
-  ['shoot', '슛', 'KeyD'], ['ground', '짧은 패스', 'KeyS'], ['lob', '로빙 패스', 'KeyA'], ['through', '스루 패스', 'KeyW'],
-  ['sprint', '질주', 'KeyE'], ['power', '파워 슛 (+슛)', 'KeyF'], ['modZ', '감아차기·긴 패스 (Z)', 'KeyZ'], ['modQ', '로빙 스루 (Q)', 'KeyQ'],
-  ['knock', '치고 달리기', 'ShiftLeft'],
+  ['up', '위로 이동', 'ArrowUp', '슛 구석 · 프리킥 높이 · 승부차기 순서 고르기도'], ['down', '아래로 이동', 'ArrowDown', '슛 구석 · 프리킥 높이 · 승부차기 순서 고르기도'],
+  ['left', '왼쪽으로 이동', 'ArrowLeft', '프리킥 · 페널티 조준 · 키퍼 다이빙 방향 · 로비 슛 구석도'], ['right', '오른쪽으로 이동', 'ArrowRight', '프리킥 · 페널티 조준 · 키퍼 다이빙 방향 · 로비 슛 구석도'],
+  ['sprint', '스프린트 (질주)', 'KeyE', '누른 채로 · 수비 때 따라붙기'], ['knock', '치고 달리기', 'ShiftLeft', '달리는 도중'], ['knock2', '치고 달리기 (두 번째 키)', 'ShiftRight', ''],
+  ['ground', '짧은 패스', 'KeyS', '스로인 짧게 · 킥오프 · 파워슛 취소도'], ['modZ', '긴 패스 · 감아차기 (Z)', 'KeyZ', '누른 채 짧은 패스 = 긴 패스 · 누른 채 슛 = 감아차기'],
+  ['lob', '로빙 · 크로스', 'KeyA', '스로인 길게도'], ['through', '스루 패스', 'KeyW', ''], ['modQ', '로빙 스루 (Q)', 'KeyQ', '누른 채 스루 패스'],
+  ['shoot', '슛', 'KeyD', '헤딩 · 파워슛 발사 · 페널티 · 승부차기 키퍼 다이빙 · 승부차기 순서 고르기도'], ['power', '파워슛 (F)', 'KeyF', '누른 채 슛'],
+  ['tackleStand', '스탠딩 태클 (수비 중)', 'KeyS', '', 'def'], ['tackleSlide', '슬라이딩 태클 (수비 중)', 'KeyD', '', 'def'],
+  ['switch', '선수 교체', 'Tab', '프리킥 · 코너킥 땐 키커 바꾸기'], ['kickType', '킥 종류 (프리킥 · 코너킥)', 'KeyC', ''], ['tags', '이름표 전환', 'KeyN', ''],
+  ['skip', '연출 넘기기 · 다음', 'Space', '리플레이 · 킥오프 · 하프타임 · 동전 · 선수팩 · 메뉴 안내 · 경기 전 행사 다음'], ['confirm', '확인 · 전체 넘기기', 'Enter', '경기 전 행사 전체 넘기기 · 승부차기 순서 확정 · 동전 · 메뉴 안내'],
 ];
+// 바꿀 수 없는 키 (사용자 결정: Esc만 고정 · M · F3은 테스트용)
+const KEY_FIXED = [['Escape', '일시정지 · 창 닫기 · 프리킥 연습 끝내기 · 메뉴 안내 건너뛰기'], ['KeyM', '로비에서 7번 = 개발자 모드 (테스트용)'], ['F3', 'AI 디버그 표시 (테스트용)']];
+const KEY_FIXED_CODES = KEY_FIXED.map(([c]) => c);
 const KEY_DEFAULT = Object.fromEntries(KEY_ACTIONS.map(([a, , k]) => [a, k]));
+const KEY_DEF_OK = ['shoot', 'ground', 'lob', 'through']; // 수비 태클 키와 겹쳐도 되는 키 (공을 가졌을 때만 쓰는 키)
+const keyGroupOf = a => KEY_ACTIONS.find(x => x[0] === a)?.[4] || 'play';
+const keyMap = () => Object.assign({}, KEY_DEFAULT, settings.keymap || {});
+/** a와 b가 같은 키를 써도 되는지 */
+const keyShareOk = (a, b) => { const ga = keyGroupOf(a), gb = keyGroupOf(b); if (ga === gb) return false; const play = ga === 'def' ? b : a; return KEY_DEF_OK.includes(play); };
 let phys2log = {};
 function rebuildKeymap() {
   phys2log = {};
-  const km = Object.assign({}, KEY_DEFAULT, settings.keymap || {});
-  for (const [a, , def] of KEY_ACTIONS) phys2log[km[a]] = def;
+  const km = keyMap();
+  for (const [a, , def, , g] of KEY_ACTIONS) if (g !== 'def') phys2log[km[a]] = def;
   // 다른 키로 옮긴 기본 키는 (다른 동작에 쓰이지 않으면) 아무 동작 안 함
-  for (const [a, , def] of KEY_ACTIONS) if (km[a] !== def && !(def in phys2log)) phys2log[def] = 'Unbound_' + def;
+  for (const [a, , def, , g] of KEY_ACTIONS) if (g !== 'def' && km[a] !== def && !(def in phys2log)) phys2log[def] = 'Unbound_' + def;
 }
 const keyCodeOf = code => phys2log[code] || code;
-const keyEv = ev => ({ code: keyCodeOf(ev.code), key: ev.key, repeat: ev.repeat, target: ev.target, preventDefault: () => ev.preventDefault() });
-const keyName = c => ({ ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→', ShiftLeft: '왼 Shift', ShiftRight: '오른 Shift', ControlLeft: '왼 Ctrl', ControlRight: '오른 Ctrl', AltLeft: '왼 Alt', AltRight: '오른 Alt', Space: 'Space', Semicolon: ';', Quote: "'", Comma: ',', Period: '.', Slash: '/', BracketLeft: '[', BracketRight: ']', Backslash: '\\', Minus: '-', Equal: '=' }[c] || c.replace(/^Key|^Digit/, '').replace(/^Numpad/, '숫자패드 '));
+/** 수비 태클 키: 실제 누른 키(물리 키)로 봄 — 'stand' | 'slide' | null */
+const tackleKindOf = phys => { const km = keyMap(); return phys === km.tackleStand ? 'stand' : phys === km.tackleSlide ? 'slide' : null; };
+const keyEv = ev => ({ code: keyCodeOf(ev.code), phys: ev.code, key: ev.key, repeat: ev.repeat, target: ev.target, preventDefault: () => ev.preventDefault() });
+const keyName = c => ({ ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→', ShiftLeft: '왼 Shift', ShiftRight: '오른 Shift', ControlLeft: '왼 Ctrl', ControlRight: '오른 Ctrl', AltLeft: '왼 Alt', AltRight: '오른 Alt', Space: 'Space', Enter: 'Enter', Tab: 'Tab', Escape: 'Esc', Backspace: '←Backspace', CapsLock: 'Caps Lock', Semicolon: ';', Quote: "'", Comma: ',', Period: '.', Slash: '/', BracketLeft: '[', BracketRight: ']', Backslash: '\\', Minus: '-', Equal: '=', Backquote: '`' }[c] || String(c).replace(/^Key|^Digit/, '').replace(/^Numpad/, '숫자패드 '));
+/** 기본 키 이름(게임 코드가 보는 키) → 지금 실제로 누를 키 이름. 동작 id를 줘도 됨 */
+function keyDisp(codeOrAction) {
+  const km = keyMap();
+  if (km[codeOrAction]) return keyName(km[codeOrAction]);
+  const a = KEY_ACTIONS.find(x => x[2] === codeOrAction && x[4] !== 'def');
+  return keyName(a ? km[a[0]] : codeOrAction);
+}
+// 안내 글(가이드 · 튜토리얼 · 힌트)의 키 이름을 바뀐 키로: <kbd>D</kbd> · <b>D</b> · <kbd data-ka="tackleStand">S</kbd>
+const KEY_DISP_DEF = { '↑': 'ArrowUp', '↓': 'ArrowDown', '←': 'ArrowLeft', '→': 'ArrowRight', Shift: 'ShiftLeft', Space: 'Space', Enter: 'Enter', Tab: 'Tab' };
+for (const [, , def] of KEY_ACTIONS) if (/^Key/.test(def)) KEY_DISP_DEF[def.slice(3)] = def;
+function keyRelabel(html) {
+  return String(html).replace(/<(kbd|b)( data-ka="(\w+)")?>([^<]{1,6})<\/\1>/g, (m, tag, at, act, txt) => {
+    if (act) return `<${tag}${at}>${keyDisp(act)}</${tag}>`;
+    const code = KEY_DISP_DEF[txt];
+    return code ? `<${tag}>${keyDisp(code)}</${tag}>` : m;
+  });
+}
+/** 화면 안 안내(가이드 등)를 바뀐 키로 다시 씀 — 원본은 data-keysrc에 둠 */
+function relabelKeysIn(el) {
+  if (!el) return;
+  if (el.dataset.keysrc == null) el.dataset.keysrc = el.innerHTML;
+  el.innerHTML = keyRelabel(el.dataset.keysrc);
+}
+function relabelAllKeys() { relabelKeysIn($('guide')?.querySelector('.g-ctl')); relabelKeysIn($('pshot')?.querySelector('.ps-label')); }
 // 설정 화면: 지금 실제로 눌려 있는 키 표시 (키보드가 동시에 몇 개까지 읽는지 확인용) · 키 바꾸기
 const heldPhys = new Set();
-let keyCapture = null;
+let keyCapture = null, keyAsk = null; // keyAsk = 겹침 확인 중 { a, code, others }
 function showHeld() { const el = $('set-held'); if (el) el.textContent = heldPhys.size ? [...heldPhys].map(keyName).join(' + ') : '없음'; }
+function keySetAndSave(km) { settings.keymap = km; saveSettings(); rebuildKeymap(); relabelAllKeys(); }
+/** 키 바꾸기 적용: 겹치는 동작은 지금 키와 서로 바꿈 */
+function keyApply(a, code) {
+  const km0 = keyMap(), km = { ...km0 }, old = km[a];
+  for (const b of Object.keys(km)) if (b !== a && km[b] === code && !keyShareOk(a, b)) km[b] = old;
+  km[a] = code;
+  // 수비 태클 키가 같이 쓰던 공격 키가 옮겨져 겹치게 되면 태클 키도 그 공격 키를 따라감 (예: 슛을 옮기면 슬라이딩도 같이)
+  const clash = d => Object.keys(km).some(x => x !== d && km[x] === km[d] && !keyShareOk(d, x));
+  for (const [d, , , , g] of KEY_ACTIONS) if (g === 'def' && d !== a && clash(d)) {
+    const partner = Object.keys(km0).find(x => keyGroupOf(x) !== 'def' && km0[x] === km0[d] && km[x] !== km0[x]);
+    if (partner && keyShareOk(d, partner)) km[d] = km[partner];
+  }
+  keySetAndSave(km);
+}
 window.addEventListener('keydown', ev => {
   heldPhys.add(ev.code); showHeld();
   if (!keyCapture) return;
   ev.preventDefault(); ev.stopImmediatePropagation();
   const a = keyCapture; keyCapture = null;
   if (ev.code === 'Escape') { renderKeySettings(); return; }
-  if (/^Arrow|^Tab$|^Escape$|^Space$|^Enter$|^KeyN$/.test(ev.code)) { renderKeySettings('방향키 · Tab · Space · Enter · N은 쓸 수 없어요'); return; }
-  const km = Object.assign({}, KEY_DEFAULT, settings.keymap || {});
-  const other = Object.keys(km).find(b => b !== a && km[b] === ev.code);
-  if (other) km[other] = km[a]; // 이미 쓰는 키면 서로 바꿈
-  km[a] = ev.code;
-  settings.keymap = km; saveSettings(); rebuildKeymap(); renderKeySettings();
+  if (KEY_FIXED_CODES.includes(ev.code)) { renderKeySettings(`${keyName(ev.code)}는 고정 키라서 쓸 수 없어요`); return; }
+  const km = keyMap();
+  if (km[a] === ev.code) { renderKeySettings(); return; }
+  const others = Object.keys(km).filter(b => b !== a && km[b] === ev.code && !keyShareOk(a, b));
+  const hard = keyGroupOf(a) === 'def' ? others.filter(b => keyGroupOf(b) !== 'def') : [];
+  if (hard.length) { renderKeySettings(`태클 키는 「${hard.map(keyLabelOf).join('」 · 「')}」 키와 같이 쓸 수 없어요 (슛 · 짧은 패스 · 로빙 · 스루 키와는 같이 쓸 수 있어요)`); return; }
+  if (others.length) { keyAsk = { a, code: ev.code, others }; renderKeySettings(); return; } // 겹침 → 확인 받고 바꿈
+  keyApply(a, ev.code); renderKeySettings();
 }, true);
 window.addEventListener('keyup', ev => { heldPhys.delete(ev.code); showHeld(); }, true);
 window.addEventListener('blur', () => { heldPhys.clear(); showHeld(); });
+const keyLabelOf = a => KEY_ACTIONS.find(x => x[0] === a)?.[1] || a;
 function renderKeySettings(msg) {
   const box = $('set-keys');
   if (!box) return;
-  const km = Object.assign({}, KEY_DEFAULT, settings.keymap || {});
-  box.innerHTML = KEY_ACTIONS.map(([a, label]) => `<div class="sk-row"><span>${label}</span><button type="button" class="sk-btn${keyCapture === a ? ' wait' : ''}" data-a="${a}">${keyCapture === a ? '키를 누르세요' : keyName(km[a])}</button></div>`).join('');
-  const m = $('set-keymsg'); if (m) m.textContent = msg || '';
+  const km = keyMap();
+  // 저장된 값에 겹침이 남아 있으면 (예전 설정 등) 표시
+  const dup = new Set(); for (const a in km) for (const b in km) if (a < b && km[a] === km[b] && !keyShareOk(a, b)) { dup.add(a); dup.add(b); }
+  box.innerHTML = KEY_ACTIONS.map(([a, label, , note]) => `<div class="sk-row${dup.has(a) ? ' dup' : ''}"${note ? ` title="${note}"` : ''}><span>${label}${note ? `<small>${note}</small>` : ''}</span><button type="button" class="sk-btn${keyCapture === a ? ' wait' : ''}" data-a="${a}">${keyCapture === a ? '키를 누르세요' : keyName(km[a])}</button></div>`).join('')
+    + KEY_FIXED.map(([c, note]) => `<div class="sk-row fixed" title="${note}"><span>${note}</span><button type="button" class="sk-btn" disabled>${keyName(c)} 🔒</button></div>`).join('');
+  const m = $('set-keymsg');
+  if (!m) return;
+  if (keyAsk) {
+    const { a, code, others } = keyAsk;
+    m.innerHTML = `<div class="sk-ask">⚠ <b>${keyName(code)}</b>는 이미 「${others.map(keyLabelOf).join('」 · 「')}」에 쓰고 있어요. 바꾸면 「${others.map(keyLabelOf).join('」 · 「')}」은(는) 「${keyLabelOf(a)}」의 지금 키 <b>${keyName(km[a])}</b>로 바뀌어요.
+      <span class="sk-ask-btns"><button type="button" class="btn" id="sk-yes">서로 바꾸기</button><button type="button" class="btn ghost" id="sk-no">취소</button></span></div>`;
+    $('sk-yes').onclick = () => { const k = keyAsk; keyAsk = null; keyApply(k.a, k.code); renderKeySettings(`「${keyLabelOf(k.a)}」 = ${keyName(k.code)}`); };
+    $('sk-no').onclick = () => { keyAsk = null; renderKeySettings(); };
+  } else m.textContent = msg || (dup.size ? '⚠ 빨간 줄은 한 키가 두 기능에 겹쳐 있어요 — 둘 중 하나를 바꿔 주세요' : '');
 }
-$('set-keys')?.addEventListener('click', e => { const b = e.target.closest('.sk-btn'); if (!b) return; keyCapture = b.dataset.a; renderKeySettings(); b.blur(); });
-$('btn-keys-reset')?.addEventListener('click', () => { settings.keymap = {}; saveSettings(); rebuildKeymap(); renderKeySettings(); });
+$('set-keys')?.addEventListener('click', e => { const b = e.target.closest('.sk-btn'); if (!b || b.disabled) return; keyAsk = null; keyCapture = b.dataset.a; renderKeySettings(); b.blur(); });
+$('btn-keys-reset')?.addEventListener('click', () => { keyAsk = null; keyCapture = null; keySetAndSave({}); renderKeySettings('기본값으로 되돌렸어요'); });
 
 window.addEventListener('keydown', ev => {
   const e = keyEv(ev);
@@ -56,7 +126,7 @@ window.addEventListener('keydown', ev => {
   if (phase === 'menu' && e.code === 'KeyM' && !e.repeat) devTap();
   if (e.code === 'Escape') { for (const id of ['fkpick', 'pmenu', 'pinfo', 'redist', 'result-pop', 'buy-pop']) { const m = $(id); if (m?.classList.contains('show')) { m.classList.remove('show'); if (id === 'buy-pop') shopBuy = null; return; } } } // 상점 구매 창도 Esc로 닫힘 (= 취소, 점검 때 고침)
   if (phase === 'intro') { showLogin(); return; }
-  if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab', 'Space'].includes(e.code)) e.preventDefault();
+  if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab', 'Space'].includes(e.code) || ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab', 'Space'].includes(e.phys)) e.preventDefault();
   if (e.repeat) return;
   if (e.code === 'Escape' && $('guide')?.classList.contains('show')) { $('guide').classList.remove('show'); return; }
   if (e.code === 'Escape' && $('settings')?.classList.contains('show')) { $('settings').classList.remove('show'); return; }
@@ -128,13 +198,14 @@ window.addEventListener('keydown', ev => {
     }
   }
   // 수비 중: S = 스탠딩 태클 · D = 슬라이딩 태클
-  if (phase === 'play' && (e.code === 'KeyS' || e.code === 'KeyD') && !keys.KeyF) {
+  const tkKind = tackleKindOf(e.phys); // 수비 태클은 따로 정한 키 (기본 S · D)
+  if (phase === 'play' && tkKind && !keys.KeyF) {
     const p = getActive();
     const mine = ball.owner === p || ball.holdByGk === p;
     const receiving = pendingReceiver === p && !ball.owner;
     const aerial = !ball.owner && ball.y > 0.9;
     const ourLoose = shotBufferable(p); // 우리 공을 받으러 가는 중: S · D = 다이렉트 패스 · 슛 선입력
-    if (p && !mine && !receiving && !aerial && !ourLoose && !(ball.owner && ball.owner.isBlue)) { if (startTackle(p, e.code === 'KeyS' ? 'stand' : 'slide')) return; }
+    if (p && !mine && !receiving && !aerial && !ourLoose && !(ball.owner && ball.owner.isBlue)) { if (startTackle(p, tkKind)) return; }
   }
   // Shift = 치고 달리기 (스프린트는 E만)
   if ((e.code === 'ShiftLeft' || e.code === 'ShiftRight') && !e.repeat && phase === 'play' && !charge.action && !pshot) { knockOn(getActive()); return; }

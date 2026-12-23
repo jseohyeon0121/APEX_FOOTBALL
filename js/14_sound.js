@@ -6,6 +6,7 @@
 const SETTINGS_KEY = 'apexFootball.settings.v2';
 const settings = Object.assign({ master: 0, bgm: 0, sfx: 0, crowd: 0, aspect: '16:9' }, /* 기본은 소리 꺼짐 */ (() => { try { return JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}'); } catch (e) { return {}; } })());
 rebuildKeymap();
+relabelAllKeys(); // 가이드 · 파워슛 안내의 키 이름을 바뀐 키로
 /** 게임 화면 비율: UI를 고정 해상도(높이 900 기준)로 만들고 창에 맞춰 통째로 확대/축소 — 어느 컴퓨터든 같은 배치, 휠 없이
  *  남는 곳은 검은 여백 · '꽉 채우기'는 높이 900에 창 비율대로 폭을 맞춤 */
 const ASPECTS = { '16:9': [1600, 900], '16:10': [1600, 1000], '21:9': [2100, 900], '4:3': [1600, 1200] };

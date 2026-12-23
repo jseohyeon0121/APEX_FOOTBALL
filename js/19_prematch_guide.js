@@ -458,7 +458,8 @@ window.addEventListener('keydown', ev => {
   if (!tutCur) return;
   ev.preventDefault(); ev.stopImmediatePropagation();
   if (ev.repeat) return;
-  if (ev.code === 'Enter' || ev.code === 'Space') tutNext();
+  const c = keyCodeOf(ev.code); // 키 설정을 바꿨으면 바뀐 키로 (Esc는 고정)
+  if (c === 'Enter' || c === 'Space') tutNext();
   else if (ev.code === 'Escape') tutEnd();
 }, true);
 /** 가이드의 「메뉴 안내 다시 보기」: 본 기록을 지우고 켬 → 홈부터 다시 */

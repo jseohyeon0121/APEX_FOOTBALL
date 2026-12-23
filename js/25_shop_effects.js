@@ -315,7 +315,7 @@ function openPackFx(tids, packId = 'bsPack') {
     if (id === 'pk-again') { el.className = ''; endPack3d(); openBox(packId, 1); }
   };
 }
-window.addEventListener('keydown', ev => { if (packFx?.skip && (ev.code === 'Space' || ev.code === 'Enter')) { ev.preventDefault(); packFx.skip(); } }, true);
+window.addEventListener('keydown', ev => { if (packFx?.skip && ['Space', 'Enter'].includes(keyCodeOf(ev.code))) { ev.preventDefault(); packFx.skip(); } }, true);
 /** 3D 입장 시작: 메뉴를 잠시 숨기고, 다른 선수 · 공은 감추고, 뽑은 선수 모델을 터널 안에 세움 */
 function startPack3d(T, tier) {
   endPack3d();

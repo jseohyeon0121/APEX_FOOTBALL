@@ -58,6 +58,10 @@ let animDt = 1 / 60; // 이번 화면에서 흐른 게임 시간(초) — loop�
 const GLB_ACT = {
   kickRun: 3.0,        // m/s — 이보다 빠르게 달리며 차면 달리며 차기(run_shot), 아니면 서서 슛(shot) · 패스(pass) — 임의로 정한 값
   kickLead: 0.05,      // 공이 이미 나간 뒤 시작하는 차기 · 헤딩 · 던지기: 닿는 순간보다 이만큼(초) 앞에서 시작 (휘두름이 살짝 보이게) — 임의로 정한 값
+  // 슛 동작 통일 (사용자 요청 '모든 슛 = 달리며 차는 모션'): 슛은 속도와 상관없이 달리며 차기(run_shot · 왼발 run_shot_L) — 패스는 위 kickRun 규칙 그대로
+  shotRun: true,
+  prepHold: 0.07,      // 초 — 서서 슛 게이지를 모으는 동안 달리며 차기 동작을 처음부터 틀어 두고(한두 걸음 도움닫기), 닿는 순간보다 이만큼 앞에서 멈춰 기다림 — 임의로 정한 값
+  prepRate: 1.0,       // 그동안 재생 빠르기 (1 = 동작 그대로) — 임의로 정한 값
   runLead: 7 / 60,     // 프리킥 · 페널티 도움닫기: 게임이 닿기 7프레임 전에 동작을 시작함 → 닿는 순간 = 공이 나가는 순간 (게임 값 그대로)
   exitSpeed: 1.5,      // m/s — 닿는 순간 + exitAfter 뒤에 이보다 빨리 움직이면 동작을 끝까지 안 하고 섞어 빠짐 — 임의로 정한 값
   exitAfter: 0.25,     // 초 — 임의로 정한 값
@@ -417,11 +421,14 @@ function glbKickCue(p, o = {}) {
     if (o.lofted) name = left ? 'gk_dropkick_L' : 'gk_dropkick';
     else if ((o.dist || 0) > A.throwDist) { name = 'gk_throw'; at = A.T.gk_throw; }
     else { name = 'gk_pass'; at = A.T.gk_pass; }
-  } else if (s > A.kickRun) name = left ? 'run_shot_L' : 'run_shot';
+  } else if (s > A.kickRun || (o.isShot && A.shotRun)) name = left ? 'run_shot_L' : 'run_shot'; // 슛은 모두 달리며 차기 (shotRun)
   else name = o.isShot ? (left ? 'shot_L' : 'shot') : (left ? 'pass_L' : 'pass');
   at = at ?? CM[name].contactT ?? 0;
   const lead = o.lead ?? A.kickLead;
-  glbCue(p, name, [[0, Math.max(0, at - lead)], [Math.min(lead, at), at]], { exit: at + A.exitAfter, kick: true }); // 닿는 순간 = 공이 나간 뒤 lead초 (빠르기 배율과 상관없이)
+  // 게이지를 모으는 동안 미리 틀어 둔 도움닫기(prep)가 같은 동작이면 그 자리에서 이어 닿는 순간까지 (공이 나가는 시각은 그대로)
+  const pre = p.mesh?.userData?.glb?.one;
+  const from = !o.lead && pre?.prep && !pre.off && pre.src === name ? Math.min(at - 1e-3, pre.map ? glbUnmap(pre) : pre.act.time) : Math.max(0, at - lead);
+  glbCue(p, name, [[0, from], [Math.min(lead, at), at]], { exit: at + A.exitAfter, kick: true }); // 닿는 순간 = 공이 나간 뒤 lead초 (빠르기 배율과 상관없이)
 }
 /** 키퍼가 공을 잡는 순간 (gkCatch): 낮은 공 = 줍기 · 높은 공 = 뛰어 잡기 (다이빙 · 점프 동작 중이면 그대로) */
 function glbCatchCue(p, y) {
@@ -441,6 +448,18 @@ function glbRemapCue(cue) {
   return { ...cue, src: cue.name, name: to, map: f, keys: cue.keys.map(([e, c]) => [e, f(c)]), end: Math.min(b.dur, f(cue.end)), exit: cue.exit >= 99 ? cue.exit : f(cue.exit) };
 }
 /** 한 번 하는 동작 시작 */
+/** 이 선수가 지금 슛 게이지를 모으는 중인지 (사람 조작 · 경기 인플레이 · 로비) — 세트피스(프리킥 · 페널티)는 원래 도움닫기가 있어서 뺌 */
+function glbShotPrep(p) {
+  if (typeof charge === 'undefined') return false;
+  if (phase === 'play') {
+    if (p !== getActive()) return false;
+    return charge.action === 'shoot' || charge.action === 'finesse' || (!!pshot && !pshot.lobby && pshot.p === p);
+  }
+  if (phase === 'menu' && typeof lobby !== 'undefined' && lobby.star === p) return !!lobby.ch || !!pshot?.lobby;
+  return false;
+}
+/** 도움닫기(prep)의 지금 시각 — 원래 동작(상황) 기준 */
+function glbUnmap(one) { return Math.min(GLB.CM[one.src].contactT - GLB_ACT.prepHold, one.e * GLB_ACT.prepRate); }
 function glbStartOne(g, cue) {
   const G = GLB;
   cue = glbRemapCue(cue);
@@ -476,6 +495,14 @@ function driveGlb(p, u) {
   }
   const cue = p.glbCue;
   if (cue && cue !== g.cueSeen) { g.cueSeen = cue; glbStartOne(g, cue); }
+  // 서서 슛 게이지를 모으는 중: 달리며 차기를 처음부터 틀어 한두 걸음 도움닫기 → 닿기 직전(prepHold)에서 기다림 (겉모습만 · 사용자 결정)
+  if (A.shotRun && !(g.one && !g.one.off && !g.one.prep)) {
+    const prep = glbShotPrep(p);
+    if (prep && !g.one && s <= A.kickRun) {
+      const n = p.preferredFoot === 'left' ? 'run_shot_L' : 'run_shot';
+      glbStartOne(g, { name: n, keys: [[0, 0]], end: CM[n].dur, exit: 99, prep: true });
+    } else if (!prep && g.one?.prep) g.one.off = true;
+  }
   const placing = p.crouch > 0 && p.placeK != null;
   if (placing && g.one?.src !== 'gk_place') glbStartOne(g, { name: 'gk_place', keys: [[0, T.place[0]]], end: T.place[1], exit: 99, keepY: false, pin: true });
   // ---- 반복 동작: 속도 → 서기 · 걷기 · 느린 조깅 · 조깅 비중, E 질주(p.sprK)는 질주 동작
@@ -543,7 +570,8 @@ function driveGlb(p, u) {
   let W1 = 0;
   if (one) {
     one.e += dt;
-    let t = one.src === 'gk_place' ? one.map(lerp(T.place[0], T.place[1], clamp(p.placeK ?? 1, 0, 1))) : glbOneTime(one);
+    let t = one.src === 'gk_place' ? one.map(lerp(T.place[0], T.place[1], clamp(p.placeK ?? 1, 0, 1)))
+      : one.prep ? one.map(glbUnmap(one)) : glbOneTime(one);
     const over = t >= one.end - 1e-3 || (one.src === 'gk_place' && !placing);
     if (over || (t > one.exit && s > A.exitSpeed) || p.lying > 0 || p.cheer > 0 || p.shake > 0) one.off = true;
     one.w += ((one.off ? 0 : 1) - one.w) * Math.min(1, dt * (one.off ? A.fadeOut : A.fadeIn));
